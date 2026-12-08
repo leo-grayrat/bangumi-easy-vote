@@ -1,114 +1,223 @@
-name: YUC live HTML CSS probe
+name: YUC rendering comparison
 on:
   push:
     branches: [experiment/yuc-source-rendering]
 permissions:
   contents: read
 jobs:
-  probe:
+  compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
-      - name: Install parsers
-        run: python -m pip install requests beautifulsoup4 lxml tinycss2 cssselect2
-      - name: Fetch and inspect live source
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-lato libpango-1.0-0 libpangoft2-1.0-0
+          python -m pip install requests lxml pillow pymupdf weasyprint==66.0 playwright
+          python -m playwright install chromium
+      - name: Render identical live source
         shell: bash
         run: |
-          for YUC_SEASON in 202607 202610; do
-          export YUC_SEASON
           python - <<'PY'
-          import collections, pathlib, re, urllib.parse, json, os
-          import requests, bs4, tinycss2, cssselect2
-          from lxml import html
-          season=os.environ["YUC_SEASON"];out=pathlib.Path("yuc-probe")/season;out.mkdir(parents=True,exist_ok=True)
-          session=requests.Session();session.headers.update({"User-Agent":"Mozilla/5.0 (compatible; YucLayoutResearch/1.0)","Referer":"https://yuc.wiki/"})
-          def fetch(url):
-              res=session.get(url,timeout=30);res.raise_for_status();return res
-          url=f"https://yuc.wiki/{season}/"
-          res=fetch(url);out.joinpath("page.html").write_bytes(res.content)
-          soup=bs4.BeautifulSoup(res.content,"html.parser")
-          print("PAGE",res.url,len(res.content),flush=True)
-          print("STYLES",[(x.get("href"),x.get("media")) for x in soup.select('link[rel~="stylesheet"]')],"INLINE",len(soup.select("style")),flush=True)
-          print("SCRIPTS",[(x.get("src"),len(x.get_text())) for x in soup.select("script")],flush=True)
-          root=html.fromstring(res.content)
-          titles=root.xpath('//p[contains(@class,"title_cn_r")]')
-          print("TITLES",len(titles),flush=True)
-          cards=[]
-          for title in titles:
-              table=title.xpath("ancestor::table[1]")
-              if not table:continue
-              table=table[0];wrapper=table.getparent()
-              if "table-container" in (wrapper.get("class") or "").split():wrapper=wrapper.getparent()
-              visual=wrapper.getprevious()
-              cards.append((title,table,wrapper,visual))
-          print("CARDS",len(cards))
-          for t,table,w,v in cards[:2]:
-              print("CARD",t.text_content(), "table",dict(table.attrib),"wrapper",w.tag,dict(w.attrib),"previous",v.tag if v is not None else None,dict(v.attrib) if v is not None else {})
-              print("ANCESTORS",[(x.tag,dict(x.attrib)) for x in list(table.iterancestors())[:6]])
-              print("TABLE ROWS",[(dict(tr.attrib),[(td.tag,dict(td.attrib)) for td in tr if td.tag in ("td","th")]) for tr in table.xpath("./tr|./tbody/tr")])
-              print("VISUAL",html.tostring(v,encoding="unicode")[:700] if v is not None else "")
-          print("TAGS",collections.Counter(x.tag for _,table,_,v in cards for x in table.iter() if isinstance(x.tag,str)))
-          print("INLINE STYLE",collections.Counter(x.get("style") for _,table,_,v in cards for x in table.iter() if x.get("style")).most_common(25))
-          print("CARD CLASSES",collections.Counter(c for _,table,_,v in cards for x in table.iter() if isinstance(x.tag,str) for c in (x.get("class") or "").split()).most_common(60))
-          print("IMAGE HOSTS",collections.Counter(urllib.parse.urlparse(urllib.parse.urljoin(res.url,i.get("data-src") or i.get("src") or "")).netloc for i in soup.select("img")))
-          matcher=cssselect2.Matcher()
-          allrules=[];seen=set();sources=[]
-          def read_css(text,base,label):
-              rules=tinycss2.parse_stylesheet(text,skip_comments=True,skip_whitespace=True)
-              def visit(rules,context=""):
-                  for rule in rules:
-                      if rule.type=="at-rule":
-                          if rule.lower_at_keyword=="import":
-                              p=next((t for t in rule.prelude if t.type not in ("whitespace","comment")),None)
-                              if p:
-                                  target=p.value if p.type in ("url","string") else tinycss2.serialize(p.arguments).strip("'\" ") if p.type=="function" else ""
-                                  if target:load_css(urllib.parse.urljoin(base,target))
-                          elif rule.lower_at_keyword in ("media","supports","layer") and rule.content:
-                              visit(tinycss2.parse_rule_list(rule.content,skip_comments=True,skip_whitespace=True),context+" @"+rule.lower_at_keyword+" "+tinycss2.serialize(rule.prelude))
-                          elif rule.lower_at_keyword=="font-face":
-                              print("FONT",label,tinycss2.serialize(rule.content)[:500])
-                      elif rule.type=="qualified-rule":
-                          sel=tinycss2.serialize(rule.prelude).strip()
-                          dec=tinycss2.serialize(rule.content).strip()
-                          idx=len(allrules);allrules.append((label,context,sel,dec))
-                          try:
-                              for selector in cssselect2.compile_selector_list(sel):matcher.add_selector(selector,idx)
-                          except cssselect2.SelectorError:pass
-              visit(rules)
-          def load_css(url):
-              if url in seen:return
-              seen.add(url)
+          import base64, copy, io, json, math, re, time, pathlib, urllib.parse, collections, concurrent.futures, threading
+          import requests, fitz
+          from lxml import html, etree
+          from PIL import Image, ImageDraw, ImageFont
+          from playwright.sync_api import sync_playwright
+          from weasyprint import HTML, CSS, default_url_fetcher
+          from weasyprint.text.fonts import FontConfiguration
+          from difflib import SequenceMatcher
+          OUT=pathlib.Path("yuc-render-results"); OUT.mkdir(exist_ok=True)
+          CACHE={}; LOCK=threading.Lock()
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140 Safari/537.36"
+          def get(url):
+              with LOCK:
+                  if url in CACHE:return CACHE[url]
               try:
-                  r=fetch(url);name="style-"+str(len(sources))+".css";sources.append((url,name,len(r.content)));out.joinpath(name).write_bytes(r.content);read_css(r.text,r.url,name)
-              except Exception as e:print("CSS_ERROR",url,str(e))
-          for i,x in enumerate(soup.select('link[rel~="stylesheet"],style')):
-              if x.name=="style":
-                  name="inline-"+str(i)+".css";out.joinpath(name).write_text(x.get_text(),encoding="utf8");sources.append(("inline",name,len(x.get_text())));read_css(x.get_text(),res.url,name)
-              elif x.get("href"):load_css(urllib.parse.urljoin(res.url,x["href"].replace("\\","/")))
-          print("CSS_SOURCES",json.dumps(sources,ensure_ascii=False),"TOTAL_RULES",len(allrules))
-          target=set()
-          for t,table,w,v in cards:
-              target.update(table.iter());target.update(table.iterancestors())
-              if v is not None:target.update(v.iter())
-          hits=collections.Counter()
-          for el in cssselect2.ElementWrapper.from_html_root(root).iter_subtree():
-              if el.etree_element in target:
-                  for _,_,_,idx in matcher.match(el):hits[idx]+=1
-          print("MATCHED_RULE_COUNT",len(hits))
-          specific=[]
-          for idx,count in hits.items():
-              label,ctx,sel,dec=allrules[idx]
-              if re.search(r"title_cn_r|staff_r|cast_r|table-container|title_jp_r|info_r|table|td|tr|img|float",sel,re.I):
-                  specific.append((count,label,ctx,sel,dec))
-          out.joinpath("matched-rules.json").write_text(json.dumps([{"count":n,"source":allrules[i][0],"context":allrules[i][1],"selector":allrules[i][2],"declarations":allrules[i][3]} for i,n in hits.items()],ensure_ascii=False,indent=2))
-          for idx,count in sorted(hits.items()):print("RULE_JSON",json.dumps([count,*allrules[idx]],ensure_ascii=False))
-          print("PROBE_COMPLETE")
+                  r=requests.get(url,headers={"User-Agent":UA,"Referer":"https://yuc.wiki/"},timeout=15);r.raise_for_status()
+                  result=(r.content,r.headers.get("Content-Type","application/octet-stream").split(";")[0],r.url)
+              except Exception as e:
+                  print("RESOURCE_ERROR",url,str(e),flush=True); result=(b"","application/octet-stream",url)
+              with LOCK:CACHE[url]=result
+              return result
+          def absolute(base,href):return urllib.parse.urljoin(base,href.replace("\\","/"))
+          def source(season):
+              url=f"https://yuc.wiki/{season}/"; data,_,url=get(url)
+              if not data:raise RuntimeError("source unavailable")
+              root=html.fromstring(data,parser=html.HTMLParser(encoding="utf-8"))
+              for node in root.xpath("//script|//noscript|//iframe"):
+                  node.drop_tree()
+              for node in root.xpath('//link[@href]'):
+                  node.set("href",absolute(url,node.get("href")))
+              for node in root.xpath("//img"):
+                  src=node.get("data-src") or node.get("src")
+                  if src:node.set("src",absolute(url,src))
+                  node.attrib.pop("loading",None);node.attrib.pop("srcset",None)
+              cards=[]
+              for i,t in enumerate(root.xpath('//p[contains(@class,"title_cn_r")]')):
+                  tables=t.xpath("ancestor::table[1]")
+                  if not tables:continue
+                  table=tables[0]; w=table.getparent()
+                  if "table-container" in (w.get("class") or "").split():w=w.getparent()
+                  v=w.getprevious()
+                  if v is None or not v.xpath(".//img"):continue
+                  key=str(i);table.set("data-probe-table",key);v.set("data-probe-visual",key)
+                  staff=table.xpath('.//td[starts-with(@class,"staff_r")]');cast=table.xpath('.//td[starts-with(@class,"cast_r")]')
+                  def complexity(c):return len(c[0].xpath(".//br"))*30+len(c[0].text_content()) if c else 0
+                  cards.append(dict(key=key,title=t.text_content().strip(),cls=t.get("class"),staff=staff[0].get("class") if staff else "",cast=cast[0].get("class") if cast else "",staff_len=complexity(staff),cast_len=complexity(cast),text=table.text_content(),type=next(iter(table.xpath('.//td[starts-with(@class,"type_")]/@class')),"")))
+              return url,root,cards
+          def serialize(root):return html.tostring(root,encoding="unicode",doctype="<!DOCTYPE html>")
+          def choose(cards,season):
+              picks=[]
+              def add(label,c):
+                  if c and c["key"] not in [x["key"] for x in picks]:picks.append(dict(c,label=label))
+              if season=="202607":
+                  add("normal",next((x for x in cards if x["cls"]=="title_cn_r" and x["staff"]=="staff_r" and x["cast"]=="cast_r"),cards[0]))
+                  add("long-title",next((x for x in cards if x["cls"]=="title_cn_r4"),None))
+                  add("staff-width",next((x for x in cards if x["staff"]=="staff_r1"),None))
+                  add("wide-column",next((x for x in cards if x["staff"]=="staff_r2" or x["cast"]=="cast_r2"),None))
+                  add("long-staff",max(cards,key=lambda x:x["staff_len"]))
+                  add("long-cast",max(cards,key=lambda x:x["cast_len"]))
+              else:add("new-type",next((x for x in cards if x["type"] in ("type_d_r","type_e_r")),cards[0]))
+              return picks
+          def isolate(root,key):
+              doc=copy.deepcopy(root)
+              t=doc.xpath(f'//*[@data-probe-table="{key}"]')[0];v=doc.xpath(f'//*[@data-probe-visual="{key}"]')[0]
+              parent=v.getparent(); tw=t
+              while tw.getparent() is not parent:tw=tw.getparent()
+              for child in list(parent):
+                  if child is not v and child is not tw:parent.remove(child)
+              parent.text=None;v.tail=None;tw.tail=None
+              cur=parent
+              while cur.tag!="body":
+                  p=cur.getparent()
+                  if p is None:break
+                  for child in list(p):
+                      if child is not cur:p.remove(child)
+                  p.text=None;cur.tail=None;cur=p
+              return doc
+          def fetcher(url):
+              if url.startswith("data:"):return default_url_fetcher(url)
+              data,mime,final=get(url)
+              if not data:raise IOError("resource unavailable "+url)
+              return dict(string=data,mime_type=mime,redirected_url=final)
+          def route_request(route,url,markup):
+              u=route.request.url
+              if u.rstrip("/")==url.rstrip("/"):
+                  route.fulfill(status=200,content_type="text/html; charset=utf-8",body=markup);return
+              if u.startswith(("http://","https://")):
+                  b,m,_=get(u)
+                  if b:route.fulfill(status=200,content_type=m,body=b)
+                  else:route.fulfill(status=404,body="")
+              else:route.continue_()
+          BOUNDS_JS=r"""(key) => {
+           const t=document.querySelector('[data-probe-table="'+key+'"]'),v=document.querySelector('[data-probe-visual="'+key+'"]');
+           const original=t.getBoundingClientRect(), rects=[original,v.getBoundingClientRect(),...t.querySelectorAll('*')].map(x=>x.getBoundingClientRect?x.getBoundingClientRect():x);
+           const walk=document.createTreeWalker(t,NodeFilter.SHOW_TEXT);
+           while(walk.nextNode()){if(!walk.currentNode.textContent.trim())continue;let r=document.createRange();r.selectNodeContents(walk.currentNode);rects.push(...r.getClientRects());}
+           let required=Math.max(...rects.map(r=>r.bottom));
+           for(const c of t.querySelectorAll('td[class^="staff_r"],td[class^="cast_r"]')){
+             const b=c.getBoundingClientRect(),s=getComputedStyle(c),m=document.createElement('div');
+             Object.assign(m.style,{position:'absolute',visibility:'hidden',left:'-99999px',top:'0',boxSizing:'border-box',width:b.width+'px',fontFamily:s.fontFamily,fontSize:s.fontSize,fontWeight:s.fontWeight,fontStyle:s.fontStyle,lineHeight:s.lineHeight,letterSpacing:s.letterSpacing,whiteSpace:s.whiteSpace,wordBreak:s.wordBreak,overflowWrap:s.overflowWrap,padding:s.padding});
+             m.innerHTML=c.innerHTML;document.body.append(m);
+             const h=Math.max(m.getBoundingClientRect().height,(c.querySelectorAll('br').length+1)*(parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.2)+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom));m.remove();
+             required=Math.max(required,b.top+h+1);
+           }
+           if(required>original.bottom)t.style.height=(required-original.top)+'px';
+           const b=t.getBoundingClientRect(),a=v.getBoundingClientRect();
+           return {x:Math.floor(Math.min(a.left,b.left)+scrollX),y:Math.floor(Math.min(a.top,b.top)+scrollY),width:Math.ceil(Math.max(a.right,b.right)-Math.min(a.left,b.left)),height:Math.ceil(Math.max(a.bottom,b.bottom,required)-Math.min(a.top,b.top)),table:[b.width,b.height],visual:[a.width,a.height]};
+          }"""
+          def chromium(browser,url,doc,picks,folder):
+              markup=serialize(doc)
+              page=browser.new_page(viewport={"width":1280,"height":1200},device_scale_factor=10/3)
+              page.route("**/*",lambda route:route_request(route,url,markup))
+              start=time.monotonic();page.goto(url,wait_until="load",timeout=180000)
+              page.evaluate("document.fonts.ready");page.evaluate("Promise.all(Array.from(document.images, x=>x.decode().catch(()=>{})))")
+              cdp=page.context.new_cdp_session(page)
+              out={}
+              for c in picks:
+                  key=c["key"]; b=page.evaluate(BOUNDS_JS,key)
+                  clip={k:b[k] for k in ("x","y","width","height")};clip["scale"]=1
+                  png=base64.b64decode(cdp.send("Page.captureScreenshot",{"format":"png","captureBeyondViewport":True,"clip":clip})["data"])
+                  dest=folder/(c["label"]+"-A.png");dest.write_bytes(png)
+                  out[key]={"bounds":b,"pixels":Image.open(dest).size}
+              page.close()
+              print("CHROMIUM_SECONDS",round(time.monotonic()-start,2),flush=True)
+              return out
+          def norm(s):return re.sub(r"\s+","",s)
+          def weasy(url,root,picks,folder,mode):
+              start=time.monotonic();cfg=FontConfiguration()
+              css=CSS(string="@page { size: 1280px 50000px; margin: 0; }" if mode=="B" else "@page { size: 1280px 1800px; margin: 0; }",font_config=cfg)
+              document=HTML(string=serialize(root),base_url=url,url_fetcher=fetcher,media_type="screen").render(stylesheets=[css],font_config=cfg,presentational_hints=True)
+              pdf=fitz.open(stream=document.write_pdf(),filetype="pdf")
+              results={}
+              for c in picks:
+                  key=c["key"];found=False
+                  for pn,p in enumerate(document.pages):
+                      boxes=list(p._page_box.descendants())
+                      tables=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-table")==key and type(b).__name__=="TableBox"]
+                      visuals=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-visual")==key and type(b).__name__=="BlockBox"]
+                      if not tables or not visuals:continue
+                      t=tables[0];v=visuals[0]
+                      relevant=[t,v]+[b for b in t.descendants() if type(b).__name__ in ("TextBox","LineBox","TableCellBox")]
+                      def xy(b):return (b.border_box_x(),b.border_box_y(),b.border_box_x()+b.border_width(),b.border_box_y()+b.border_height())
+                      rects=[xy(b) for b in relevant]
+                      x=min(a[0] for a in rects);y=min(a[1] for a in rects);x2=max(a[2] for a in rects);y2=max(a[3] for a in rects)
+                      box=fitz.Rect(x*.75,y*.75,x2*.75,y2*.75)&pdf[pn].rect
+                      if box.is_empty:continue
+                      pix=pdf[pn].get_pixmap(matrix=fitz.Matrix(40/9,40/9),clip=box,alpha=False)
+                      dest=folder/(c["label"]+"-"+mode+".png");pix.save(dest)
+                      actual=norm(pdf[pn].get_text(clip=box));expected=norm(c["text"])
+                      # Character multiset coverage is a rough loss detector, not a layout or order test.
+                      common=sum((collections.Counter(expected)&collections.Counter(actual)).values())
+                      results[key]={"bounds":{"x":x,"y":y,"width":x2-x,"height":y2-y,"table":[t.border_width(),t.border_height()],"visual":[v.border_width(),v.border_height()]},"pixels":[pix.width,pix.height],"text_char_coverage":round(common/max(1,len(expected)),4),"pdf_page":pn+1}
+                      found=True;break
+                  if not found:results[key]={"error":"table and visual not found on same PDF page"}
+              print("WEASY_SECONDS",mode,round(time.monotonic()-start,2),"PAGES",len(document.pages),flush=True)
+              return results
+          def montage(folder,c,season):
+              files=[folder/(c["label"]+"-"+m+".png") for m in "ABC"]
+              images=[]
+              for f in files:
+                  if f.exists():
+                      im=Image.open(f).convert("RGB");im.thumbnail((390,330));images.append(im)
+                  else:images.append(Image.new("RGB",(390,100),"#eeeeee"))
+              canvas=Image.new("RGB",(3*400,max(im.height for im in images)+35),"white")
+              draw=ImageDraw.Draw(canvas)
+              for i,im in enumerate(images):
+                  draw.text((i*400+5,5),["A Chromium","B full HTML","C extracted HTML"][i],fill="black")
+                  canvas.paste(im,(i*400+5,25))
+              path=folder/(c["label"]+"-compare.jpg");canvas.save(path,quality=75)
+              # Small, chunked contact sheet for inspecting actual output without artifact access.
+              payload=base64.b64encode(path.read_bytes()).decode()
+              for i in range(0,len(payload),2400):print("PREVIEW",season,c["label"],i//2400,payload[i:i+2400],flush=True)
+          results=[]
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True,args=["--no-sandbox"])
+              for season in ["202607","202610"]:
+                  url,root,cards=source(season);picks=choose(cards,season);folder=OUT/season;folder.mkdir(exist_ok=True)
+                  (folder/"source.html").write_text(serialize(root),encoding="utf8")
+                  print("SAMPLES",season,json.dumps([{k:v for k,v in c.items() if k!="text"} for c in picks],ensure_ascii=False),flush=True)
+                  urls=set(root.xpath("//img/@src|//link[@rel='stylesheet']/@href"))
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:list(ex.map(get,[u for u in urls if u.startswith("https://") or u.startswith("http://")]))
+                  print("PREFETCH",season,len(urls),flush=True)
+                  a=chromium(browser,url,root,picks,folder)
+                  try:b=weasy(url,root,picks,folder,"B")
+                  except Exception as e:print("B_ERROR",repr(e),flush=True);b={}
+                  for c in picks:
+                      try:d=weasy(url,isolate(root,c["key"]),[c],folder,"C")
+                      except Exception as e:print("C_ERROR",c["label"],repr(e),flush=True);d={}
+                      row={"season":season,"label":c["label"],"title":c["title"],"A":a.get(c["key"]),"B":b.get(c["key"]),"C":d.get(c["key"])}
+                      results.append(row);print("RESULT",json.dumps(row,ensure_ascii=False),flush=True)
+                      montage(folder,c,season)
+              browser.close()
+          (OUT/"results.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf8")
+          print("DONE",len(results),flush=True)
           
           PY
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: yuc-source-probe
-          path: yuc-probe/
+          name: yuc-render-comparison
+          path: yuc-render-results/
           retention-days: 7
