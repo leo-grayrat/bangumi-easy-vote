@@ -34,7 +34,7 @@ jobs:
               with LOCK:
                   if url in CACHE:return CACHE[url]
               try:
-                  r=requests.get(url,headers={"User-Agent":UA,"Referer":"https://yuc.wiki/"},timeout=15);r.raise_for_status()
+                  r=requests.get(url,headers={"User-Agent":UA},timeout=15);r.raise_for_status()
                   result=(r.content,r.headers.get("Content-Type","application/octet-stream").split(";")[0],r.url)
               except Exception as e:
                   print("RESOURCE_ERROR",url,str(e),flush=True); result=(b"","application/octet-stream",url)
@@ -138,7 +138,7 @@ jobs:
               for c in picks:
                   key=c["key"]; b=page.evaluate(BOUNDS_JS,key)
                   clip={k:b[k] for k in ("x","y","width","height")};clip["scale"]=1
-                  png=base64.b64decode(cdp.send("Page.captureScreenshot",{"format":"png","captureBeyondViewport":True,"clip":clip})["data"])
+                  png=page.screenshot(clip={k:clip[k] for k in ("x","y","width","height")},scale="device",timeout=60000)
                   dest=folder/(c["label"]+"-A.png");dest.write_bytes(png)
                   out[key]={"bounds":b,"pixels":Image.open(dest).size}
               page.close()
@@ -159,12 +159,16 @@ jobs:
                       visuals=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-visual")==key and type(b).__name__=="BlockBox"]
                       if not tables or not visuals:continue
                       t=tables[0];v=visuals[0]
-                      relevant=[t,v]+[b for b in t.descendants() if type(b).__name__ in ("TextBox","LineBox","TableCellBox")]
+                      relevant=[t]+[b for b in t.descendants() if type(b).__name__ in ("TextBox","LineBox","TableCellBox") and b.border_width()>0 and b.border_height()>0]
+                      relevant += [b for vv in visuals for b in vv.descendants() if type(b).__name__.endswith("ReplacedBox") and b.border_width()>0 and b.border_height()>0]
                       def xy(b):return (b.border_box_x(),b.border_box_y(),b.border_box_x()+b.border_width(),b.border_box_y()+b.border_height())
                       rects=[xy(b) for b in relevant]
+                      tx,ty,tx2,ty2=xy(t)
+                      rects=[z for z in rects if z[0]>=tx-400 and z[1]>=ty-100 and z[2]<=tx2+100 and z[3]<=ty2+1000]
+                      if not rects:raise RuntimeError("no valid crop")
                       x=min(a[0] for a in rects);y=min(a[1] for a in rects);x2=max(a[2] for a in rects);y2=max(a[3] for a in rects)
                       box=fitz.Rect(x*.75,y*.75,x2*.75,y2*.75)&pdf[pn].rect
-                      if box.is_empty:continue
+                      if box.is_empty or box.width>900 or box.height>900:raise RuntimeError("invalid crop "+str(box))
                       pix=pdf[pn].get_pixmap(matrix=fitz.Matrix(40/9,40/9),clip=box,alpha=False)
                       dest=folder/(c["label"]+"-"+mode+".png");pix.save(dest)
                       actual=norm(pdf[pn].get_text(clip=box));expected=norm(c["text"])
@@ -200,7 +204,7 @@ jobs:
                   print("SAMPLES",season,json.dumps([{k:v for k,v in c.items() if k!="text"} for c in picks],ensure_ascii=False),flush=True)
                   urls=set(root.xpath("//img/@src|//link[@rel='stylesheet']/@href"))
                   with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:list(ex.map(get,[u for u in urls if u.startswith("https://") or u.startswith("http://")]))
-                  print("PREFETCH",season,len(urls),flush=True)
+                  print("PREFETCH",season,len(urls),"ok",sum(bool(CACHE.get(u,(b"",))[0]) for u in urls),flush=True)
                   a=chromium(browser,url,root,picks,folder)
                   try:b=weasy(url,root,picks,folder,"B")
                   except Exception as e:print("B_ERROR",repr(e),flush=True);b={}
