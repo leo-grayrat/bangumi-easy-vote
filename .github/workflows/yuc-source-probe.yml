@@ -14,15 +14,17 @@ jobs:
       - name: Fetch and inspect live source
         shell: bash
         run: |
+          for YUC_SEASON in 202607 202610; do
+          export YUC_SEASON
           python - <<'PY'
-          import collections, pathlib, re, urllib.parse, json
+          import collections, pathlib, re, urllib.parse, json, os
           import requests, bs4, tinycss2, cssselect2
           from lxml import html
-          out=pathlib.Path("yuc-probe");out.mkdir(exist_ok=True)
+          season=os.environ["YUC_SEASON"];out=pathlib.Path("yuc-probe")/season;out.mkdir(parents=True,exist_ok=True)
           session=requests.Session();session.headers.update({"User-Agent":"Mozilla/5.0 (compatible; YucLayoutResearch/1.0)","Referer":"https://yuc.wiki/"})
           def fetch(url):
               res=session.get(url,timeout=30);res.raise_for_status();return res
-          url="https://yuc.wiki/202607/"
+          url=f"https://yuc.wiki/{season}/"
           res=fetch(url);out.joinpath("page.html").write_bytes(res.content)
           soup=bs4.BeautifulSoup(res.content,"html.parser")
           print("PAGE",res.url,len(res.content),flush=True)
@@ -82,7 +84,7 @@ jobs:
           for i,x in enumerate(soup.select('link[rel~="stylesheet"],style')):
               if x.name=="style":
                   name="inline-"+str(i)+".css";out.joinpath(name).write_text(x.get_text(),encoding="utf8");sources.append(("inline",name,len(x.get_text())));read_css(x.get_text(),res.url,name)
-              elif x.get("href"):load_css(urllib.parse.urljoin(res.url,x["href"]))
+              elif x.get("href"):load_css(urllib.parse.urljoin(res.url,x["href"].replace("\\","/")))
           print("CSS_SOURCES",json.dumps(sources,ensure_ascii=False),"TOTAL_RULES",len(allrules))
           target=set()
           for t,table,w,v in cards:
@@ -99,10 +101,11 @@ jobs:
               if re.search(r"title_cn_r|staff_r|cast_r|table-container|title_jp_r|info_r|table|td|tr|img|float",sel,re.I):
                   specific.append((count,label,ctx,sel,dec))
           out.joinpath("matched-rules.json").write_text(json.dumps([{"count":n,"source":allrules[i][0],"context":allrules[i][1],"selector":allrules[i][2],"declarations":allrules[i][3]} for i,n in hits.items()],ensure_ascii=False,indent=2))
-          for row in specific[:130]:print("RULE",*row)
+          for idx,count in sorted(hits.items()):print("RULE_JSON",json.dumps([count,*allrules[idx]],ensure_ascii=False))
           print("PROBE_COMPLETE")
           
           PY
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
