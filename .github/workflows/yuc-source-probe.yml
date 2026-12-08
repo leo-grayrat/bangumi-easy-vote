@@ -11,7 +11,6 @@ jobs:
     steps:
       - name: Install rendering dependencies
         run: |
-          sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk fonts-lato libpango-1.0-0 libpangoft2-1.0-0
           python -m pip install requests lxml pillow pymupdf weasyprint==66.0 playwright
           python -m playwright install chromium
@@ -96,6 +95,27 @@ jobs:
                       if child is not cur:p.remove(child)
                   p.text=None;cur.tail=None;cur=p
               return doc
+          def align_pairs(root):
+              # Retain all original card markup and CSS, changing only the sibling layout.
+              for t in root.xpath('//*[@data-probe-table]'):
+                  key=t.get("data-probe-table")
+                  v=root.xpath(f'//*[@data-probe-visual="{key}"]')[0]
+                  parent=v.getparent(); w=t
+                  while w.getparent() is not parent:w=w.getparent()
+                  img=v.xpath(".//img")[0]
+                  def px(value):
+                      m=re.fullmatch(r"\s*(\d+(?:\.\d+)?)(?:px)?\s*",value or "")
+                      if not m:raise ValueError("Expected source pixel width: "+str(value))
+                      return float(m.group(1))
+                  vw=px(img.get("width"));tw=px(t.get("width"))
+                  group=etree.Element("div",style=f"display:table;table-layout:fixed;border-collapse:separate;border-spacing:0;width:{vw+tw}px;clear:both;margin:0;padding:0")
+                  index=parent.index(v);parent.insert(index,group)
+                  tail=w.tail;v.tail=None;w.tail=None
+                  group.append(v);group.append(w);group.tail=tail
+                  for child,width in [(v,vw),(w,tw)]:
+                      child.set("style",(child.get("style") or "")+f";float:none;display:table-cell;vertical-align:top;width:{width}px;min-width:{width}px;max-width:{width}px;margin:0;padding:0")
+                  print("PAIR_WIDTH",key,vw,tw,flush=True)
+              return root
           def fetcher(url):
               if url.startswith("data:"):return default_url_fetcher(url)
               data,mime,final=get(url)
@@ -157,14 +177,18 @@ jobs:
                   for pn,p in enumerate(document.pages):
                       boxes=list(p._page_box.descendants())
                       tables=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-table")==key and type(b).__name__=="TableBox"]
-                      visuals=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-visual")==key and type(b).__name__=="BlockBox"]
+                      visuals=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-visual")==key and type(b).__name__ in ("BlockBox","TableCellBox")]
                       if not tables or not visuals:continue
                       t=tables[0];v=visuals[0]
                       relevant=[t]+[b for b in t.descendants() if type(b).__name__ in ("TextBox","LineBox","TableCellBox") and b.border_width()>0 and b.border_height()>0]
-                      relevant += [b for vv in visuals for b in vv.descendants() if type(b).__name__.endswith("ReplacedBox") and b.border_width()>0 and b.border_height()>0]
+                      visual_images=[b for vv in visuals for b in vv.descendants() if type(b).__name__.endswith("ReplacedBox") and b.border_width()>0 and b.border_height()>0]
+                      if not visual_images:raise RuntimeError("visual image did not render: "+key)
+                      relevant += visual_images
                       def xy(b):return (b.border_box_x(),b.border_box_y(),b.border_box_x()+b.border_width(),b.border_box_y()+b.border_height())
                       rects=[xy(b) for b in relevant]
                       tx,ty,tx2,ty2=xy(t)
+                      vx,vy,vx2,vy2=xy(visual_images[0])
+                      if abs(tx-vx2)>1 or abs(ty-vy)>2:raise RuntimeError(f"misaligned card {key}: image={vx,vy,vx2,vy2}, table={tx,ty,tx2,ty2}")
                       rects=[z for z in rects if z[0]>=tx-400 and z[1]>=ty-100 and z[2]<=tx2+100 and z[3]<=ty2+1000]
                       if not rects:raise RuntimeError("no valid crop")
                       x=min(a[0] for a in rects);y=min(a[1] for a in rects);x2=max(a[2] for a in rects);y2=max(a[3] for a in rects)
@@ -175,7 +199,7 @@ jobs:
                       actual=norm(pdf[pn].get_text(clip=box));expected=norm(c["text"])
                       # Character multiset coverage is a rough loss detector, not a layout or order test.
                       common=sum((collections.Counter(expected)&collections.Counter(actual)).values())
-                      results[key]={"bounds":{"x":x,"y":y,"width":x2-x,"height":y2-y,"table":[t.border_width(),t.border_height()],"visual":[v.border_width(),v.border_height()]},"pixels":[pix.width,pix.height],"text_char_coverage":round(common/max(1,len(expected)),4),"pdf_page":pn+1}
+                      results[key]={"bounds":{"x":x,"y":y,"width":x2-x,"height":y2-y,"table":[t.border_width(),t.border_height()],"visual":[vx2-vx,vy2-vy],"visual_rect":[vx,vy,vx2,vy2],"table_rect":[tx,ty,tx2,ty2],"gap":tx-vx2},"pixels":[pix.width,pix.height],"text_char_coverage":round(common/max(1,len(expected)),4),"pdf_page":pn+1}
                       found=True;break
                   if not found:results[key]={"error":"table and visual not found on same PDF page"}
               print("WEASY_SECONDS",mode,round(time.monotonic()-start,2),"PAGES",len(document.pages),flush=True)
@@ -185,12 +209,12 @@ jobs:
               images=[]
               for f in files:
                   if f.exists():
-                      im=Image.open(f).convert("RGB");im.thumbnail((390,330));images.append(im)
+                      im=Image.open(f).convert("RGB");ratio=390/(680*10/3);im=im.resize((round(im.width*ratio),round(im.height*ratio)),Image.Resampling.LANCZOS);images.append(im)
                   else:images.append(Image.new("RGB",(390,100),"#eeeeee"))
               canvas=Image.new("RGB",(3*400,max(im.height for im in images)+35),"white")
               draw=ImageDraw.Draw(canvas)
               for i,im in enumerate(images):
-                  draw.text((i*400+5,5),["A Chromium","B full HTML","C extracted HTML"][i],fill="black")
+                  draw.text((i*400+5,5),["A Chromium","B full HTML + aligned pair","C extracted HTML + aligned pair"][i],fill="black")
                   canvas.paste(im,(i*400+5,25))
               path=folder/(c["label"]+"-compare.jpg");canvas.save(path,quality=75)
               # Small, chunked contact sheet for inspecting actual output without artifact access.
@@ -208,10 +232,10 @@ jobs:
                   print("PREFETCH",season,len(urls),"ok",sum(bool(CACHE.get(u,(b"",))[0]) for u in urls),flush=True)
                   try:a=chromium(browser,url,root,picks,folder)
                   except Exception as e:print("A_ERROR",repr(e),flush=True);a={}
-                  try:b=weasy(url,root,picks,folder,"B")
+                  try:b=weasy(url,align_pairs(copy.deepcopy(root)),picks,folder,"B")
                   except Exception as e:print("B_ERROR",repr(e),flush=True);b={}
                   for c in picks:
-                      try:d=weasy(url,isolate(root,c["key"]),[c],folder,"C")
+                      try:d=weasy(url,align_pairs(isolate(root,c["key"])),[c],folder,"C")
                       except Exception as e:print("C_ERROR",c["label"],repr(e),flush=True);d={}
                       row={"season":season,"label":c["label"],"title":c["title"],"A":a.get(c["key"]),"B":b.get(c["key"]),"C":d.get(c["key"])}
                       results.append(row);print("RESULT",json.dumps(row,ensure_ascii=False),flush=True)
