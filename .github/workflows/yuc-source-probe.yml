@@ -108,7 +108,7 @@ jobs:
                       if not m:raise ValueError("Expected source pixel width: "+str(value))
                       return float(m.group(1))
                   vw=px(img.get("width"));tw=px(t.get("width"))
-                  group=etree.Element("div",style=f"display:table;table-layout:fixed;border-collapse:separate;border-spacing:0;width:{vw+tw}px;clear:both;margin:0;padding:0")
+                  group=etree.Element("div",style=f"display:table;table-layout:fixed;border-collapse:separate;border-spacing:0;width:{vw+tw}px;clear:both;margin:0 0 32px 0;padding:0;break-inside:avoid")
                   index=parent.index(v);parent.insert(index,group)
                   tail=w.tail;v.tail=None;w.tail=None
                   group.append(v);group.append(w);group.tail=tail
@@ -116,6 +116,39 @@ jobs:
                       child.set("style",(child.get("style") or "")+f";float:none;display:table-cell;vertical-align:top;width:{width}px;min-width:{width}px;max-width:{width}px;margin:0;padding:0")
                   print("PAIR_WIDTH",key,vw,tw,flush=True)
               return root
+          def merge_empty_platform_rows(root):
+              changed=0
+              for t in root.xpath('//*[@data-probe-table]'):
+                  rows=t.xpath("./tr|./tbody/tr")
+                  if len(rows)!=4:continue
+                  cells=rows[-1].xpath("./td|./th")
+                  spans=rows[-2].xpath('./td[@rowspan="2"]')
+                  if len(cells)!=1 or cells[0].get("class")!="link_b_r":continue
+                  if cells[0].text_content().strip() or any(isinstance(e.tag,str) for e in cells[0]):continue
+                  if len(spans)!=2 or not all((e.get("class") or "").startswith(("staff_r","cast_r")) for e in spans):continue
+                  before="".join(t.itertext()).strip()
+                  for e in spans:e.attrib.pop("rowspan",None)
+                  rows[-1].getparent().remove(rows[-1])
+                  if re.sub(r"\s+","",before)!=re.sub(r"\s+","","".join(t.itertext())):raise RuntimeError("row normalization lost text")
+                  changed+=1
+              print("EMPTY_ROWS_MERGED",changed,flush=True)
+              return root
+          
+          def batch(root, picks, fix):
+              doc=isolate(root,picks[0]["key"])
+              first=doc.xpath('//*[@data-probe-visual]')[0]
+              parent=first.getparent()
+              for c in picks[1:]:
+                  key=c["key"]
+                  t=root.xpath(f'//*[@data-probe-table="{key}"]')[0]
+                  v=root.xpath(f'//*[@data-probe-visual="{key}"]')[0]
+                  w=t
+                  while w.getparent() is not v.getparent():w=w.getparent()
+                  for el in (v,w):
+                      item=copy.deepcopy(el);item.tail=None;parent.append(item)
+              if fix:merge_empty_platform_rows(doc)
+              align_pairs(doc)
+              return doc
           def fetcher(url):
               if url.startswith("data:"):return default_url_fetcher(url)
               data,mime,final=get(url)
@@ -145,7 +178,8 @@ jobs:
            }
            if(required>original.bottom)t.style.height=(required-original.top)+'px';
            const b=t.getBoundingClientRect(),a=v.getBoundingClientRect();
-           return {x:Math.floor(Math.min(a.left,b.left)+scrollX),y:Math.floor(Math.min(a.top,b.top)+scrollY),width:Math.ceil(Math.max(a.right,b.right)-Math.min(a.left,b.left)),height:Math.ceil(Math.max(a.bottom,b.bottom,required)-Math.min(a.top,b.top)),table:[b.width,b.height],visual:[a.width,a.height]};
+           const broadcast=t.querySelector(".broadcast_r"),im=v.querySelector("img");
+           return {x:Math.floor(Math.min(a.left,b.left)+scrollX),y:Math.floor(Math.min(a.top,b.top)+scrollY),width:Math.ceil(Math.max(a.right,b.right)-Math.min(a.left,b.left)),height:Math.ceil(Math.max(a.bottom,b.bottom,required)-Math.min(a.top,b.top)),table:[b.width,b.height],visual:[a.width,a.height],image_height:im.getBoundingClientRect().height,rows:[...t.rows].map(r=>r.getBoundingClientRect().height),broadcast_y:broadcast?broadcast.getBoundingClientRect().top-b.top:null};
           }"""
           def chromium(browser,url,doc,picks,folder):
               markup=serialize(doc)
@@ -166,16 +200,17 @@ jobs:
               print("CHROMIUM_SECONDS",round(time.monotonic()-start,2),flush=True)
               return out
           def norm(s):return re.sub(r"\s+","",s)
-          def weasy(url,root,picks,folder,mode):
+          def weasy(url,root,picks,folder,mode,emit=None):
               start=time.monotonic();cfg=FontConfiguration()
-              css=CSS(string="@page { size: 1280px 50000px; margin: 0; }" if mode=="B" else "@page { size: 1280px 1800px; margin: 0; }",font_config=cfg)
+              css=CSS(string="@page { size: 1280px 50000px; margin: 0; }",font_config=cfg)
               document=HTML(string=serialize(root),base_url=url,url_fetcher=fetcher,media_type="screen").render(stylesheets=[css],font_config=cfg,presentational_hints=True)
               pdf=fitz.open(stream=document.write_pdf(),filetype="pdf")
               results={}
+              page_boxes=[list(p._page_box.descendants()) for p in document.pages]
               for c in picks:
                   key=c["key"];found=False
                   for pn,p in enumerate(document.pages):
-                      boxes=list(p._page_box.descendants())
+                      boxes=page_boxes[pn]
                       tables=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-table")==key and type(b).__name__=="TableBox"]
                       visuals=[b for b in boxes if getattr(b,"element",None) is not None and b.element.get("data-probe-visual")==key and type(b).__name__ in ("BlockBox","TableCellBox")]
                       if not tables or not visuals:continue
@@ -194,12 +229,17 @@ jobs:
                       x=min(a[0] for a in rects);y=min(a[1] for a in rects);x2=max(a[2] for a in rects);y2=max(a[3] for a in rects)
                       box=fitz.Rect(x*.75,y*.75,x2*.75,y2*.75)&pdf[pn].rect
                       if box.is_empty or box.width>900 or box.height>900:raise RuntimeError("invalid crop "+str(box))
-                      pix=pdf[pn].get_pixmap(matrix=fitz.Matrix(40/9,40/9),clip=box,alpha=False)
-                      dest=folder/(c["label"]+"-"+mode+".png");pix.save(dest)
+                      pix=None
+                      if emit is None or key in emit:
+                          pix=pdf[pn].get_pixmap(matrix=fitz.Matrix(40/9,40/9),clip=box,alpha=False)
+                          dest=folder/(c["label"]+"-"+mode+".png");pix.save(dest)
                       actual=norm(pdf[pn].get_text(clip=box));expected=norm(c["text"])
                       # Character multiset coverage is a rough loss detector, not a layout or order test.
                       common=sum((collections.Counter(expected)&collections.Counter(actual)).values())
-                      results[key]={"bounds":{"x":x,"y":y,"width":x2-x,"height":y2-y,"table":[t.border_width(),t.border_height()],"visual":[vx2-vx,vy2-vy],"visual_rect":[vx,vy,vx2,vy2],"table_rect":[tx,ty,tx2,ty2],"gap":tx-vx2},"pixels":[pix.width,pix.height],"text_char_coverage":round(common/max(1,len(expected)),4),"pdf_page":pn+1}
+                      row_heights=[round(b.border_height(),3) for b in t.descendants() if type(b).__name__=="TableRowBox"]
+                      broadcast=next((b for b in t.descendants() if type(b).__name__=="BlockBox" and getattr(b,"element",None) is not None and b.element.get("class")=="broadcast_r"),None)
+                      lines=[round(b.height,3) for cell in t.descendants() if type(cell).__name__=="TableCellBox" and (cell.element.get("class") or "").startswith(("staff_r","cast_r")) for b in cell.descendants() if type(b).__name__=="LineBox"]
+                      results[key]={"rows":row_heights,"broadcast_y":round(broadcast.border_box_y()-ty,3) if broadcast else None,"line_heights":dict(collections.Counter(lines)),"bounds":{"x":x,"y":y,"width":x2-x,"height":y2-y,"table":[t.border_width(),t.border_height()],"visual":[vx2-vx,vy2-vy],"visual_rect":[vx,vy,vx2,vy2],"table_rect":[tx,ty,tx2,ty2],"gap":tx-vx2},"pixels":[pix.width,pix.height] if pix else None,"text_char_coverage":round(common/max(1,len(expected)),4),"pdf_page":pn+1}
                       found=True;break
                   if not found:results[key]={"error":"table and visual not found on same PDF page"}
               print("WEASY_SECONDS",mode,round(time.monotonic()-start,2),"PAGES",len(document.pages),flush=True)
@@ -214,7 +254,7 @@ jobs:
               canvas=Image.new("RGB",(3*400,max(im.height for im in images)+35),"white")
               draw=ImageDraw.Draw(canvas)
               for i,im in enumerate(images):
-                  draw.text((i*400+5,5),["A Chromium","B full HTML + aligned pair","C extracted HTML + aligned pair"][i],fill="black")
+                  draw.text((i*400+5,5),["A Chromium","B before row fix","C after row fix (batch)"][i],fill="black")
                   canvas.paste(im,(i*400+5,25))
               path=folder/(c["label"]+"-compare.jpg");canvas.save(path,quality=75)
               # Small, chunked contact sheet for inspecting actual output without artifact access.
@@ -232,14 +272,21 @@ jobs:
                   print("PREFETCH",season,len(urls),"ok",sum(bool(CACHE.get(u,(b"",))[0]) for u in urls),flush=True)
                   try:a=chromium(browser,url,root,picks,folder)
                   except Exception as e:print("A_ERROR",repr(e),flush=True);a={}
-                  try:b=weasy(url,align_pairs(copy.deepcopy(root)),picks,folder,"B")
+                  try:b=weasy(url,batch(root,picks,False),picks,folder,"B")
                   except Exception as e:print("B_ERROR",repr(e),flush=True);b={}
+                  try:d=weasy(url,batch(root,picks,True),picks,folder,"C")
+                  except Exception as e:print("C_ERROR",repr(e),flush=True);d={}
                   for c in picks:
-                      try:d=weasy(url,align_pairs(isolate(root,c["key"])),[c],folder,"C")
-                      except Exception as e:print("C_ERROR",c["label"],repr(e),flush=True);d={}
                       row={"season":season,"label":c["label"],"title":c["title"],"A":a.get(c["key"]),"B":b.get(c["key"]),"C":d.get(c["key"])}
                       results.append(row);print("RESULT",json.dumps(row,ensure_ascii=False),flush=True)
                       montage(folder,c,season)
+                  full=[dict(c,label="card-"+c["key"]) for c in cards]
+                  try:
+                      total=weasy(url,batch(root,full,True),full,folder,"D",emit=set())
+                      (folder/"all-card-results.json").write_text(json.dumps(total,ensure_ascii=False,indent=2),encoding="utf8")
+                      good=[x for x in total.values() if "error" not in x and x["text_char_coverage"]>=0.995]
+                      print("BATCH_ALL",season,"total",len(full),"good",len(good),"min_coverage",min((x.get("text_char_coverage",0) for x in total.values()),default=0),flush=True)
+                  except Exception as e:print("D_ERROR",repr(e),flush=True)
               browser.close()
           (OUT/"results.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf8")
           print("DONE",len(results),flush=True)
