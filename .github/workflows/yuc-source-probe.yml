@@ -1,0 +1,111 @@
+name: YUC live HTML CSS probe
+on:
+  push:
+    branches: [experiment/yuc-source-rendering]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install parsers
+        run: python -m pip install requests beautifulsoup4 lxml tinycss2 cssselect2
+      - name: Fetch and inspect live source
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections, pathlib, re, urllib.parse, json
+          import requests, bs4, tinycss2, cssselect2
+          from lxml import html
+          out=pathlib.Path("yuc-probe");out.mkdir(exist_ok=True)
+          session=requests.Session();session.headers.update({"User-Agent":"Mozilla/5.0 (compatible; YucLayoutResearch/1.0)","Referer":"https://yuc.wiki/"})
+          def fetch(url):
+              res=session.get(url,timeout=30);res.raise_for_status();return res
+          url="https://yuc.wiki/202607/"
+          res=fetch(url);out.joinpath("page.html").write_bytes(res.content)
+          soup=bs4.BeautifulSoup(res.content,"html.parser")
+          print("PAGE",res.url,len(res.content),flush=True)
+          print("STYLES",[(x.get("href"),x.get("media")) for x in soup.select('link[rel~="stylesheet"]')],"INLINE",len(soup.select("style")),flush=True)
+          print("SCRIPTS",[(x.get("src"),len(x.get_text())) for x in soup.select("script")],flush=True)
+          root=html.fromstring(res.content)
+          titles=root.xpath('//p[contains(@class,"title_cn_r")]')
+          print("TITLES",len(titles),flush=True)
+          cards=[]
+          for title in titles:
+              table=title.xpath("ancestor::table[1]")
+              if not table:continue
+              table=table[0];wrapper=table.getparent()
+              if "table-container" in (wrapper.get("class") or "").split():wrapper=wrapper.getparent()
+              visual=wrapper.getprevious()
+              cards.append((title,table,wrapper,visual))
+          print("CARDS",len(cards))
+          for t,table,w,v in cards[:2]:
+              print("CARD",t.text_content(), "table",dict(table.attrib),"wrapper",w.tag,dict(w.attrib),"previous",v.tag if v is not None else None,dict(v.attrib) if v is not None else {})
+              print("ANCESTORS",[(x.tag,dict(x.attrib)) for x in list(table.iterancestors())[:6]])
+              print("TABLE ROWS",[(dict(tr.attrib),[(td.tag,dict(td.attrib)) for td in tr if td.tag in ("td","th")]) for tr in table.xpath("./tr|./tbody/tr")])
+              print("VISUAL",html.tostring(v,encoding="unicode")[:700] if v is not None else "")
+          print("TAGS",collections.Counter(x.tag for _,table,_,v in cards for x in table.iter() if isinstance(x.tag,str)))
+          print("INLINE STYLE",collections.Counter(x.get("style") for _,table,_,v in cards for x in table.iter() if x.get("style")).most_common(25))
+          print("CARD CLASSES",collections.Counter(c for _,table,_,v in cards for x in table.iter() if isinstance(x.tag,str) for c in (x.get("class") or "").split()).most_common(60))
+          print("IMAGE HOSTS",collections.Counter(urllib.parse.urlparse(urllib.parse.urljoin(res.url,i.get("data-src") or i.get("src") or "")).netloc for i in soup.select("img")))
+          matcher=cssselect2.Matcher()
+          allrules=[];seen=set();sources=[]
+          def read_css(text,base,label):
+              rules=tinycss2.parse_stylesheet(text,skip_comments=True,skip_whitespace=True)
+              def visit(rules,context=""):
+                  for rule in rules:
+                      if rule.type=="at-rule":
+                          if rule.lower_at_keyword=="import":
+                              p=next((t for t in rule.prelude if t.type not in ("whitespace","comment")),None)
+                              if p:
+                                  target=p.value if p.type in ("url","string") else tinycss2.serialize(p.arguments).strip("'\" ") if p.type=="function" else ""
+                                  if target:load_css(urllib.parse.urljoin(base,target))
+                          elif rule.lower_at_keyword in ("media","supports","layer") and rule.content:
+                              visit(tinycss2.parse_rule_list(rule.content,skip_comments=True,skip_whitespace=True),context+" @"+rule.lower_at_keyword+" "+tinycss2.serialize(rule.prelude))
+                          elif rule.lower_at_keyword=="font-face":
+                              print("FONT",label,tinycss2.serialize(rule.content)[:500])
+                      elif rule.type=="qualified-rule":
+                          sel=tinycss2.serialize(rule.prelude).strip()
+                          dec=tinycss2.serialize(rule.content).strip()
+                          idx=len(allrules);allrules.append((label,context,sel,dec))
+                          try:
+                              for selector in cssselect2.compile_selector_list(sel):matcher.add_selector(selector,idx)
+                          except cssselect2.SelectorError:pass
+              visit(rules)
+          def load_css(url):
+              if url in seen:return
+              seen.add(url)
+              try:
+                  r=fetch(url);name="style-"+str(len(sources))+".css";sources.append((url,name,len(r.content)));out.joinpath(name).write_bytes(r.content);read_css(r.text,r.url,name)
+              except Exception as e:print("CSS_ERROR",url,str(e))
+          for i,x in enumerate(soup.select('link[rel~="stylesheet"],style')):
+              if x.name=="style":
+                  name="inline-"+str(i)+".css";out.joinpath(name).write_text(x.get_text(),encoding="utf8");sources.append(("inline",name,len(x.get_text())));read_css(x.get_text(),res.url,name)
+              elif x.get("href"):load_css(urllib.parse.urljoin(res.url,x["href"]))
+          print("CSS_SOURCES",json.dumps(sources,ensure_ascii=False),"TOTAL_RULES",len(allrules))
+          target=set()
+          for t,table,w,v in cards:
+              target.update(table.iter());target.update(table.iterancestors())
+              if v is not None:target.update(v.iter())
+          hits=collections.Counter()
+          for el in cssselect2.ElementWrapper.from_html_root(root).iter_subtree():
+              if el.etree_element in target:
+                  for _,_,_,idx in matcher.match(el):hits[idx]+=1
+          print("MATCHED_RULE_COUNT",len(hits))
+          specific=[]
+          for idx,count in hits.items():
+              label,ctx,sel,dec=allrules[idx]
+              if re.search(r"title_cn_r|staff_r|cast_r|table-container|title_jp_r|info_r|table|td|tr|img|float",sel,re.I):
+                  specific.append((count,label,ctx,sel,dec))
+          out.joinpath("matched-rules.json").write_text(json.dumps([{"count":n,"source":allrules[i][0],"context":allrules[i][1],"selector":allrules[i][2],"declarations":allrules[i][3]} for i,n in hits.items()],ensure_ascii=False,indent=2))
+          for row in specific[:130]:print("RULE",*row)
+          print("PROBE_COMPLETE")
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yuc-source-probe
+          path: yuc-probe/
+          retention-days: 7
