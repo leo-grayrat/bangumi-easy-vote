@@ -8,7 +8,7 @@
 
 现在包含四块相互衔接的功能：
 
-1. 从 YUC 新番表取得视觉图，并由 Chromium 原样导出放送小卡和横向资料卡。
+1. 从 YUC 新番表取得视觉图和横向资料卡；支持 Chromium 截图及试验中的独立 HTML/CSS 渲染。
 2. 在问卷星、腾讯问卷的真实文本导入编辑器中测试题型、空行和不可见字符的解析结果。
 3. 用本地工作台批量整理动画标题或视觉图，并生成两个平台的导入文本。
 4. 用浏览器里的排行榜海报编辑器制作红榜、黑榜、争议 / 一致榜和喜爱榜，从本地或 TMDB 获取视觉图，复用已经调好的视觉方案，并导出透明 PNG。
@@ -49,6 +49,20 @@ npm run dev
 9. 第一张图片会自动成为问卷图片；两张都加入后，可以点击“设为问卷图片”切换。图片刷新页面后仍会保留。
 
 YUC 原图还会同时保存到仓库的 `exports/季度/` 文件夹，方便随后逐张加入问卷星或腾讯问卷。修改程序后需要停止并重新运行 `npm run dev`，浏览器中的旧服务不会自动更新。
+
+#### 可选：无需 Chrome 的 YUC 资料卡渲染
+
+本分支提供 WeasyPrint 批量渲染后端，继续使用实时获取的 YUC HTML、CSS 和所选视觉图。仅调整图文并排布局、合并确实为空的播放平台行，不重新设计资料卡。默认仍使用原 Chromium 路径，便于对照。
+
+需要 Python 3.10+ 以及 WeasyPrint 的原生字体排版依赖（Windows 参见 [官方安装说明](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)，Linux 需 Pango 和中日文字体）。安装 Python 依赖后，在 PowerShell 中运行：
+
+```powershell
+python -m pip install -r scripts/yuc-renderer-requirements.txt
+$env:BANGUMI_VOTE_YUC_RENDERER='weasyprint'
+npm run dev
+```
+
+Linux/macOS 使用 `BANGUMI_VOTE_YUC_RENDERER=weasyprint npm run dev`。若 Python 不在默认 PATH，可通过 `BANGUMI_VOTE_PYTHON` 指定解释器的完整路径。恢复原方案时将 `BANGUMI_VOTE_YUC_RENDERER` 设为 `chromium` 并重启服务。新后端不自动回退到 Chrome，渲染错误会明确报告。批量排版完成后逐张返回导入结果，首次结果可能需要等待整批排版。
 
 ### 排行榜海报
 

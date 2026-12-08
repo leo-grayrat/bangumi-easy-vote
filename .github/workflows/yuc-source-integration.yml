@@ -1,0 +1,35 @@
+name: YUC source renderer integration
+on:
+  push:
+    branches: [feat/yuc-source-renderer]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 fonts-noto-cjk fonts-lato
+      - run: python -m pip install -r scripts/yuc-renderer-requirements.txt
+      - run: npm test
+      - name: Offline renderer integration
+        run: node --test tests/yuc-source-renderer.integration.mjs
+      - name: Real YUC import
+        env:
+          BANGUMI_VOTE_YUC_RENDERER: weasyprint
+        run: |
+          node scripts/yuc-exporter.mjs https://yuc.wiki/202607/ "再见 拉拉" "声称不爱我的下任公爵为何会溺爱我" "炎之斗球女 弹子" "底牌很多的维多利亚" "BanG Dream! YUME∞MITA" "擅长逃跑的殿下 第2期"
+          node scripts/yuc-exporter.mjs https://yuc.wiki/202610/ "赛博朋克 边缘行者2"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-renderer-import
+          path: exports/
+          retention-days: 7
