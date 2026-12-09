@@ -91,6 +91,15 @@ Pillow 离线参考实现及更详细的版式说明见 [`tools/ranking-poster/R
 - 临时载入的字体需要在重新打开页面后再次选择。
 - TMDB 选图目前支持电视剧及动画条目。
 
-## 来源与鸣谢
+## 鸣谢
 
-感谢 [長門有C / 長門番堂](https://yuc.wiki/)、[Bangumi](https://bgm.tv/)、[TMDB](https://www.themoviedb.org/) 和 [Anime Corner](https://animecorner.me/)。许可、转载要求与第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- [長門番堂（YUC Wiki）](https://yuc.wiki/)：问卷所需的动画标题、视觉图及横向资料卡均从長門有C制作的季度新番表中获取，资料卡沿用了原站的排版样式，相当简洁美观
+- [Bangumi 番组计划](https://bgm.tv/)：新番评分调查中使用了 Bangumi 的评分数据进行对照，工作台的部分界面组件样式也参考至 [Bangumi Frontend](https://github.com/bangumi/frontend) ，很有二次元站的风格
+- [TMDB](https://www.themoviedb.org/)：制作排行榜海报时通过 TMDB 搜索对应动画，获取海报、背景图、Logo 和近期播出剧集的剧照，相当便利
+- [Anime Corner](https://animecorner.me/)：排行榜海报的设计模板参考了 Anime Corner 发布的每周动画排行榜（[参考图片](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)），简洁醒目
+
+感谢这些项目给作者提供的技术或者艺术上的支持和素材~
+
+## 开源协议
+
+本项目代码采用 [AGPL-3.0](LICENSE) 协议。第三方代码、数据与素材的来源及许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

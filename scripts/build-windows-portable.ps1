@@ -24,7 +24,7 @@ Push-Location $root
 try {
     # Include only tracked application files; never package local user data.
     $sourceZip = Join-Path $work 'application.zip'
-    git archive --format=zip "--output=$sourceZip" HEAD -- README.md THIRD_PARTY_NOTICES.md Start.bat package.json index.html images.html poster.html credits.html styles.css poster.css bangumi-components.css form-import-findings.md src scripts tools/ranking-poster skills docs/development.md
+    git archive --format=zip "--output=$sourceZip" HEAD -- LICENSE README.md THIRD_PARTY_NOTICES.md Start.bat package.json index.html images.html poster.html credits.html styles.css poster.css bangumi-components.css form-import-findings.md src scripts tools/ranking-poster skills docs/development.md
     Expand-Archive $sourceZip $stage
     New-Item -ItemType Directory -Force $runtime | Out-Null
 
@@ -73,7 +73,7 @@ try {
         'Python packages: python-dependencies.json and python/Lib/site-packages/*.dist-info',
         'MSYS2 UCRT64 packages: msys2-packages.txt, https://packages.msys2.org/, https://github.com/msys2/MINGW-packages',
         'Native package licenses: pango/share/licenses',
-        'PyMuPDF/MuPDF: AGPLv3 or commercial license; see docs/development.md for release review.'
+        'PyMuPDF/MuPDF: AGPLv3; corresponding source accompanies the release.'
     ) | Set-Content (Join-Path $runtime 'DEPENDENCIES.txt') -Encoding utf8
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
