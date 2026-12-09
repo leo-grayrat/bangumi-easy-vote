@@ -72,7 +72,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### Anime Corner
 
 - 海报版式参考 [Anime Corner](https://animecorner.me/)，原参考图：[链接](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)。
-- 原实现曾从参考图提取趋势箭头；由于未核实再分发授权，当前实现已替换为独立绘制的通用几何箭头，不再包含原图像素。版式参考仍予署名。
+- 趋势箭头（上升、下降、持平）取自上述参考图，原素材以小尺寸透明 PNG 嵌入网页与 Pillow 渲染器。此处注明素材出处，不代表已取得额外授权。
 
 ## 便携版运行库
 

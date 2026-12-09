@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Iterable
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
-from trend_assets import make_trend_icon
+from trend_assets import TREND_ICON_PNG_BASE64
 
 
 @dataclass(frozen=True)
@@ -312,7 +314,10 @@ def delta_parts(label: str) -> tuple[str, str]:
 
 @lru_cache(maxsize=3)
 def load_trend_icon(state: str) -> Image.Image:
-    return make_trend_icon(state)
+    if state not in TREND_ICON_PNG_BASE64:
+        raise ValueError(f"unknown trend state: {state}")
+    with Image.open(BytesIO(base64.b64decode(TREND_ICON_PNG_BASE64[state]))) as src:
+        return src.convert("RGBA")
 
 
 def paste_trend_icon(canvas: Image.Image, state: str, box) -> None:

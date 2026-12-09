@@ -178,7 +178,7 @@ class RenderBehaviorTests(unittest.TestCase):
         self.assertEqual(state, "up")
         self.assertFalse(any(symbol in delta_label for symbol in "↑↓↔→←"))
 
-    def test_original_trend_icons_have_transparency(self):
+    def test_reference_trend_assets_decode_with_transparency(self):
         for state in ("up", "down", "flat"):
             icon = render.load_trend_icon(state)
             self.assertEqual(icon.mode, "RGBA")
