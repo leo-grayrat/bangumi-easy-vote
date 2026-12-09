@@ -77,6 +77,34 @@ class SurveyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             comments.analyze(self.data)
 
+    def test_inspect_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"sample.csv"
+            file.write_text("备注,\n题目,排名\n5,85\n5,1\n,85\n",encoding="utf-8-sig")
+            result = stats.inspect_table(file,2)["sheets"][0]
+            self.assertEqual(result["nonemptyDataRows"],3)
+            self.assertEqual(result["columns"][0]["types"],{"str":2,"blank":1})
+            self.assertEqual(result["columns"][1]["topValues"][0],{"type":"str","value":"85","count":2})
+
+    def test_inspect_excel(self):
+        try:
+            from openpyxl import Workbook
+        except ImportError:
+            self.skipTest("openpyxl is optional outside CI")
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"sample.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["评分","排序"])
+            ws.append([5,85])
+            ws.append(["5",1])
+            ws.append([None,85])
+            wb.save(file)
+            wb.close()
+            result = stats.inspect_table(file)["sheets"][0]
+            self.assertEqual(result["columns"][0]["types"],{"int":1,"str":1,"blank":1})
+            self.assertEqual(result["columns"][1]["topValues"][0],{"type":"int","value":"85","count":2})
+
     def test_distribution(self):
         rows = [{"id":"a","title":"A","score":8,"bgmScore":7,"voters":8},
                 {"id":"b","title":"B","score":4,"bgmScore":6,"voters":8},
