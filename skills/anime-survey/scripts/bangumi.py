@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from math import sqrt
+from math import sqrt, isfinite
 from pathlib import Path
 from datetime import datetime, timezone
 from time import sleep
@@ -89,7 +89,7 @@ def batch(mapping, output_dir, interval=0.5):
     """Collect raw snapshots and report checks; do not pick a current source automatically."""
     if not isinstance(mapping, list) or not mapping:
         raise ValueError("mapping must be a nonempty array")
-    if interval < 0:
+    if not isfinite(interval) or interval < 0:
         raise ValueError("interval must be nonnegative")
     ids = set()
     for row in mapping:
@@ -113,8 +113,8 @@ def batch(mapping, output_dir, interval=0.5):
                 (output_dir / raw).write_text(json.dumps(source, ensure_ascii=False, indent=2,
                                                           allow_nan=False)+"\n", encoding="utf-8")
                 record["rawFile"] = raw
-                if source.get("id") != sid:
-                    raise ValueError("returned subject id differs from requested id")
+                if not isinstance(source, dict) or source.get("id") != sid or source.get("type") != 2:
+                    raise ValueError("returned subject ID/type does not match requested anime")
                 record.update(check_subject(source))
                 record["status"] = "ok" if record["internallyConsistent"] else "review"
             except (OSError, ValueError, KeyError, TypeError) as err:
