@@ -73,6 +73,9 @@ try {
   }
   report.success = completed.results.filter(r=>r.status==='ok').length;
   assert.equal(report.success, entries.length, 'not all selected cards exported');
+  if (mode === 'all' && entries.length > 24) {
+    assert.ok(report.firstResultSeconds < report.importSeconds - 0.5, 'first result must precede batch completion');
+  }
 } finally {
   await mkdir('validation-results',{recursive:true});
   await writeFile(path.join('validation-results',season+'.json'),JSON.stringify(report,null,2));

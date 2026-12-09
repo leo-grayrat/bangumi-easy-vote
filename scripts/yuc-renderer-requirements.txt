@@ -1,4 +1,4 @@
-weasyprint==66.0
+weasyprint==70.0
 PyMuPDF>=1.26,<2
 lxml>=5,<7
 requests>=2.32,<3

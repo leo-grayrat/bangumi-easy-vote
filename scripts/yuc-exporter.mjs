@@ -526,6 +526,9 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
       chrome = await startChrome();
       await loadYucPage(chrome.client, url);
     }
+    if (matched.length > 0 && renderer === 'weasyprint') {
+      sourceBatch = await renderSourceBatch({ sourceUrl: response.url || url.href, sourceHtml, entries: matched });
+    }
     const results = [];
     for (const [position, entry] of prepared.entries()) {
       await onProgress({
@@ -543,9 +546,6 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
         continue;
       }
 
-      if (renderer === 'weasyprint' && !sourceBatch) {
-        sourceBatch = await renderSourceBatch({ sourceUrl: response.url || url.href, sourceHtml, entries: matched });
-      }
       try {
         const base = outputBasename(entry.index, entry.match.title);
         const rendered = sourceBatch ? await sourceBatch.get(entry.index) : null;

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { renderSourceBatch } from '../scripts/yuc-source-renderer.mjs';
 
 test('batch renderer uses original style and returns both images, with no browser', async () => {
@@ -34,5 +37,62 @@ test('batch renderer uses original style and returns both images, with no browse
   } finally {
     if(batch) await batch.cleanup();
     await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('first group is delivered before the next group finishes downloading', async () => {
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  let release;
+  const gate = new Promise(resolve => { release=resolve; });
+  let lateStarted = false;
+  const server=createServer(async(req,res)=>{
+    if(req.url==='/late.gif'){lateStarted=true; await gate;}
+    res.setHeader('Content-Type','image/gif');res.end(gif);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const cards=Array.from({length:7},(_,i)=>'<div style="float:left"><img width="180px" data-src="'+(i===6?'/late.gif':'/early.gif')+'"></div><div><table width="500px"><tr><td><p class="title_cn_r">Card '+i+'</p></td></tr></table></div>');
+  let batch;
+  try {
+    batch=await renderSourceBatch({sourceUrl:url,sourceHtml:'<html><body><article>'+cards.join('')+'</article></body></html>',entries:cards.map((_,index)=>({index,match:{title:'Card '+index}}))});
+    const first=await batch.get(0);
+    assert.deepEqual(first.visual,gif);
+    assert.ok(first.card.length>0);
+    // If rendering were still waiting for the complete batch, this gate would
+    // time out and the final card could not succeed.
+    release();
+    assert.deepEqual((await batch.get(6)).visual,gif);
+    assert.equal(lateStarted,true);
+  }finally{
+    release();
+    if(batch)await batch.cleanup();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('completed results survive a worker crash; pending entries report errors', async () => {
+  const dir=await mkdtemp(path.join(os.tmpdir(),'yuc-crash-test-'));
+  const script=path.join(dir,'worker.py');
+  await writeFile(script, [
+    'import json, pathlib, sys, os',
+    'request=json.loads(sys.stdin.buffer.read())',
+    'out=pathlib.Path(request["outputDirectory"])',
+    '(out/"0.visual").write_bytes(b"visual")',
+    '(out/"0.png").write_bytes(b"card")',
+    '(out/"0.tmp").write_text(json.dumps({"index":0,"status":"ok","contentType":"image/png"}), encoding="utf-8")',
+    '(out/"0.tmp").replace(out/"0.json")',
+    'sys.stderr.write("simulated worker crash\\n")',
+    'sys.stderr.flush()',
+    'os._exit(3)',
+  ].join('\n'),'utf8');
+  let batch;
+  try {
+    batch=await renderSourceBatch({sourceUrl:'https://yuc.wiki/',sourceHtml:'',entries:[0,1].map(index=>({index,match:{title:'Card '+index}})),workerScript:script});
+    assert.equal((await batch.get(0)).card.toString(),'card');
+    await assert.rejects(batch.get(1),/simulated worker crash/);
+    assert.equal((await batch.get(0)).visual.toString(),'visual');
+  }finally{
+    if(batch)await batch.cleanup();
+    await rm(dir,{recursive:true,force:true});
   }
 });

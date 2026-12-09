@@ -62,7 +62,7 @@ $env:BANGUMI_VOTE_YUC_RENDERER='weasyprint'
 npm run dev
 ```
 
-Linux/macOS 使用 `BANGUMI_VOTE_YUC_RENDERER=weasyprint npm run dev`。若 Python 不在默认 PATH，可通过 `BANGUMI_VOTE_PYTHON` 指定解释器的完整路径。恢复原方案时将 `BANGUMI_VOTE_YUC_RENDERER` 设为 `chromium` 并重启服务。新后端不自动回退到 Chrome，渲染错误会明确报告。批量排版完成后逐张返回导入结果，首次结果可能需要等待整批排版。
+Linux/macOS 使用 `BANGUMI_VOTE_YUC_RENDERER=weasyprint npm run dev`。若 Python 不在默认 PATH，可通过 `BANGUMI_VOTE_PYTHON` 指定解释器的完整路径。恢复原方案时将 `BANGUMI_VOTE_YUC_RENDERER` 设为 `chromium` 并重启服务。新后端不自动回退到 Chrome，渲染错误会明确报告。首组最多 6 张，后续每组最多 24 张；每张图片生成后即返回，后续组失败不会撤销已经导出的图片。资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。
 
 ### 排行榜海报
 
