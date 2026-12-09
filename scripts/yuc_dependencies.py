@@ -1,7 +1,8 @@
 """Discover public stylesheet/font dependencies without changing author CSS."""
+import re
 import cssselect2
 import tinycss2
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 def stylesheet_urls(doc):
     return list(dict.fromkeys(node.get("href") for node in doc.xpath("//link[@href]")
@@ -86,3 +87,90 @@ def font_urls(sheets, document):
                 continue
             break
     return list(dict.fromkeys(result))
+
+def optional_stylesheet(url):
+    path = urlsplit(url).path.lower()
+    return "/font-awesome/" in path or "/fancybox/" in path
+
+def unused_optional_stylesheets(sheets, documents):
+    """Drop only known optional UI libraries proven irrelevant to every batch.
+
+    Keep all ordinary author stylesheets. Unknown rules, imports and selector
+    syntax are conservative fallbacks, not reasons to remove a rule.
+    """
+    wrappers = [w for doc in documents
+                for w in cssselect2.ElementWrapper.from_html_root(doc).iter_subtree()]
+    parsed = {url:tinycss2.parse_stylesheet_bytes(body,skip_comments=True,skip_whitespace=True)[0]
+              for url,body in sheets.items()}
+
+    def matched(rule):
+        selector = tinycss2.serialize(rule.prelude)
+        # WeasyPrint cannot render WebKit scrollbar pseudo-elements; test
+        # their originating element anyway, so a relevant rule keeps the sheet.
+        selector = re.sub(r"::-webkit-scrollbar(?:-track|-thumb)?\b", "", selector)
+        try:
+            return any(s.test(w) for s in cssselect2.compile_selector_list(selector) for w in wrappers)
+        except cssselect2.SelectorError:
+            return True
+
+    def unused(rules, names):
+        for rule in rules:
+            if rule.type == "qualified-rule":
+                if matched(rule):
+                    return False
+            elif rule.type == "at-rule" and rule.content is not None:
+                kind = rule.lower_at_keyword
+                if kind == "font-face":
+                    family = [d for d in tinycss2.parse_declaration_list(rule.content)
+                              if d.type=="declaration" and d.lower_name=="font-family"]
+                    if len(family)!=1:
+                        return False
+                    names.add(tinycss2.serialize(family[0].value).strip().strip("'\"").casefold())
+                elif kind in ("keyframes","-webkit-keyframes","-moz-keyframes","-o-keyframes"):
+                    names.add(tinycss2.serialize(rule.prelude).strip().strip("'\"").casefold())
+                elif kind in ("media","supports"):
+                    if not unused(tinycss2.parse_rule_list(rule.content,skip_comments=True,skip_whitespace=True),names):
+                        return False
+                else:
+                    return False
+            else:
+                return False
+        return True
+
+    def referenced(rules,names):
+        for rule in rules:
+            if rule.type=="qualified-rule":
+                content=tinycss2.serialize(rule.content).casefold()
+                if any(name in content for name in names) and matched(rule):
+                    return True
+                # Variables can hide a global dependency.
+                if "--" in content and any(name in content for name in names):
+                    return True
+            elif rule.type=="at-rule":
+                kind=rule.lower_at_keyword
+                if kind=="import":
+                    return True
+                if rule.content is not None:
+                    if kind in ("media","supports","layer","container"):
+                        if referenced(tinycss2.parse_rule_list(rule.content,skip_comments=True,skip_whitespace=True),names):
+                            return True
+                    elif any(name in tinycss2.serialize(rule.content).casefold() for name in names):
+                        return True
+            elif rule.type=="error":
+                return True
+        return False
+
+    skipped=set()
+    for address,rules in parsed.items():
+        if not optional_stylesheet(address):
+            continue
+        names=set()
+        if not unused(rules,names):
+            continue
+        if names and any(referenced(other,names) for url,other in parsed.items() if url!=address):
+            continue
+        if names and any(any(name in (node.get("style") or "").casefold() for name in names)
+                         for doc in documents for node in doc.xpath("//*[@style]")):
+            continue
+        skipped.add(address)
+    return skipped

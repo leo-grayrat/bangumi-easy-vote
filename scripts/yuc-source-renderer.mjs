@@ -32,6 +32,7 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, public
   child.stdout.on('data', chunk => { stdout = (stdout + chunk).slice(-8000); });
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-8000); });
   child.stdin.on('error', () => {});
+  const settled = new Set();
   const done = new Promise(resolve => {
     child.once('error', error => { failure = '无法启动 Python 渲染器：' + error.message; });
     child.once('close', code => {
@@ -47,6 +48,7 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, public
     async get(index) {
       // Read completed files even after a later worker failure. Check the closed
       // state before reading, so the final atomic rename cannot race with exit.
+      try {
       let item;
       for (;;) {
         const finished = closed;
@@ -65,9 +67,13 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, public
         card: await readFile(path.join(outputDirectory, index + '.png')),
         contentType: item.contentType,
       };
+      } finally {
+        settled.add(index);
+      }
     },
     async cleanup() {
-      if (!closed) child.kill();
+      // On normal completion, let the worker close sessions and write its profile.
+      if (!closed && !entries.every(entry => settled.has(entry.index))) child.kill();
       await done;
       if (process.env.BANGUMI_VOTE_YUC_PROFILE === '1') {
         try {

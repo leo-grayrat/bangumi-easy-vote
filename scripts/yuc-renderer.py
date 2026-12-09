@@ -13,11 +13,10 @@ import hashlib
 import shutil
 import threading
 import time
-import os
 import sqlite3
 from requests.structures import CaseInsensitiveDict
 from yuc_public_cache import PublicCache
-from yuc_dependencies import stylesheet_urls, font_urls
+from yuc_dependencies import stylesheet_urls, font_urls, unused_optional_stylesheets
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 
@@ -53,7 +52,6 @@ class Resources(URLFetcher):
         super().__init__(allowed_protocols=("data",))
         self.directory = directory
         directory.mkdir()
-        self.cache = {}
         self.inflight = {}
         self.lock = threading.Lock()
         self.total_bytes = 0
@@ -316,6 +314,8 @@ def render_chunk(doc, chunk, url, resources, font_config, output):
     pdf_bytes = rendered.write_pdf()
     resources.timing("pdf", started)
     with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        # Interpret each PDF page only once. All card clips reuse its display list.
+        display_lists = [page.get_displaylist(annots=False) for page in pdf]
         page_boxes = [list(p._page_box.descendants()) for p in rendered.pages]
         for job in chunk:
             key = str(job["index"])
@@ -348,7 +348,7 @@ def render_chunk(doc, chunk, url, resources, font_config, output):
                 if clip.is_empty or clip.height > 1500 or not pdf[pn].rect.contains(clip):
                     raise ValueError("资料卡裁切区域无效")
                 started = time.monotonic()
-                pix = pdf[pn].get_pixmap(matrix=fitz.Matrix(SCALE/.75, SCALE/.75), clip=clip, alpha=False)
+                pix = display_lists[pn].get_pixmap(matrix=fitz.Matrix(SCALE/.75, SCALE/.75), clip=clip, alpha=False)
                 pix.save(output / f"{key}.png")
                 resources.timing("png", started)
                 filename, mime, _ = resources.get(job["visual_url"])
@@ -414,18 +414,33 @@ def run(request):
             started = time.monotonic()
             style_futures = [pool.submit(download, address) for address in addresses]
             visual_futures = submit_visuals(pool, chunks[0])
-            sheets = []
-            for future in style_futures:
+            sheets = {}
+            bases = {}
+            complete_styles = True
+            for address, future in zip(addresses, style_futures):
                 result = future.result()
-                if result:
-                    filename, mime, final = result
-                    if mime == "text/css":
-                        sheets.append((filename.read_bytes(), final))
-            for node in doc.xpath("//style"):
-                sheets.append(((node.text or "").encode("utf-8"), url))
-            # Match fonts against the extracted content, not the whole source site.
-            sample = batch_document(doc, jobs[0]["card"], [j["pair"] for j in jobs])
-            dependencies = font_urls(sheets, sample)
+                if result and result[1] == "text/css":
+                    filename, _, final = result
+                    sheets[address] = filename.read_bytes()
+                    bases[address] = final
+                else:
+                    complete_styles = False
+            for i,node in enumerate(doc.xpath("//style")):
+                key = f"inline:{i}"
+                sheets[key] = (node.text or "").encode("utf-8")
+                bases[key] = url
+            # Check the real batch trees, including their ancestors and sibling
+            # positions. Do not drop a library when any stylesheet was unavailable.
+            samples = [batch_document(doc, chunk[0]["card"], [copy.deepcopy(j["pair"]) for j in chunk])
+                       for chunk in chunks]
+            skipped = unused_optional_stylesheets(sheets,samples) if complete_styles else set()
+            for node in doc.xpath("//link[@href]"):
+                if node.get("href") in skipped:
+                    node.drop_tree()
+            resources.profile["skipped_stylesheets"] = sorted(skipped)
+            active_sheets = [(body,bases[key]) for key,body in sheets.items() if key not in skipped]
+            dependencies = list(dict.fromkeys(address for sample in samples
+                for address in font_urls(active_sheets,sample)))
             resources.mark_public(dependencies)
             font_futures = [pool.submit(download, address) for address in dependencies]
             resources.timing("discover_styles_fonts", started)
