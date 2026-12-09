@@ -1,0 +1,136 @@
+{
+  "works": [
+    {
+      "id": "a",
+      "title": "示例 A"
+    },
+    {
+      "id": "b",
+      "title": "示例 B"
+    },
+    {
+      "id": "c",
+      "title": "示例 C"
+    }
+  ],
+  "respondents": [
+    {
+      "id": "p1",
+      "eligibleWorkIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "eligibleQuestionIds": [
+        "q1",
+        "q2"
+      ]
+    },
+    {
+      "id": "p2",
+      "eligibleWorkIds": [
+        "a",
+        "b"
+      ],
+      "eligibleQuestionIds": [
+        "q1"
+      ]
+    },
+    {
+      "id": "p3",
+      "eligibleWorkIds": [
+        "a",
+        "b",
+        "c"
+      ],
+      "eligibleQuestionIds": [
+        "q1"
+      ]
+    }
+  ],
+  "ratings": [
+    {
+      "respondentId": "p1",
+      "workId": "a",
+      "score": 5
+    },
+    {
+      "respondentId": "p1",
+      "workId": "b",
+      "score": 5
+    },
+    {
+      "respondentId": "p1",
+      "workId": "c",
+      "score": 9
+    },
+    {
+      "respondentId": "p2",
+      "workId": "a",
+      "score": 7
+    },
+    {
+      "respondentId": "p2",
+      "workId": "b",
+      "score": 8
+    }
+  ],
+  "favorites": [
+    {
+      "respondentId": "p1",
+      "workId": "c",
+      "rank": 1
+    },
+    {
+      "respondentId": "p1",
+      "workId": "a",
+      "rank": 2
+    },
+    {
+      "respondentId": "p2",
+      "workId": "a",
+      "rank": 1
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "workIds": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "q2",
+      "workIds": [
+        "c"
+      ]
+    }
+  ],
+  "comments": [
+    {
+      "respondentId": "p1",
+      "questionId": "q1",
+      "text": "好 看",
+      "category": "true"
+    },
+    {
+      "respondentId": "p1",
+      "questionId": "q2",
+      "text": "",
+      "category": "blank"
+    },
+    {
+      "respondentId": "p2",
+      "questionId": "q1",
+      "text": "没看",
+      "category": "low"
+    },
+    {
+      "respondentId": "p3",
+      "questionId": "q1",
+      "text": "无",
+      "category": "placeholder"
+    }
+  ]
+}

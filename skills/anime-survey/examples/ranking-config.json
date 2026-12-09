@@ -1,0 +1,54 @@
+{
+  "minVoters": 8,
+  "historicalMinVoters": 4,
+  "modes": {
+    "red": {
+      "title": "本期示例：red",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "scoreBgmDown": 0,
+        "scoreBgmUp": 0.7
+      }
+    },
+    "black": {
+      "title": "本期示例：black",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "scoreBgmDown": 0,
+        "scoreBgmUp": 0.7
+      }
+    },
+    "favorite": {
+      "title": "本期示例：favorite",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "favoriteDown": 0,
+        "favoriteUp": 5
+      }
+    },
+    "controversy": {
+      "title": "本期示例：controversy",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "controversyDown": -0.5,
+        "controversyUp": 0.5
+      }
+    },
+    "midseason-change": {
+      "title": "本期示例：midseason-change",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "midseasonDown": 0,
+        "midseasonUp": 0
+      }
+    },
+    "bgm-deviation": {
+      "title": "本期示例：bgm-deviation",
+      "subtitle": "DEMO — REPLACE BEFORE USE",
+      "thresholds": {
+        "scoreBgmDown": 0,
+        "scoreBgmUp": 0.7
+      }
+    }
+  }
+}

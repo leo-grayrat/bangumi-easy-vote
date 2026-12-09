@@ -1,0 +1,12 @@
+{
+  "mode": "red",
+  "title": "新番完结评分 TOP 10",
+  "subtitle": "SEASON FINALE TOP 10 ANIME",
+  "thresholds": {
+    "scoreBgmDown": 0.0,
+    "scoreBgmUp": 0.7
+  },
+  "items": [
+    {"title": "示例动画", "score": 8.25, "voters": 12, "bgmScore": 7.81}
+  ]
+}
