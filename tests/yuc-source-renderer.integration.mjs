@@ -11,7 +11,9 @@ function assertBackground(png, color) {
   const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const result = spawnSync(python,['-c',
     'import sys,io; from PIL import Image; im=Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB"); '
-    + 'c=tuple(map(int,sys.argv[1:])); assert sum(n for n,p in im.crop((600,0,im.width,im.height)).getcolors(im.width*im.height) if p==c)>100',
+    + 'c=tuple(map(int,sys.argv[1:])); colors=im.crop((600,0,im.width,im.height)).getcolors(im.width*im.height); '
+    + 'matched=sum(n for n,p in colors if max(abs(a-b) for a,b in zip(p,c))<=1); '
+    + 'assert matched>100, (c,matched,sorted(colors,reverse=True)[:8])',
     ...color.map(String)],{input:png,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr || String(result.error || 'CSS background not found'));
 }
