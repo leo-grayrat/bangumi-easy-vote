@@ -22,10 +22,16 @@ def analyze(data, exclusions=()):
         if not set(q["workIds"]) <= works.keys():
             raise ValueError("unknown question work")
     # Each actual opportunity must have a row, including empty cells.
+    expected = set()
+    for pid, person in people.items():
+        ids = person['eligibleQuestionIds']
+        if not isinstance(ids, list) or len(ids) != len(set(ids)) or not set(ids) <= questions.keys():
+            raise ValueError(f'invalid eligibleQuestionIds: {pid}')
+        expected.update((pid, qid) for qid in ids)
     seen, rows = set(), []
     for row in data["comments"]:
         pid, qid = row["respondentId"], row["questionId"]
-        if pid not in people or qid not in questions or (pid, qid) in seen:
+        if (pid, qid) not in expected or (pid, qid) in seen:
             raise ValueError(f"invalid/duplicate comment cell: {pid}, {qid}")
         seen.add((pid, qid))
         raw = row["text"]
@@ -35,6 +41,8 @@ def analyze(data, exclusions=()):
         if category not in (*CATEGORIES, "unclassified") or (category == "blank") != (not raw.strip()):
             raise ValueError(f"invalid category: {row}")
         rows.append({**row, "category": category, "characters": char_count(raw)})
+    if seen != expected:
+        raise ValueError(f"missing actual comment opportunities: {sorted(expected-seen)}")
     excluded = {(r["respondentId"], r["workId"])
                 for r in summarize(data, exclusions)["excludedRatings"]}
     watched = defaultdict(set)
