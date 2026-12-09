@@ -18,10 +18,13 @@ jobs:
           python-version: '3.12'
       - run: sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 fonts-noto-cjk fonts-lato
       - run: python -m pip install -r scripts/yuc-renderer-requirements.txt
-      - run: npm test
+      - name: Existing test suite (serial)
+        run: npm test -- --test-concurrency=1
       - name: Offline renderer integration
+        if: ${{ !cancelled() }}
         run: node --test tests/yuc-source-renderer.integration.mjs
       - name: Real YUC import
+        if: ${{ !cancelled() }}
         env:
           BANGUMI_VOTE_YUC_RENDERER: weasyprint
         run: |
