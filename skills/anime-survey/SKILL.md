@@ -332,7 +332,9 @@ $$
 | 普通条目页 | `https://bgm.tv/subject/{id}` | 十档评分频数、公布均分、人数 |
 | 评分透视页 | `https://bgm.tv/subject/{id}/stats` | “全站用户评价”的均分、SD、人数（通常两位小数） |
 
-官方资料：[API 定义](https://github.com/bangumi/api) · [开发者说明](https://bangumi.github.io/api/)。
+官方资料：[API 定义](https://github.com/bangumi/api) · [开发者说明](https://bangumi.github.io/api/) · [版权声明与开发者协议](https://bgm.tv/about/copyright)。
+
+批量获取仅通过官方 API；普通条目页及评分透视页用于人工核对，不对网页执行批量抓取。原始响应留在本地核验目录，不随发布材料分发。正式发布时注明 Bangumi 数据来源、获取日期、条目链接或数据说明和均分/标准差的计算口径；第三方原有版权材料及用户原创评论须另行遵守相应权利要求。
 
 条目详情可以匿名访问，文档标注缓存 300 秒。API 请求需要可识别的 `User-Agent` 和 `Accept: application/json`；配套脚本已经设置。季度列表及搜索结果不能替代逐部详情。
 

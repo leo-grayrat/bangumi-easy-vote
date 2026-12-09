@@ -124,7 +124,9 @@ def batch(mapping, output_dir, interval=0.5):
             if interval:
                 sleep(interval)
         results.append({"id": row["id"], **cache[sid]})
-    report = {"source": "Bangumi API", "freshnessVerified": False, "works": results}
+    report = {"source": "Bangumi API", "sourceUrl": "https://bgm.tv/",
+              "copyrightUrl": "https://bgm.tv/about/copyright",
+              "freshnessVerified": False, "works": results}
     (output_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
                                                         allow_nan=False)+"\n", encoding="utf-8")
     return report
