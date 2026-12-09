@@ -137,8 +137,12 @@ export function build(data, config) {
   }
   const scored = data.works.map(w => ({...w, scoreRank: scoreRanks.get(w.id) ?? null}));
   const base = scored.filter(w => scoreRanks.has(w.id));
+  const favoriteFull = model.sortPosterItems(scored.filter(w => w.favoritePoints > 0 && w.top5Count > 0), 'favorite');
+  const fullFavoriteRanking = favoriteFull.map((w,i)=>({id:w.id,title:w.title,rank:i+1,
+    favoritePoints:w.favoritePoints,top5Count:w.top5Count,scoreRank:w.scoreRank,
+    delta:w.scoreRank === null ? null : w.scoreRank-(i+1)}));
   const report = {minVoters:config.minVoters, historicalMinVoters:config.historicalMinVoters ?? null,
-    eligibleIds: full.map(w=>w.id), scoreTies:[...scoreGroups.values()].filter(ids=>ids.length>1), fullScoreRanking: full.map((w,i)=>({id:w.id,title:w.title,score:w.score,voters:w.voters,rank:i+1})),
+    eligibleIds: full.map(w=>w.id), fullFavoriteRanking, scoreTies:[...scoreGroups.values()].filter(ids=>ids.length>1), fullScoreRanking: full.map((w,i)=>({id:w.id,title:w.title,score:w.score,voters:w.voters,rank:i+1})),
     modes:{}, projects:{}};
   for (const mode of configured) {
     const c = config.modes[mode], t = c.thresholds;
@@ -147,7 +151,7 @@ export function build(data, config) {
     }
     validateThresholds(mode,t);
     let candidates = base;
-    if (mode === 'favorite') candidates = scored.filter(w => w.favoritePoints > 0 && w.top5Count > 0);
+    if (mode === 'favorite') candidates = favoriteFull;
     if (mode === 'controversy') candidates = base.filter(w => numeric(w.stdDev));
     if (mode === 'midseason-change') candidates = base.filter(w => numeric(w.midseasonScore) &&
       w.midseasonVoters >= config.historicalMinVoters);
