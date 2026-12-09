@@ -84,7 +84,11 @@ def native_packages(msys_root, runtime):
         base = re.sub(r"^mingw-w64-(?:ucrt-)?x86_64-", "mingw-w64-", base)
         # Epoch is a package-manager comparison field, not part of archive names.
         version_file = version.split(":")[-1]
-        packages.setdefault((base, version_file), []).append({"name": name, "version": version})
+        packages.setdefault((base, version_file), []).append({
+            "name": name, "version": version,
+            "licenses": fields.get("LICENSE", []),
+            "homepage": fields.get("URL", [""])[0],
+        })
     if not packages:
         raise RuntimeError("No native packages recorded")
     return packages
@@ -99,6 +103,66 @@ def native_source(item, directory):
     return record
 
 
+def write_license_inventory(runtime, output, report, packages):
+    """Use the metadata of the installed distributions, rather than a fixed license list."""
+    def cell(value):
+        return str(value or "见发行包许可文件").replace("|", r"\|").replace("\r", " ").replace("\n", " ")
+
+    lines = [
+        "# 便携版依赖许可清单", "",
+        "根据本次安装的 Python 发行包及 MSYS2 软件包元数据生成。",
+        "许可表达式为上游声明；完整许可及附属组件声明以随包原文为准。", "",
+        "## Python 发行包", "",
+        "| 组件 | 版本 | 许可（上游元数据） | 来源 | 随包许可文件 |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    site = runtime / "python/Lib/site-packages"
+    def key(name):
+        return re.sub(r"[-_.]+", "-", name).lower()
+    from email.parser import BytesParser
+    installed = {}
+    for dist in site.glob("*.dist-info"):
+        metadata_path = dist / "METADATA"
+        if metadata_path.is_file():
+            metadata = BytesParser().parsebytes(metadata_path.read_bytes())
+            installed[key(metadata["Name"])] = (dist, metadata)
+    for item in sorted(report["install"], key=lambda x: key(x["metadata"]["name"])):
+        name = item["metadata"]["name"]
+        dist, metadata = installed[key(name)]
+        assert metadata["Version"] == item["metadata"]["version"]
+        expression = metadata.get("License-Expression")
+        if not expression:
+            classifiers = [c.removeprefix("License :: ") for c in metadata.get_all("Classifier", [])
+                           if c.startswith("License :: ")]
+            expression = "; ".join(classifiers)
+        if not expression:
+            legacy = (metadata.get("License") or "").strip()
+            expression = legacy if len(legacy) < 160 and "\n" not in legacy else "见 METADATA 及许可文件"
+        paths = sorted(p.relative_to(runtime).as_posix() for p in dist.rglob("*")
+                       if p.is_file() and (p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT"))
+                       or "licenses" in p.relative_to(dist).parts))
+        links = "<br>".join("[" + cell(Path(p).name) + "](" + p.replace(" ", "%20") + ")" for p in paths)
+        if not links:
+            p = (dist / "METADATA").relative_to(runtime).as_posix()
+            links = "[METADATA](" + p + ")"
+        lines.append(f"| {cell(name)} | {cell(metadata['Version'])} | {cell(expression)} | "
+                     f"[PyPI](https://pypi.org/project/{name}/{metadata['Version']}/) | {links} |")
+    lines.extend(["", "## MSYS2 UCRT64 软件包", "",
+                  "名称保留完整软件包标识，以便定位许可及源码。", "",
+                  "| 软件包 | 版本 | 许可（上游元数据） | 来源 |",
+                  "| --- | --- | --- | --- |"])
+    for package in sorted((p for group in packages.values() for p in group), key=lambda p: p["name"]):
+        name = package["name"]
+        licenses = "; ".join(package["licenses"])
+        lines.append(f"| {cell(name)} | {cell(package['version'])} | {cell(licenses)} | "
+                     f"[软件包](https://packages.msys2.org/package/{name}) |")
+    lines.extend(["", "MSYS2 许可原文位于 pango/share/licenses/；对应源码记录见 SOURCES.json。",
+                  "Node.js 与 CPython 的许可原文分别位于 NODE-LICENSE.txt 和 python/LICENSE.txt。", ""])
+    path = runtime / "DEPENDENCY-LICENSES.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    shutil.copy2(path, output / path.name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, required=True)
@@ -109,6 +173,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     report = json.loads((runtime / "python-dependencies.json").read_text(encoding="utf-8-sig"))
     packages = native_packages(args.msys_root, runtime)
+    write_license_inventory(runtime, output, report, packages)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         python_records = list(pool.map(lambda i: python_source(i, output / "python"), report["install"]))
         native_records = list(pool.map(lambda i: native_source(i, output / "msys2"), packages.items()))

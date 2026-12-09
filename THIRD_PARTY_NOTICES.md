@@ -1,19 +1,26 @@
-# Third-Party Notices
+# 第三方版权与许可声明
 
-## Bangumi Frontend
+本项目代码采用 [AGPL-3.0](LICENSE)。以下列出引用的第三方代码、外部数据和素材，以及运行环境与软件依赖。第三方内容保留其原有版权和许可。
 
-- Repository: https://github.com/bangumi/frontend
-- Commit: `b288723022873123cb8c8ccf77c2baf3c98bfb84`
-- License: BSD-3-Clause
-- Source paths:
+## 引用的第三方代码
+
+### Bangumi Frontend
+
+- 原始仓库：[bangumi/frontend](https://github.com/bangumi/frontend)
+- 参考版本：`b288723022873123cb8c8ccf77c2baf3c98bfb84`
+- 许可证：BSD-3-Clause
+- 引用范围：
   - `packages/website/src/index.css`
   - `packages/design/components/Button/index.tsx`
   - `packages/design/components/Input/index.tsx`
   - `packages/design/components/Tab/index.tsx`
   - `packages/design/components/Select/index.tsx`
   - `packages/design/components/EditorForm/Editor.tsx`
-- Modification: CSS and component style objects mechanically translated to vanilla CSS selectors used by this project.
+- 使用及修改方式：将原项目 CSS 和组件样式转换为普通 CSS 选择器，用于本项目的按钮、输入框、标签页、选择框和编辑器等界面元素。
 
+原始版权及许可证如下：
+
+```text
 BSD 3-Clause License
 
 Copyright (c) 2021-2023 bgm.tv <https://github.com/bangumi>
@@ -44,38 +51,114 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## 外部数据与素材
 
-### 長門番堂 / YUC Wiki
+### 長門番堂（YUC Wiki）
 
-季度新番表作者为長門有C，原站：[yuc.wiki](https://yuc.wiki/)。原文采用 CC BY-NC-SA（具体以季度页面声明为准）。本项目获取动画标题、视觉图及资料卡，并使用原站样式重新排版。导出目录中的出处说明记录原文链接、作者及改动。根目录的 YUC 验证图同样来自原站。
+- 作者：長門有C；原站：[長門番堂](https://yuc.wiki/)。
+- 使用场景：从季度新番表读取动画标题、视觉图和资料，使用原站 HTML/CSS 重新排版生成横向资料卡。
+- 内容许可：原站新番表声明采用 CC BY-NC-SA，转载须注明出处，遵循非商业及相同方式共享要求；具体许可版本和声明见对应季度原文，例如 [2026 年 7 月新番表](https://yuc.wiki/202607/)和 [2026 年 10 月新番表](https://yuc.wiki/202610/)。
+- 出处记录：导出目录附有资料卡的作者、原文链接及重新排版说明；根目录的 YUC 验证图片亦来自原站。
 
 ### Bangumi 番组计划
 
-评分对照数据来自 [Bangumi API](https://bangumi.github.io/api/)，条目信息的 CC BY-SA 许可及使用要求见 [版权声明与开发者协议](https://bgm.tv/about/copyright)。
+- 原站：[bgm.tv](https://bgm.tv/)；[官方 API 与开发者说明](https://bangumi.github.io/api/)。
+- 使用场景：新番评分调查读取动画条目及评分频数，计算均分和标准差，与社内调查结果进行对照。
+- 内容许可：条目信息采用 CC BY-SA，具体内容范围及使用要求见[原站版权声明与开发者协议](https://bgm.tv/about/copyright)。调查结果注明数据来源及获取时间。
 
-### The Movie Database (TMDB)
+### The Movie Database（TMDB）
 
-作品信息、海报、背景图、Logo 及剧照来自 [TMDB](https://www.themoviedb.org/)，非商业 API 使用与署名要求见 [官方 FAQ](https://developer.themoviedb.org/docs/faq)。
+- 原站：[TMDB](https://www.themoviedb.org/)；[官方 API 说明及署名要求](https://developer.themoviedb.org/docs/faq)。
+- 使用场景：制作排行榜时搜索动画条目，选取海报、背景图、Logo 和近期剧照。由使用者提供 API 凭据，图片在运行时获取。
+- API 许可：免费非商业使用须遵循官方署名要求。应用内选图窗口及鸣谢页面展示 TMDB 标志和以下官方声明：
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+  > This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ### Anime Corner
 
-榜单版式与趋势箭头参考 [Anime Corner](https://animecorner.me/) 的每周动画排行榜（[参考图片](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)）。
+- 原站：[Anime Corner](https://animecorner.me/)；[每周动画排行榜参考图片](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)。
+- 使用场景：参考其每周动画排行榜的布局、视觉风格及趋势指示图形，按社团评分调查需求调整版式和数据展示方式。网页及 Pillow 渲染器中的趋势箭头取自该参考图。
 
-动画官方视觉图、剧照、标志等第三方素材版权归各自权利人，不适用本项目代码的 AGPL 许可。
+动画官方视觉图、剧照、标志等素材版权归各自权利人，不适用本项目代码的 AGPL 许可。
 
-## 便携版运行库
+## 软件依赖
 
-| 组件 | 许可与来源 |
+以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，覆盖直接依赖、间接依赖和随包收集的 MSYS2 软件包。版本会随构建更新；每个发布包中的 `runtime/DEPENDENCY-LICENSES.md` 根据实际安装的发行包元数据生成，列明当次版本、许可、来源及许可文件。上游许可原文优先。
+
+### 运行环境
+
+| 组件 | 版本（参考构建） | 用途 | 许可及来源 |
+| --- | --- | --- | --- |
+| Node.js | 24.24.0 | 本地 HTTP 服务 | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
+| CPython | 3.13.17 | YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
+
+### Python 直接依赖
+
+| 组件 | 版本（参考构建） | 用途 | 上游许可及来源 |
+| --- | --- | --- | --- |
+| WeasyPrint | 70.0 | HTML/CSS 排版与 PDF 输出 | [BSD-3-Clause](https://github.com/Kozea/WeasyPrint) |
+| PyMuPDF | 1.28.2 | PDF 裁切和光栅化 | [AGPL-3.0（本项目采用的许可）](https://github.com/pymupdf/PyMuPDF) |
+| MuPDF | 1.28.2 | PyMuPDF 底层 PDF 引擎 | [AGPL-3.0](https://mupdf.com/) |
+| lxml | 6.2.1 | 解析 YUC 原站 HTML | [BSD-3-Clause](https://pypi.org/project/lxml/) |
+| Requests | 2.34.2 | HTTP 资源获取 | [Apache-2.0](https://pypi.org/project/requests/) |
+
+### Python 间接依赖
+
+| 组件 | 版本（参考构建） | 用途 | 上游来源 |
+| --- | --- | --- | --- |
+| Pillow | 13.0.0 | 图像解码及离线海报渲染 | [Pillow](https://pypi.org/project/Pillow/) |
+| pydyf | 0.13.0 | PDF 文件生成 | [pydyf](https://pypi.org/project/pydyf/) |
+| tinyhtml5 | 2.1.0 | HTML 解析 | [tinyhtml5](https://pypi.org/project/tinyhtml5/) |
+| tinycss2 | 1.5.1 | CSS 解析 | [tinycss2](https://pypi.org/project/tinycss2/) |
+| cssselect2 | 0.10.1 | CSS 选择器匹配 | [cssselect2](https://pypi.org/project/cssselect2/) |
+| webencodings | 0.6.1 | 网页编码处理 | [webencodings](https://pypi.org/project/webencodings/) |
+| fonttools | 4.69.1 | 字体解析及子集化 | [fonttools](https://pypi.org/project/fonttools/) |
+| brotli | 1.2.1 | 压缩及字体处理 | [Brotli](https://pypi.org/project/Brotli/) |
+| zopfli | 0.4.3 | 压缩及字体处理 | [zopfli](https://pypi.org/project/zopfli/) |
+| Pyphen | 0.19.0 | 断词及字典 | [Pyphen](https://pypi.org/project/Pyphen/) |
+| cffi | 2.1.1 | 调用原生运行库 | [cffi](https://pypi.org/project/cffi/) |
+| pycparser | 3.12 | C 语言声明解析 | [pycparser](https://pypi.org/project/pycparser/) |
+| urllib3 | 2.8.0 | HTTP 连接管理 | [urllib3](https://pypi.org/project/urllib3/) |
+| certifi | 2026.11.20 | CA 证书集合 | [certifi](https://pypi.org/project/certifi/) |
+| charset-normalizer | 3.5.3 | 文本编码识别 | [charset-normalizer](https://pypi.org/project/charset-normalizer/) |
+| idna | 3.21 | 国际化域名处理 | [idna](https://pypi.org/project/idna/) |
+
+以上间接依赖的确切许可证表达式、发行包内的许可文件及附属组件声明列于随包生成的依赖许可清单；例如字典、证书和原生扩展可能另附许可。
+
+### MSYS2 UCRT64 原生运行库
+
+WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。以下是参考构建中安装并收集源码的完整软件包集合，名称省略统一前缀 `mingw-w64-ucrt-x86_64-`。并非每一项都被渲染器直接调用。
+
+| 用途 | 软件包 |
 | --- | --- |
-| Node.js | [MIT 及第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
-| CPython | [PSF License 及第三方许可](https://docs.python.org/3/license.html) |
-| WeasyPrint | [BSD-3-Clause](https://github.com/Kozea/WeasyPrint) |
-| PyMuPDF / MuPDF | [AGPL-3.0](https://artifex.com/licensing) |
-| Pango、GLib 等 | [MSYS2 UCRT64 软件包](https://packages.msys2.org/)，按各组件许可 |
-| 其他 Python 依赖 | 各发行包的许可文件及元数据 |
+| 文字排版与字体 | [pango](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-pango)、[fontconfig](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-fontconfig)、[freetype](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-freetype)、[harfbuzz](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-harfbuzz)、fribidi、graphite2、libthai、libdatrie |
+| 图形与图片 | cairo、pixman、libpng |
+| 基础库与编译器运行时 | [glib2](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-glib2)、libffi、cc-libs、libgcc、libstdc++、libwinpthread |
+| 字符编码及本地化 | gettext-runtime、libiconv、tzdata |
+| 正则与 XML | pcre2、expat、libsystre、libtre |
+| 压缩 | brotli、bzip2、lzo2、xz、zlib、zstd |
+| 其他随 MSYS2 依赖安装的组件 | openssl、sqlite3、mpdecimal、ncurses、python、python-packaging、tcl、tk、wineditline |
 
-便携包附带实际版本的运行库许可和依赖清单；对应源码与便携包在同一发布页面提供。详见 [开发文档](docs/development.md)。
+Pango、GLib 等采用 LGPL；其余各组件包含 BSD、MIT、Apache、zlib、GPL 及其他许可，确切版本及许可见随包清单。所有软件包的上游主页、许可证原文及对应构建材料按 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages) 记录。
+
+### 可选开发及调查依赖
+
+调查 Skill 的 Excel 检查可额外安装 [openpyxl](https://pypi.org/project/openpyxl/)（MIT）；其安装依赖及许可随独立发行包提供。该功能不需要便携版预装 openpyxl。
+
+## 许可证与对应源码
+
+| 文件或目录 | 内容 |
+| --- | --- |
+| `LICENSE` | 项目 AGPLv3 许可证全文 |
+| `THIRD_PARTY_NOTICES.md` | 本声明 |
+| `runtime/NODE-LICENSE.txt` | Node.js 官方许可 |
+| `runtime/python/LICENSE.txt` | CPython 官方许可 |
+| `runtime/python/Lib/site-packages/*.dist-info/` | 各 Python 发行包的许可文件和元数据 |
+| `runtime/pango/share/licenses/` | MSYS2 软件包随附许可文件 |
+| `runtime/DEPENDENCY-LICENSES.md` | 构建时生成的实际依赖版本、许可及来源索引 |
+| `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |
+| `Bangumi-Easy-Vote-corresponding-source.zip` | 同一发布页面提供的项目源码及对应第三方源码、构建材料 |
+
+发布与构建方式见 [开发文档](docs/development.md)。
