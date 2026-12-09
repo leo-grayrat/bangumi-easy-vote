@@ -1,7 +1,8 @@
 name: YUC source renderer integration
 on:
   push:
-    branches: [feat/yuc-source-renderer]
+    branches: [master, refactor/yuc-weasyprint-only]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
@@ -11,9 +12,6 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
-    env:
-      BANGUMI_VOTE_YUC_RENDERER: weasyprint
-      BANGUMI_VOTE_CHROME: C:/nonexistent/chrome.exe
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -11,7 +11,6 @@ import { readYucImportEvents } from '../src/yuc-import.js';
 const [season = '202607', mode = 'all'] = process.argv.slice(2);
 assert.match(season, /^20\d{4}$/);
 assert.ok(['all', 'sample'].includes(mode));
-assert.equal(process.env.BANGUMI_VOTE_YUC_RENDERER, 'weasyprint');
 const sourceUrl = 'https://yuc.wiki/' + season + '/';
 const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(30000) });
 assert.ok(response.ok, 'Live YUC catalog HTTP ' + response.status);
