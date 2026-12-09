@@ -30,18 +30,34 @@ try {
         & cmd.exe /d /c Install.bat -Yes
     } finally { Pop-Location }
 
-    # Restrict PATH; the installer must find Python via the launcher/uv registry
-    # or provision a private version, and download a private Node if necessary.
-    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    # Incompatible external runtimes must be left unchanged. Hide the runner's
+    # other installations from uv discovery to exercise the private fallback.
+    $oldNode = $env:EASYVOTE_TEST_OLD_NODE
+    $oldPython = $env:EASYVOTE_TEST_OLD_PYTHON
+    if (!$oldNode -or !$oldPython) { throw 'Missing incompatible runtime test fixtures' }
+    $oldNodeHash = (Get-FileHash $oldNode).Hash
+    $oldPythonHash = (Get-FileHash $oldPython).Hash
+    $env:PATH = "$(Split-Path $oldNode);$(Split-Path $oldPython);$env:SystemRoot\System32;$env:SystemRoot"
+    $env:UV_PYTHON_NO_REGISTRY = '1'
     foreach ($name in @('PYTHONHOME','PYTHONPATH','VIRTUAL_ENV','CONDA_PREFIX','BANGUMI_VOTE_PYTHON','WEASYPRINT_DLL_DIRECTORIES','FONTCONFIG_FILE','FONTCONFIG_PATH')) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     Push-Location $root
     try {
+        # A foreign venv must never be overwritten.
+        New-Item -ItemType Directory '.venv' | Out-Null
+        Set-Content '.venv/foreign.txt' 'keep me'
+        $PSNativeCommandUseErrorActionPreference = $false
+        & cmd.exe /d /c Install.bat -Yes
+        if ($LASTEXITCODE -eq 0 -or (Get-Content '.venv/foreign.txt') -ne 'keep me') { throw 'Foreign venv not protected' }
+        $PSNativeCommandUseErrorActionPreference = $true
+        Remove-Item '.venv' -Recurse -Force
         & cmd.exe /d /c Install.bat -Yes
         $node = Join-Path $runtime 'node/node.exe'
         $python = Join-Path $root '.venv/Scripts/python.exe'
         if (!(Test-Path $node)) { throw 'Missing private Node.js' }
+        if (!(Get-ChildItem (Join-Path $runtime 'managed-python') -Directory)) { throw 'Missing private Python' }
+        if ((Get-FileHash $oldNode).Hash -ne $oldNodeHash -or (Get-FileHash $oldPython).Hash -ne $oldPythonHash) { throw 'External runtime modified' }
         $nodeTime = (Get-Item $node).LastWriteTimeUtc
         $pythonTime = (Get-Item $python).LastWriteTimeUtc
         & cmd.exe /d /c Install.bat -Yes

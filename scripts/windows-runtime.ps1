@@ -4,6 +4,8 @@
     [switch]$NoBrowser
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $root
 $runtime = Join-Path $root 'runtime'
@@ -53,20 +55,17 @@ function Test-Python($exe) {
 function Find-Python($uv) {
     # Existing compatible project environment or system CPython first.
     if ((Test-Path $owner) -and (Test-Python $python)) { return $python }
-    $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
-    if ($launcher) {
-        $candidate = Probe $launcher.Source @('-3.13','-I','-c','import sys; print(sys.executable)')
-        if (Test-Python $candidate) { return $candidate }
-    }
+    # Do not invoke the Windows Store / Python install manager aliases:
+    # they may install a missing interpreter before the confirmation prompt.
     $system = Get-Command python.exe -ErrorAction SilentlyContinue
-    if ($system -and (Test-Python $system.Source)) { return $system.Source }
+    if ($system -and $system.Source -notmatch '\\WindowsApps\\' -and (Test-Python $system.Source)) { return $system.Source }
     if ($uv) {
         $candidate = Probe $uv @('--no-config','python','find','--system','--no-python-downloads','3.13')
         if (Test-Python $candidate) { return $candidate }
     }
     return $null
 }
-function Fetch-Zip($url, $sha, $destination, $filename) {
+function Fetch-Zip($url, $sha, $filename) {
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('easyvote-' + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $temp | Out-Null
     try {
@@ -86,7 +85,7 @@ function Install-Node {
     $sums = (Invoke-WebRequest -UseBasicParsing "$url/SHASUMS256.txt").Content -split '\r?\n'
     $line = @($sums | Where-Object { $_ -match ('^[a-f0-9]{64}\s+\*?' + [regex]::Escape("$name.zip") + '$') })
     if ($line.Count -ne 1) { throw '无法获取 Node.js 校验值' }
-    $temp = Fetch-Zip "$url/$name.zip" (($line[0] -split '\s+')[0]) $runtime "$name.zip"
+    $temp = Fetch-Zip "$url/$name.zip" (($line[0] -split '\s+')[0]) "$name.zip"
     try {
         $dir = Join-Path $runtime 'node'
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -97,7 +96,7 @@ function Install-Node {
 }
 function Install-UV {
     $name = 'uv-x86_64-pc-windows-msvc.zip'
-    $temp = Fetch-Zip "https://github.com/astral-sh/uv/releases/download/$uvVersion/$name" $uvSha $runtime $name
+    $temp = Fetch-Zip "https://github.com/astral-sh/uv/releases/download/$uvVersion/$name" $uvSha $name
     try {
         $exe = @(Get-ChildItem (Join-Path $temp 'unpacked') -Recurse -File -Filter uv.exe)
         if ($exe.Count -ne 1) { throw 'uv 发行包结构异常' }
@@ -108,12 +107,14 @@ function Install-UV {
     } finally { Remove-Item $temp -Recurse -Force }
 }
 function Set-LocalEnvironment {
-    foreach ($name in @('PYTHONHOME','PYTHONPATH','VIRTUAL_ENV','CONDA_PREFIX')) {
+    foreach ($name in @('PYTHONHOME','PYTHONPATH','VIRTUAL_ENV','CONDA_PREFIX','UV_SYSTEM_PYTHON','UV_TARGET','UV_PREFIX','UV_PYTHON','UV_PROJECT_ENVIRONMENT','UV_BREAK_SYSTEM_PACKAGES')) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $runtime 'managed-python'
     $env:UV_PYTHON_BIN_DIR = Join-Path $runtime 'tools'
     $env:UV_NO_MODIFY_PATH = '1'
+    $env:UV_PYTHON_INSTALL_REGISTRY = '0'
+    $env:UV_PYTHON_INSTALL_BIN = '0'
     $env:UV_PYTHON_PREFERENCE = 'system'
     $env:BANGUMI_VOTE_PYTHON = $python
     $env:WEASYPRINT_DLL_DIRECTORIES = Join-Path $pango 'bin'
@@ -149,20 +150,47 @@ try {
     Write-Host '[就绪] Pango 排版运行库'
     if (Test-Ready) { Write-Host '[已有] .venv 与锁定依赖（再次同步检查）' } else { Write-Host '[待配置] .venv 与锁定依赖' }
     Write-Host '仅配置项目目录和 uv 下载缓存，不修改系统 PATH 或全局 Python 包。'
-    if (!$Yes -and (Read-Host '继续安装？[y/N]') -notmatch '^(y|yes)$') { Write-Host '已取消。'; exit 0 }
+    if (!$Yes -and ((Read-Host '继续安装？[y/N]') -notmatch '^(y|yes) { Write-Host '已取消。'; exit 0 }
 
     if (!$node) { Install-Node; $node = Find-Node; if (!$node) { throw 'Node.js 安装失败' } }
     if (!$uv) { Install-UV; $uv = Find-UV; if (!$uv) { throw 'uv 安装失败' } }
     if (!(Test-Python $python)) {
         $base = Find-Python $uv
         if (!$base) {
-            Run $uv @('--no-config','python','install','3.13','--no-bin')
+            Run $uv @('--no-config','python','install','3.13','--no-bin','--no-registry')
             $base = Probe $uv @('--no-config','python','find','--managed-python','--no-python-downloads','3.13')
         }
         if (!(Test-Python $base)) { throw '没有找到兼容的 Python 3.13 x64。' }
         # Only repair environments previously created by this installer.
         if (Test-Path $owner) { Remove-Item $venv -Recurse -Force }
-        Run $uv @('--no-config','venv','--python',$base,$venv)
+        Run $uv @('--no-config','venv','--no-python-downloads','--python',$base,$venv)
+        New-Item -ItemType File -Path $owner -Force | Out-Null
+    }
+    Remove-Item $ready -Force -ErrorAction SilentlyContinue
+    Run $uv @('--no-config','pip','sync','--python',$python,'--only-binary',':all:','--strict',$lock)
+    Run $uv @('--no-config','pip','check','--python',$python)
+    Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string=''Easy Vote'').write_pdf()')
+    (Get-FileHash $lock -Algorithm SHA256).Hash | Set-Content $ready -Encoding ascii
+    Write-Host '安装完成。日常使用请双击 Start.bat。'
+    exit 0
+} catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}
+)) { Write-Host '已取消。'; exit 0 }
+
+    if (!$node) { Install-Node; $node = Find-Node; if (!$node) { throw 'Node.js 安装失败' } }
+    if (!$uv) { Install-UV; $uv = Find-UV; if (!$uv) { throw 'uv 安装失败' } }
+    if (!(Test-Python $python)) {
+        $base = Find-Python $uv
+        if (!$base) {
+            Run $uv @('--no-config','python','install','3.13','--no-bin','--no-registry')
+            $base = Probe $uv @('--no-config','python','find','--managed-python','--no-python-downloads','3.13')
+        }
+        if (!(Test-Python $base)) { throw '没有找到兼容的 Python 3.13 x64。' }
+        # Only repair environments previously created by this installer.
+        if (Test-Path $owner) { Remove-Item $venv -Recurse -Force }
+        Run $uv @('--no-config','venv','--no-python-downloads','--python',$base,$venv)
         New-Item -ItemType File -Path $owner -Force | Out-Null
     }
     Remove-Item $ready -Force -ErrorAction SilentlyContinue

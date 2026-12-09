@@ -12,6 +12,22 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Record incompatible Node.js for installer test
+        shell: pwsh
+        run: |
+          "EASYVOTE_TEST_OLD_NODE=$((Get-Command node.exe).Source)" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        id: old-python
+        with:
+          python-version: '3.12'
+          architecture: x64
+          update-environment: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -29,6 +45,8 @@ jobs:
           ./scripts/build-windows-portable.ps1 -MsysRoot '${{ steps.msys2.outputs.msys2-location }}' -OutputDirectory dist
       - name: Verify installation and extracted package
         shell: pwsh
+        env:
+          EASYVOTE_TEST_OLD_PYTHON: ${{ steps.old-python.outputs.python-path }}
         run: |
           ./scripts/verify-windows-portable.ps1 -Zip (Resolve-Path dist/Bangumi-Easy-Vote-win-x64.zip)
       - uses: actions/upload-artifact@v4
