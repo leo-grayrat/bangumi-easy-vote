@@ -8,7 +8,7 @@
 
 现在包含四块相互衔接的功能：
 
-1. 从 YUC 新番表取得视觉图和横向资料卡；支持 Chromium 截图及试验中的独立 HTML/CSS 渲染。
+1. 从 YUC 新番表取得视觉图和横向资料卡，直接使用原站 HTML/CSS 排版，无需安装自动截图浏览器。
 2. 在问卷星、腾讯问卷的真实文本导入编辑器中测试题型、空行和不可见字符的解析结果。
 3. 用本地工作台批量整理动画标题或视觉图，并生成两个平台的导入文本。
 4. 用浏览器里的排行榜海报编辑器制作评分红榜、评分黑榜、争议 / 一致榜、喜爱榜、中期→完结变化榜和 BGM 偏差榜，从本地或 TMDB 获取视觉图，复用已经调好的视觉方案，并导出透明 PNG。
@@ -19,7 +19,7 @@
 
 ## 本地动画投票工作台
 
-有 Node.js 20 或更新版本时，在仓库目录运行：
+需要 Node.js 20 或更新版本。仅使用问卷文本或排行榜海报时，可以直接在仓库目录启动；需要从 YUC 获取资料卡时，请先按下方说明安装 Python 渲染依赖。
 
 ```powershell
 npm run dev
@@ -54,20 +54,27 @@ npm run dev
 
 YUC 原图还会同时保存到仓库的 `exports/季度/` 文件夹，方便随后逐张加入问卷星或腾讯问卷。修改程序后需要停止并重新运行 `npm run dev`，浏览器中的旧服务不会自动更新。
 
-#### 可选：无需 Chrome 的 YUC 资料卡渲染
+#### YUC 资料卡渲染依赖（Windows）
 
-本分支提供 WeasyPrint 批量渲染后端，继续使用实时获取的 YUC HTML、CSS 和所选视觉图。仅调整图文并排布局、合并确实为空的播放平台行，不重新设计资料卡。默认仍使用原 Chromium 路径，便于对照。
+资料卡由 WeasyPrint 使用实时获取的 YUC HTML、CSS 和所选视觉图排版生成，仅调整图文并排布局及确实为空的播放平台行，无需安装 Chrome 或 Chromium。
 
-需要 Python 3.10+ 以及 WeasyPrint 的原生字体排版依赖（Windows 参见 [官方安装说明](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)）。安装 Python 依赖后，在 PowerShell 中运行：
+首次使用 YUC 导入前，安装 Python 3.10+ 和 [MSYS2](https://www.msys2.org/)。在 MSYS2 UCRT64 终端安装 Pango：
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-pango
+```
+
+然后在仓库目录的 PowerShell 中运行（如果 MSYS2 装在其他目录，请相应修改 DLL 路径）：
 
 ```powershell
+$env:WEASYPRINT_DLL_DIRECTORIES = 'C:\msys64\ucrt64\bin'
 $env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
 & $env:BANGUMI_VOTE_PYTHON -m pip install -r scripts/yuc-renderer-requirements.txt
-$env:BANGUMI_VOTE_YUC_RENDERER='weasyprint'
+& $env:BANGUMI_VOTE_PYTHON -m weasyprint --info
 npm run dev
 ```
 
-若 Python 不在默认 PATH，将第一行右侧改为解释器的完整路径，再运行安装命令。恢复原方案时将 `BANGUMI_VOTE_YUC_RENDERER` 设为 `chromium` 并重启服务。新后端不自动回退到 Chrome，渲染错误会明确报告。首组最多 6 张，后续每组最多 24 张；每张图片生成后即返回，后续组失败不会撤销已经导出的图片。资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。公共样式和所需字体通过 HTTP 缓存策略复用，保存在 `.local/yuc-public-resources/`（仅缓存直接通过 HTTPS 返回的公开 CSS/字体响应），最长缓存 24 小时后检查更新，缓存内容上限 64 MiB；视觉图与季度 HTML 不做跨次缓存。已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。同一 PDF 页的绘制记录供所有裁切复用。设置 `BANGUMI_VOTE_YUC_PROFILE=1` 可在终端查看每次请求及各阶段耗时。
+若 Python 不在默认 PATH，将 `BANGUMI_VOTE_PYTHON` 设置为解释器的完整路径。首次安装完成后无需重复运行 pip；启动时保留 DLL 路径配置，直接执行 `npm run dev` 即可。更多原生依赖安装细节见 [WeasyPrint 官方文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。渲染错误会明确报告。首组最多 6 张，后续每组最多 24 张；每张图片生成后即返回，后续组失败不会撤销已经导出的图片。资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。公共样式和所需字体通过 HTTP 缓存策略复用，保存在 `.local/yuc-public-resources/`（仅缓存直接通过 HTTPS 返回的公开 CSS/字体响应），最长缓存 24 小时后检查更新，缓存内容上限 64 MiB；视觉图与季度 HTML 不做跨次缓存。已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。同一 PDF 页的绘制记录供所有裁切复用。设置 `BANGUMI_VOTE_YUC_PROFILE=1` 可在终端查看每次请求及各阶段耗时。
 
 ### 排行榜海报
 

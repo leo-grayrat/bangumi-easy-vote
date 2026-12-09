@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { renderSourceBatch } from '../scripts/yuc-source-renderer.mjs';
+import { exportYucAssets } from '../scripts/yuc-exporter.mjs';
 
 function assertBackground(png, color) {
   const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
@@ -188,5 +189,45 @@ test('redirected image reports final URL without caching the visual',async()=>{
   }finally{
     if(batch)await batch.cleanup();
     await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('exporter uses source rendering without backend selection', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(),'yuc-default-export-'));
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const server = createServer((req,res) => {
+    if (req.url === '/visual.gif') {
+      res.setHeader('Content-Type','image/gif');
+      res.end(gif);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url = 'http://127.0.0.1:'+server.address().port+'/';
+  const sourceUrl = 'https://yuc.wiki/202607/';
+  const sourceHtml = '<html><body><article><!--#B1--><div style="float:left"><img width="180px" data-src="/visual.gif"></div><div><table width="500px"><tr><td><p class="title_cn_r">Card</p></td></tr></table></div></article></body></html>';
+  const events = [];
+  // Only the initial catalog fetch is mocked; the real Python worker downloads
+  // the fixture image and renders the card through the normal exporter.
+  t.mock.method(globalThis,'fetch',async requested=>{
+    assert.equal(String(requested),sourceUrl);
+    return {ok:true,url,text:async()=>sourceHtml};
+  });
+  try {
+    const result = await exportYucAssets({rootDirectory:directory,sourceUrl,
+      entries:[{entryId:'selected',title:'Card'},{entryId:'missing',title:'Absent'}],
+      onProgress:async event=>events.push(event)});
+    assert.deepEqual(result.results.map(item=>item.status),['ok','not-found']);
+    const selected = result.results[0];
+    assert.deepEqual(await readFile(path.join(result.outputDirectory,selected.visual.filename)),gif);
+    const png = await readFile(path.join(result.outputDirectory,selected.infoCard.filename));
+    assert.equal(png.subarray(1,4).toString(),'PNG');
+    assert.ok(Math.abs(png.readUInt32BE(16)-2267)<=1);
+    assert.deepEqual(events.filter(event=>event.type==='entry-result').map(event=>event.result),result.results);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    await rm(directory,{recursive:true,force:true});
   }
 });
