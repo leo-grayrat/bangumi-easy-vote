@@ -106,10 +106,14 @@ jobs:
         run: |
           $dll = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64/bin'
           "WEASYPRINT_DLL_DIRECTORIES=$dll" >> $env:GITHUB_ENV
-          $dll >> $env:GITHUB_PATH
-      - run: python -m pip install -r scripts/yuc-renderer-requirements.txt
+          $python = Join-Path $env:pythonLocation "python.exe"
+          "BANGUMI_VOTE_PYTHON=$python" >> $env:GITHUB_ENV
+          if (!(Test-Path $python)) { throw "Native Python not found: $python" }
+      - run: |
+          & $env:BANGUMI_VOTE_PYTHON -m pip install -r scripts/yuc-renderer-requirements.txt
       - name: Verify native rendering dependencies
-        run: python -m weasyprint --info
+        run: |
+          & $env:BANGUMI_VOTE_PYTHON -m weasyprint --info
       - run: node --test tests/yuc-source-renderer.integration.mjs
       - name: Live import on Windows (July)
         if: ${{ !cancelled() }}
@@ -119,7 +123,8 @@ jobs:
         run: node tests/yuc-live-validation.mjs 202610 sample
       - name: Check images and prepare contact sheets
         if: ${{ !cancelled() }}
-        run: python tests/yuc-check-exports.py
+        run: |
+          & $env:BANGUMI_VOTE_PYTHON tests/yuc-check-exports.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
