@@ -25,6 +25,9 @@ function index(rows) {
 
 // Both external tables must already use explicitly matched canonical work IDs.
 export function joinData(current, historical = {works: []}, bgm = {works: []}) {
+  if (bgm.freshnessVerified === false || bgm.works.some(w => ['review','error'].includes(w.status))) {
+    throw new Error('Review Bangumi snapshots and create an accepted comparison table before joining');
+  }
   const previous = index(historical.works);
   const external = index(bgm.works);
   const currentIds = index(current.works);
@@ -127,10 +130,15 @@ export function build(data, config) {
   const eligible = data.works.filter(w => w.voters >= config.minVoters && numeric(w.score));
   const full = model.sortPosterItems(eligible, 'red');
   const scoreRanks = new Map(full.map((w,i) => [w.id,i+1]));
+  const scoreGroups = new Map();
+  for (const w of full) {
+    const key = JSON.stringify([w.score,w.voters]);
+    const ids = scoreGroups.get(key) ?? []; ids.push(w.id); scoreGroups.set(key,ids);
+  }
   const scored = data.works.map(w => ({...w, scoreRank: scoreRanks.get(w.id) ?? null}));
   const base = scored.filter(w => scoreRanks.has(w.id));
   const report = {minVoters:config.minVoters, historicalMinVoters:config.historicalMinVoters ?? null,
-    eligibleIds: full.map(w=>w.id), fullScoreRanking: full.map((w,i)=>({id:w.id,title:w.title,score:w.score,voters:w.voters,rank:i+1})),
+    eligibleIds: full.map(w=>w.id), scoreTies:[...scoreGroups.values()].filter(ids=>ids.length>1), fullScoreRanking: full.map((w,i)=>({id:w.id,title:w.title,score:w.score,voters:w.voters,rank:i+1})),
     modes:{}, projects:{}};
   for (const mode of configured) {
     const c = config.modes[mode], t = c.thresholds;
@@ -155,8 +163,13 @@ export function build(data, config) {
     }
     if (mode === 'controversy' && base.some(w => !numeric(w.stdDev))) issues.push('missing eligible work SD');
     const pairs = new Map();
-    for (const w of (mode === 'favorite' ? candidates : base)) {
-      const k = JSON.stringify(mode === 'favorite' ? [w.favoritePoints,w.top5Count] : [w.score,w.voters]);
+    for (const w of candidates) {
+      const keys = mode === 'favorite' ? [w.favoritePoints,w.top5Count]
+        : mode === 'controversy' ? [w.stdDev,w.voters]
+        : mode === 'midseason-change' ? [w.score-w.midseasonScore,w.midseasonVoters,w.voters]
+        : mode === 'bgm-deviation' ? [w.score-w.bgmScore,w.voters]
+        : [w.score,w.voters];
+      const k = JSON.stringify(keys);
       const a = pairs.get(k) ?? []; a.push(w.id); pairs.set(k,a);
     }
     report.modes[mode] = {candidateCount:candidates.length, candidateIds:candidates.map(w=>w.id),
