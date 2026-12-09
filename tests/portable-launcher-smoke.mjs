@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const root = path.resolve(process.argv[2]);
 const cmd = path.join(process.env.SystemRoot, 'System32', 'cmd.exe');
-const child = spawn(cmd, ['/d','/c','Start.bat','--no-browser'], {
+const child = spawn(cmd, ['/d','/c','Start.bat','-NoBrowser'], {
   cwd: root,
   env: {...process.env, BANGUMI_VOTE_PORT:'0'},
   stdio: ['ignore','pipe','pipe'],

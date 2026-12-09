@@ -43,14 +43,12 @@ node tests/yuc-live-validation.mjs 202607 sample
 
 联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc-renderer.py 和 scripts/yuc_public_cache.py。
 
-## Windows 便携版
+## Windows 安装包
 
-在 GitHub Actions 的 Windows portable release 工作流中，可以手动构建，或在版本标签 v* 推送时构建。工作流组装 Node、Python 嵌入式运行环境、Python 依赖及 MSYS2 UCRT64 排版库，解压后使用随包运行库验证启动、页面、样例及 YUC 渲染。构建产物包括便携版 ZIP、对应源码 ZIP、SHA256 校验文件及依赖清单；版本标签触发的发布先创建草稿，审核后再公开。
+Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、字体配置、许可材料，不预装 Node.js、Python、uv 或 Python 第三方包。首次使用运行 Install.bat，确认安装计划后复用本机 Node.js 20+、CPython 3.13 x64 和兼容 uv；缺少时使用官方发行包和 uv 的 Python 管理功能，安装位置为 runtime/。Python 依赖按 scripts/yuc-renderer-requirements.lock 同步到本项目创建的 .venv。不会覆盖已有的非本项目虚拟环境，不修改全局 PATH。Start.bat 仅启动工作台，不联网安装。
 
-运行库不依赖系统安装的 Node/Python；用户仍需系统默认浏览器、系统字体及访问 YUC/TMDB 等服务的网络。问卷统计 Skill 的额外依赖见其自身文档。
+构建：Windows Actions 安装 MSYS2 UCRT64 Pango，使用构建专用 pefile 检查 DLL 依赖，按实际收集的原生软件包提供对应源码。推送版本标签 v* 后生成草稿 Release。安装包及对应源码包分别发布，并提供 SHA256 校验值。
 
-### 许可与源码
+项目采用 AGPL-3.0。随包原生库的实际版本及许可见 runtime/DEPENDENCY-LICENSES.md，对应源码见 runtime/SOURCES.json。Python、Node.js、uv 由使用者直接从上游获取或复用；Python 软件包许可保留在安装后的 .venv 中。
 
-项目代码采用 AGPL-3.0。发布包附带 LICENSE、THIRD_PARTY_NOTICES.md、运行库许可及实际依赖版本清单。发布工作流同时提供对应源码包（项目、PyMuPDF/MuPDF 及 MSYS2 原生库的版本对应源码和构建材料），无需额外收费。
-
-第三方运行库保留各自许可；数据与图片的来源见第三方声明。
+更新时保留原目录的 .venv、runtime 中已下载的运行环境、.local 和 exports。若移动目录或升级依赖后启动提示环境未就绪，重新执行 Install.bat。

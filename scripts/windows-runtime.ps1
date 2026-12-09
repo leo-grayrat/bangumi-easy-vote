@@ -34,7 +34,7 @@ function Probe($exe, [string[]]$arguments) {
 function Find-Node {
     $candidates = @((Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source), $nodeLocal)
     foreach ($exe in $candidates) {
-        if ($exe -and (Probe $exe @('-p','Number(process.versions.node.split(".")[0]) >= 20 && process.arch === "x64" ? "ok" : "no"')) -eq 'ok') { return $exe }
+        if ($exe -and (Probe $exe @('-p','Number(process.versions.node.split(''.'')[0]) >= 20 && process.arch === ''x64'' ? ''ok'' : ''no''')) -eq 'ok') { return $exe }
     }
     return $null
 }
@@ -48,7 +48,7 @@ function Find-UV {
     return $null
 }
 function Test-Python($exe) {
-    return (Probe $exe @('-I','-c','import sys,struct; print("ok" if sys.implementation.name=="cpython" and sys.version_info[:2]==(3,13) and struct.calcsize("P")==8 else "no")')) -eq 'ok'
+    return (Probe $exe @('-I','-c','import sys,platform; print(''ok'' if sys.implementation.name==''cpython'' and sys.version_info[:2]==(3,13) and platform.machine().lower() in (''amd64'',''x86_64'') else ''no'')')) -eq 'ok'
 }
 function Find-Python($uv) {
     # Existing compatible project environment or system CPython first.
@@ -168,7 +168,7 @@ try {
     Remove-Item $ready -Force -ErrorAction SilentlyContinue
     Run $uv @('--no-config','pip','sync','--python',$python,'--only-binary',':all:','--strict',$lock)
     Run $uv @('--no-config','pip','check','--python',$python)
-    Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string="<p>Easy Vote</p>").write_pdf()')
+    Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string=''Easy Vote'').write_pdf()')
     (Get-FileHash $lock -Algorithm SHA256).Hash | Set-Content $ready -Encoding ascii
     Write-Host '安装完成。日常使用请双击 Start.bat。'
     exit 0

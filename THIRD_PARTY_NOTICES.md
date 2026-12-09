@@ -85,7 +85,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 软件依赖
 
-以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，覆盖直接依赖、间接依赖和随包收集的 MSYS2 软件包。版本会随构建更新；每个发布包中的 `runtime/DEPENDENCY-LICENSES.md` 根据实际安装的发行包元数据生成，列明当次版本、许可、来源及许可文件。上游许可原文优先。
+以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。新版安装包不附带 Node.js、uv、Python 或 Python 软件包，首次安装时从上游获取或复用本机环境；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
 
 ### 运行环境
 
@@ -125,11 +125,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | charset-normalizer | 3.5.3 | 文本编码识别 | [charset-normalizer](https://pypi.org/project/charset-normalizer/) |
 | idna | 3.21 | 国际化域名处理 | [idna](https://pypi.org/project/idna/) |
 
-以上间接依赖的确切许可证表达式、发行包内的许可文件及附属组件声明列于随包生成的依赖许可清单；例如字典、证书和原生扩展可能另附许可。
+以上间接依赖的确切许可证表达式及附属组件声明见安装后的 Python 发行包许可文件；例如字典、证书和原生扩展可能另附许可。
 
 ### MSYS2 UCRT64 原生运行库
 
-WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。以下是参考构建中安装并收集源码的完整软件包集合，名称省略统一前缀 `mingw-w64-ucrt-x86_64-`。并非每一项都被渲染器直接调用。
+WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。以下是先前构建安装的候选软件包集合；新版仅收集实际 DLL 依赖链及字体配置所需的文件和对应软件包，名称省略统一前缀 `mingw-w64-ucrt-x86_64-`。并非每一项都被渲染器直接调用。
 
 | 用途 | 软件包 |
 | --- | --- |
@@ -141,7 +141,7 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | 压缩 | brotli、bzip2、lzo2、xz、zlib、zstd |
 | 其他随 MSYS2 依赖安装的组件 | openssl、sqlite3、mpdecimal、ncurses、python、python-packaging、tcl、tk、wineditline |
 
-Pango、GLib 等采用 LGPL；其余各组件包含 BSD、MIT、Apache、zlib、GPL 及其他许可，确切版本及许可见随包清单。所有软件包的上游主页、许可证原文及对应构建材料按 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages) 记录。
+Pango、GLib 等采用 LGPL；实际随包组件及许可见原生库清单。所有软件包的上游主页、许可证原文及对应构建材料按 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages) 记录。
 
 ### 可选开发及调查依赖
 
@@ -153,12 +153,12 @@ Pango、GLib 等采用 LGPL；其余各组件包含 BSD、MIT、Apache、zlib、
 | --- | --- |
 | `LICENSE` | 项目 AGPLv3 许可证全文 |
 | `THIRD_PARTY_NOTICES.md` | 本声明 |
-| `runtime/NODE-LICENSE.txt` | Node.js 官方许可 |
-| `runtime/python/LICENSE.txt` | CPython 官方许可 |
-| `runtime/python/Lib/site-packages/*.dist-info/` | 各 Python 发行包的许可文件和元数据 |
+| `runtime/node/LICENSE` | 由安装脚本下载 Node.js 时保留的官方许可 |
+| `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
+| `.venv/Lib/site-packages/*.dist-info/` | 安装后的 Python 发行包许可文件和元数据 |
 | `runtime/pango/share/licenses/` | MSYS2 软件包随附许可文件 |
-| `runtime/DEPENDENCY-LICENSES.md` | 构建时生成的实际依赖版本、许可及来源索引 |
+| `runtime/DEPENDENCY-LICENSES.md` | 构建时生成的随包原生库版本、许可及来源索引 |
 | `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |
-| `Bangumi-Easy-Vote-corresponding-source.zip` | 同一发布页面提供的项目源码及对应第三方源码、构建材料 |
+| `Bangumi-Easy-Vote-corresponding-source.zip` | 同一发布页面提供的项目源码及随包原生库对应源码、构建材料 |
 
 发布与构建方式见 [开发文档](docs/development.md)。
