@@ -1,0 +1,64 @@
+name: Compare YUC renderers
+on:
+  push:
+    branches: [benchmark/yuc-backends]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux native libraries and Chrome
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 fonts-noto-cjk fonts-lato
+          echo "BANGUMI_VOTE_CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser)" >> "$GITHUB_ENV"
+          echo "BANGUMI_VOTE_CHROME_NO_SANDBOX=1" >> "$GITHUB_ENV"
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-pango
+      - name: Windows native libraries and Chrome
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dll = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64/bin'
+          "WEASYPRINT_DLL_DIRECTORIES=$dll" >> $env:GITHUB_ENV
+          "BANGUMI_VOTE_PYTHON=$(Join-Path $env:pythonLocation 'python.exe')" >> $env:GITHUB_ENV
+          $chrome = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+          if (!(Test-Path $chrome)) { throw "Chrome not found" }
+          "BANGUMI_VOTE_CHROME=$chrome" >> $env:GITHUB_ENV
+      - name: Install renderer dependencies
+        shell: bash
+        run: python -m pip install -r scripts/yuc-renderer-requirements.txt
+      - name: Six selected titles - original renderer
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-speed-comparison.mjs 202607 sample chromium
+      - name: Six selected titles - new renderer
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-speed-comparison.mjs 202607 sample weasyprint
+      - name: Full July season - new renderer
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-speed-comparison.mjs 202607 all weasyprint
+      - name: Full July season - original renderer
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-speed-comparison.mjs 202607 all chromium
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yuc-speed-${{ matrix.os }}
+          path: benchmark-results/
