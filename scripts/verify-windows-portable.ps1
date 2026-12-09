@@ -8,6 +8,9 @@ $oldPath = $env:PATH
 try {
     Expand-Archive $Zip $root
     $runtime = Join-Path $root 'runtime'
+    foreach ($file in @('LICENSE','THIRD_PARTY_NOTICES.md','runtime/DEPENDENCIES.txt','runtime/SOURCES.json','runtime/NODE-LICENSE.txt','runtime/python/LICENSE.txt')) {
+        if (!(Test-Path (Join-Path $root $file))) { throw "Missing license or source record: $file" }
+    }
     $node = Join-Path $runtime 'node.exe'
     $python = Join-Path $runtime 'python/python.exe'
     $dll = Join-Path $runtime 'pango/bin'

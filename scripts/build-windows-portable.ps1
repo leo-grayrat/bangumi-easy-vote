@@ -73,8 +73,18 @@ try {
         'Python packages: python-dependencies.json and python/Lib/site-packages/*.dist-info',
         'MSYS2 UCRT64 packages: msys2-packages.txt, https://packages.msys2.org/, https://github.com/msys2/MINGW-packages',
         'Native package licenses: pango/share/licenses',
-        'PyMuPDF/MuPDF: AGPLv3; corresponding source accompanies the release.'
+        'PyMuPDF/MuPDF: AGPLv3; corresponding source accompanies the release.',
+        'Corresponding source: Bangumi-Easy-Vote-corresponding-source.zip (same release or Actions artifact).',
+        "Application commit: $(git rev-parse HEAD)"
     ) | Set-Content (Join-Path $runtime 'DEPENDENCIES.txt') -Encoding utf8
+    $sourceDirectory = Join-Path $work 'corresponding-source'
+    python scripts/collect-release-sources.py --runtime $runtime --msys-root $MsysRoot --output $sourceDirectory
+    $sourceZip = Join-Path $out 'Bangumi-Easy-Vote-corresponding-source.zip'
+    if (Test-Path $sourceZip) { Remove-Item $sourceZip }
+    Compress-Archive -Path (Join-Path $sourceDirectory '*') -DestinationPath $sourceZip -CompressionLevel Fastest
+    $sourceHash = (Get-FileHash -Algorithm SHA256 $sourceZip).Hash.ToLowerInvariant()
+    "$sourceHash  $([IO.Path]::GetFileName($sourceZip))" | Set-Content "$sourceZip.sha256" -Encoding ascii
+    Write-Host "Built $sourceZip ($((Get-Item $sourceZip).Length) bytes)"
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
     $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()

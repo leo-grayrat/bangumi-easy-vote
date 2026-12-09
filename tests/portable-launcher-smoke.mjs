@@ -25,7 +25,7 @@ try {
     child.once('error',error => { clearTimeout(timer); reject(error); });
     child.once('exit',code => { clearTimeout(timer); reject(new Error('Launcher exited '+code+': '+output)); });
   });
-  for (const route of ['/','/images.html','/poster.html','/credits.html','/THIRD_PARTY_NOTICES.md','/src/poster-editor.js',
+  for (const route of ['/','/images.html','/poster.html','/credits.html','/THIRD_PARTY_NOTICES.md','/LICENSE','/src/poster-editor.js',
     ...['sample','sample-black','sample-controversy','sample-favorite','sample-midseason-change','sample-bgm-deviation']
       .map(name=>'/tools/ranking-poster/'+name+'.json')]) {
     const response = await fetch(origin+route,{signal:AbortSignal.timeout(10000)});

@@ -45,7 +45,7 @@ node tests/yuc-live-validation.mjs 202607 sample
 
 ## Windows 便携版
 
-在 GitHub Actions 的 Windows portable release 工作流中，可以手动构建，或在版本标签 v* 推送时构建。工作流组装 Node、Python 嵌入式运行环境、Python 依赖及 MSYS2 UCRT64 排版库，解压后使用随包运行库验证启动、页面、样例及 YUC 渲染。构建产物包括 ZIP、SHA256 校验文件及依赖清单；版本标签触发的发布先创建草稿，审核后再公开。
+在 GitHub Actions 的 Windows portable release 工作流中，可以手动构建，或在版本标签 v* 推送时构建。工作流组装 Node、Python 嵌入式运行环境、Python 依赖及 MSYS2 UCRT64 排版库，解压后使用随包运行库验证启动、页面、样例及 YUC 渲染。构建产物包括便携版 ZIP、对应源码 ZIP、SHA256 校验文件及依赖清单；版本标签触发的发布先创建草稿，审核后再公开。
 
 运行库不依赖系统安装的 Node/Python；用户仍需系统默认浏览器、系统字体及访问 YUC/TMDB 等服务的网络。问卷统计 Skill 的额外依赖见其自身文档。
 
