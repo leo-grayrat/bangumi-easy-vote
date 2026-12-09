@@ -6,6 +6,7 @@ permissions:
   contents: read
 env:
   BANGUMI_VOTE_YUC_PROFILE: '1'
+  PYTHONUTF8: '1'
 jobs:
   windows:
     runs-on: windows-latest
