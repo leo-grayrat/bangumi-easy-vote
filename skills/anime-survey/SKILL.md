@@ -19,6 +19,8 @@ description: 处理季度新番评分调查的完整流程，从问卷解析、�
 
 ### 执行方式
 
+已提供确定性计算的辅助程序，完整输入字段、例子和命令见 [scripts/README.md](scripts/README.md)。下文列出的脚本命令均以 `skills/anime-survey/` 为当前目录，实际输入输出使用本地私有路径。先调用已有脚本取得真实结果，再按本流程分析。不要重新手写已经实现的统计逻辑，也不要因为脚本提供了某个指标而省略对原始数据的观察。
+
 | 工作 | 方法 |
 |---|---|
 | 读表、统计、绘图 | 实际运行 Python，例如 `pandas`、`openpyxl`、`numpy`、`matplotlib` |
@@ -41,6 +43,8 @@ description: 处理季度新番评分调查的完整流程，从问卷解析、�
 ## 01. 读取并理解原始问卷
 
 ### 1.1 识别题型和编码
+
+先运行 `python scripts/survey_stats.py inspect 原始问卷.xlsx -o headers.json`（Excel 需安装 `openpyxl`，CSV 可直接使用）。查看真实表头、每列类型和高频值；必要时用 `--header-row` 指定表头所在行。随后由 AI 识别题义、读取原始单元格并按 [统一明细示例](examples/survey.json) 整理；不把缺失编码自动当成分数。
 
 先查看 Excel/CSV 实际结构：工作表、行列数、表头、题目顺序、各列的取值分布，并抽查真实答卷。
 
@@ -122,6 +126,8 @@ description: 处理季度新番评分调查的完整流程，从问卷解析、�
 
 ## 02. 初步统计和异常定位
 
+**执行：** `python scripts/survey_stats.py summarize survey.json -o initial.json`。读取输出的 `works` 与 `respondents` 两张全量数据表，包含频数、覆盖率、集中度和排除自身后的评分偏差。按下文进行实际排序、检查和必要绘图。
+
 先做全量统计，不施加最终人数门槛。
 
 | 对象 | 统计内容 |
@@ -166,6 +172,8 @@ description: 处理季度新番评分调查的完整流程，从问卷解析、�
 
 ### 3.2 从作品追到个人，再检验影响
 
+可以直接调用 `python scripts/survey_stats.py low-votes survey.json --min-mean 7 --max-vote 6 -o low-votes.json` 获得满足条件的原始低分记录和填写者分组。7 与 6 只是历史案例的试算条件，必须根据本期现象调整。
+
 当某部原本预期高分的作品均分意外偏低时，先打印真实分数列表，确认没有把排序题中的 1 当成 1 分。然后选择一组高分作品（例如按本期均分定义高分组），列出其中偏低的评分（边界根据实际分布选），统计这些低分分别来自哪些填写者、其中有多少是反复出现的同一个分值。
 
 这样能判断异常究竟来自一个人、少数人的同类行为，还是正常的分散评价。不要只盯着某部作品的最低分。
@@ -192,6 +200,8 @@ $$
 将覆盖率、频数集中程度、个人 SD 和对他人的偏差放在同一张个人统计表上。如果必要，画个人 SD 与平均绝对分差的散点图。它们回答不同问题：个人打分有多分散，与其他人有多大分歧，并不等同于是否认真填写。
 
 ### 3.3 根据证据确认并修正
+
+试算使用 `python scripts/survey_stats.py sensitivity survey.json --exclude trial-exclusions.json -o trial.json`。排除文件是由 AI 明确填写的条件数组，如 `[{"respondentId":"p1","score":5}]`；输出 `before`、`after` 及实际受影响的作品，不更改原始数据，也不自动采纳清洗。可将两份统计结果继续送入第 07—09 步试排。
 
 1. 列出可疑填写者的覆盖率、重复分值、次数及典型受影响作品，提出明确假设（例如把选填题误作必填题，未看作品统一填某分）。
 2. 进行敏感性试算：保留原始结果，分别查看不含某份可疑答卷、不含疑似误填单元格时，各作品人数、均分、SD 和榜单名次如何变化。试算只是验证影响，并非正式删分。
@@ -244,6 +254,8 @@ A 的其他五个评分为两个 6、一个 8、两个 9，整份问卷耗时 14
 后来追加答卷时，确认修正规则仍作用于同一实际记录；不因表格行号变化而误删别人评分。重新检查新增者是否出现类似填写问题。
 
 ## 04. 正式统计：评分、争议度与喜爱度
+
+使用 `python scripts/survey_stats.py summarize survey.json --exclude exclusions.json -o formal.json` 重新计算；无确认排除项时省略 `--exclude`。正式排除文件必须来自第 03 步确认结果。下列公式说明脚本的实际口径，必要时用于复核。
 
 使用第 03 步确定的有效记录，重新计算所有作品，暂不按人数过滤。
 
@@ -348,6 +360,8 @@ python skills/anime-survey/scripts/bangumi.py search "实际作品标题" -o sea
 输出本期名称、外部标题、`subject_id` 和条目 URL 的映射；更新时直接复用已确认的 ID。不要把搜索结果里的评分直接用作最终统计。
 
 ### 5.3 获取并计算频数统计
+
+完成条目匹配后，推荐使用批量命令 `python scripts/bangumi.py batch confirmed-ids.json --out-dir bgm-snapshot`，将映射数组中的实际 ID 顺序获取并保存原始 JSON、时间及频数一致性报告。注意 `status: ok` 仅代表内部一致；执行第 5.4 节后形成独立的 `accepted-bgm.json`，不直接把批量报告当正式数据。
 
 确认 ID 后，保存完整响应。下例 ID 仅用于说明命令格式：
 
@@ -460,6 +474,8 @@ API 可用时优先获取完整频数，发现异常或用户质疑时交叉核�
 
 ## 06. 对齐历史调查
 
+确认两期版本及作品对应关系后，可用 `node scripts/rankings.mjs join formal.json historical.json accepted-bgm.json joined.json` 按已确认的统一 ID 合并，检查 `matches` 内缺失及仅存在于外部表的作品。不需要历史或外部对照时相应文件参数用 `-`。
+
 中期→完结等变化榜使用前期正式发布口径对应的数据。
 
 1. 优先读取正式统计全表、已确认的清洗版本和历史人数门槛。若只有海报或历史会话，则恢复可确认的数字，标明精度。
@@ -504,6 +520,8 @@ $$
 
 ### 7.1 试算候选门槛
 
+**执行候选试排：** `node scripts/rankings.mjs sweep joined.json config.json voters-trials.json 6 7 8`。先按本期实际需要编写模式配置（[示例](examples/ranking-config.json)、[字段说明](scripts/README.md)），尾部人数是本次待试验的门槛而非固定规则。读取每组 `eligibleIds`、`fullScoreRanking`、`modes.*.rows` 及 `changesFromFirst`，实际呈现候选和榜单变化。箭头尚未确定时注明配置为试验值。
+
 1. **观察人数分布：** 输出全部作品评分人数，统计各候选整数门槛下剩余作品数。
 2. **实际试排：** 对每个合理候选值生成红榜、黑榜、争议/一致榜。
 3. **比较差异：** 列出进入、离开榜单的作品及名次变化；检查冷门作品是否大量占位、极少数评分是否形成极端均分或 SD。
@@ -547,6 +565,8 @@ $$
 
 ### 8.1 观察真实分布
 
+先用 `python scripts/distribution.py joined.json --left score --right bgmScore --min-voters 8 --tails 5 10 -o score-distribution.json` 取得配对统计和排序空档。阈值和两端大小按实际数据调整；`--left stdDev --right bgmStdDev` 可复用相同方法。读取 `byDelta`、`byLeft`、`tails`、`gaps` 后，根据现象自行画图，脚本不选择分界。
+
 定义评分差：
 
 $$
@@ -586,6 +606,8 @@ $$
 不强求平箭头占多数，不追求三种箭头数量相等，也不为特定作品反复调参。更换人数门槛或外部快照后，重新观察分布。
 
 ### 8.3 用实际榜单检验阈值
+
+**执行：** 将候选规则写成完整配置数组（每项可写 `label`），运行 `node scripts/rankings.mjs compare joined.json candidate-configs.json arrow-trials.json`。输出来自当前 EasyVote 的真实排序及箭头函数；查看每组 `modes.*.rows` 与 `changesFromFirst`，不另写一套箭头判断。
 
 对每个合理候选阈值，实际生成相关榜单。至少包含：
 
@@ -773,6 +795,8 @@ $d_{\mathrm{mid}}$ 见第 06 步。可以负、零、正分别标 ↓、→、�
 所有箭头使用完整计算精度，展示时保留差值符号及约定的小数位。外部数据的两位小数精度若影响临界判断，应予记录。
 
 ## 09. 试排并确定完整榜单
+
+确定本期最终配置后执行 `node scripts/rankings.mjs build joined.json config.json final-rankings`（输出目录必须不存在）。检查 `report.json` 的所有榜单及问题列表，只有通过检查的模式才有独立可导入 JSON。若某榜没有生成，先按实际试排修正缺失数据、候选规则或展示方案，不擅自填补缺失值。脚本复用当前仓库海报模型，具体支持版本见第 10 步。
 
 先输出实际入榜表格，核对名次、主值、比较值、差值、箭头和底栏；确定统计口径之后再进入海报编辑。
 
@@ -995,6 +1019,8 @@ python tools/ranking-poster/render.py tools/ranking-poster/sample.json -o rankin
 
 ### 11.1 先看填写情况
 
+运行 `python scripts/comment_stats.py survey.json --exclude exclusions.json -o comments-summary.json`（无排除项时省略参数）。统一明细必须为实际可填写的每一格保存原文，包括留空格，并明确每位填写者实际可填题位。脚本输出非空、宽松有效和真正评论的逐人、逐题组、全体汇总；未完成分类时后两者只是暂时结果。
+
 | 维度 | 统计 |
 |---|---|
 | 调查规模 | 独立答卷人数、主观题位数、实际可填写机会 |
@@ -1046,6 +1072,8 @@ python tools/ranking-poster/render.py tools/ranking-poster/sample.json -o rankin
 这次先用宽松口径分析参与，随后组织者要求进一步区分真正评论、仅观看状态和无效占位（见下一节）。两类分析用途不同。历史初步报告为 75 条宽松有效填写，后续严格分类的 63+11=74 与其相差一格；没有原始 Excel 重新核算时不能擅自配平，下次应以同一份逐格分类明细生成各类统计。
 
 ### 11.2 阅读、分类并计数
+
+逐格阅读原文后，填写 `category`：`true` 真评论、`low` 信息量匮乏、`placeholder` 无效占位、`blank` 留空；重新运行 `comment_stats.py`，检查 `classificationComplete` 为真以及各类人数、机会数和长度统计。不要让程序根据关键词自动分类。
 
 | 类别 | 判断标准 | 示例 |
 |---|---|---|
