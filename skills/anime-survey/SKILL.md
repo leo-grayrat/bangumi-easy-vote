@@ -113,11 +113,7 @@ numpy.std(scores, ddof=0) 或 statistics.pstdev(scores)；pandas 的 std 默认 
 
 对每个调查对象建立 Bangumi subject ID、条目 URL、外部标题及调查名称的对应表，后续更新直接复用已确认的 ID。先搜索准确中文名；找不到时使用原名、季数、播出时间等交叉核对。续作、总集篇、原作漫画、剧场版、不同季度不能混用。若问卷只调查某季度作品的一部分而 Bangumi 为整季条目，记录比较范围差异，必要时由用户决定是否比较。
 
-官方搜索接口 POST https://api.bgm.tv/v0/search/subjects?limit=20&offset=0 ，JSON 请求体示例：
-
-~~~json
-{"keyword":"实际作品标题","sort":"match","filter":{"type":[2]}}
-~~~
+官方搜索接口为 POST https://api.bgm.tv/v0/search/subjects?limit=20&offset=0 。使用 [scripts/bangumi.py](scripts/bangumi.py)（Python 标准库，无需安装额外依赖），在仓库根目录执行 `python skills/anime-survey/scripts/bangumi.py search "实际作品标题" -o search.json`。请求体包含 keyword、sort=match、filter.type=[2]。
 
 type=2 为动画。搜索只是寻找和确认 ID，不直接将搜索结果中的评分当作最终数据。已匹配作品无需重复搜索。必要时直接使用 Bangumi 网页查询；YUC 日文名并非此步骤的必需依赖。
 
@@ -127,43 +123,15 @@ GET https://api.bgm.tv/v0/subjects/{subject_id}
 
 普通公开条目可匿名访问。请求应使用可识别开发者/应用的 User-Agent，并接受 JSON。条目详情接口的文档缓存时间为 300 秒。不要用季度列表接口代替逐部详情，也不要因评分显示只有一位小数而丢弃频数。接口定义可查 https://github.com/bangumi/api ，开发者说明 https://bangumi.github.io/api/ 。
 
-可直接执行的 Python 获取示例（替换实际 ID；逐部保存原始响应）：
-
-~~~python
-import requests
-
-headers = {
-    "User-Agent": "leo-grayrat/bangumi-easy-vote (https://github.com/leo-grayrat/bangumi-easy-vote)",
-    "Accept": "application/json",
-}
-def get_subject(subject_id):
-    r = requests.get(
-        f"https://api.bgm.tv/v0/subjects/{subject_id}",
-        headers=headers, timeout=20,
-    )
-    r.raise_for_status()
-    return r.json()
-~~~
+使用 [scripts/bangumi.py](scripts/bangumi.py) 的 subject 子命令逐部保存完整接口响应，例如 `python skills/anime-survey/scripts/bangumi.py subject 552533 -o subject-552533.json`（替换为已确认的实际 ID 和本地输出路径）。也可以在临时分析脚本中导入 get_subject 函数。
 
 响应的 rating 包含 score、total、count、rank；count 是以字符串 "1" 至 "10" 为键的评分频数对象，total 是公布人数，score 是公布均分。保存整个原始 JSON、请求来源、获取时间及 ID。顺序请求并适当间隔；429、临时网络错误进行有限退避重试，404 检查条目映射。没有必要为几十部作品研究最大并发。历史核查确认了官方接口契约，但当时 AI 执行环境未能直连 API；本次运行若网络可用，直接执行并检查真实响应，失败则使用下面两种网页来源。
 
 ### 5.3 从频数重算精确均分与标准差
 
-~~~python
-from math import sqrt
+使用 [scripts/bangumi.py](scripts/bangumi.py) 中的 histogram_stats 函数，或执行 `python skills/anime-survey/scripts/bangumi.py stats subject-552533.json -o stats-552533.json`，可接受完整条目 JSON 或十档频数 JSON，输出频数之和、精确均分及总体标准差。缺档或非法频数会报错，不能擅自补零。
 
-def histogram_stats(count):
-    # count 必须为完整十档频数。缺键应先核对来源是否明确表示零票。
-    c = [count[str(k)] for k in range(1, 11)]
-    if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in c):
-        raise ValueError("invalid vote counts")
-    n = sum(c)
-    if not n:
-        return n, None, None
-    mean = sum(k*v for k, v in enumerate(c, 1)) / n
-    sd = sqrt(sum(v*(k-mean)**2 for k, v in enumerate(c, 1)) / n)
-    return n, mean, sd
-~~~
+计算口径：均分 = Σ(k × c[k]) / n；总体标准差 = √(Σ(c[k] × (k − 均分)²) / n)，其中 k 为 1—10 分，n = Σc[k]。
 
 按频数之和作分母（不要使用可能不同步的网页总人数）。正常情况下频数之和等于公布人数，精确均分舍入到公布精度后应与公布均分相符。计算保留足够精度，展示时通常保留两位小数。
 
@@ -310,22 +278,7 @@ npm run dev
 | midseason-change | title, score, voters（若有）, midseasonScore, midseasonVoters |
 | bgm-deviation | title, score, voters, bgmScore |
 
-六榜版本 thresholds 使用 scoreBgmDown/scoreBgmUp、favoriteDown/favoriteUp、controversyDown/controversyUp、midseasonDown/midseasonUp。例如以下是格式示意，数值不代表本期调查：
-
-~~~json
-{
-  "mode": "red",
-  "title": "新番完结评分 TOP 10",
-  "subtitle": "SEASON FINALE TOP 10 ANIME",
-  "thresholds": {
-    "scoreBgmDown": 0.0,
-    "scoreBgmUp": 0.7
-  },
-  "items": [
-    {"title": "示例动画", "score": 8.25, "voters": 12, "bgmScore": 7.81}
-  ]
-}
-~~~
+六榜版本 thresholds 使用 scoreBgmDown/scoreBgmUp、favoriteDown/favoriteUp、controversyDown/controversyUp、midseasonDown/midseasonUp。参见 [examples/poster-red.json](examples/poster-red.json) 中的格式示例（演示数值，不代表本期调查）。完整各模式示例见仓库 tools/ranking-poster/sample*.json。
 
 实际采用第 08 步确定的规则和真实全精度数值；生成合法 JSON，不输出 NaN/Infinity，缺失值用 null 并按第 09 步处理资格。旧样例中的 bgm_score、std_dev、title_lines 等部分下划线字段可兼容，新数据优先用上表名称。生成前核对当前版本的 normalizePosterProject 和 normalizeItem，不凭字段含义自创名称。
 
