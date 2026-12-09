@@ -33,7 +33,8 @@ def analyze(works, left, right, min_voters=0, tails=()):
                 "positive": sum(x>0 for x in d), "negative": sum(x<0 for x in d),
                 "zero": sum(x==0 for x in d)}
     by_delta = sorted(records, key=lambda r: r["delta"])
-    by_left = sorted(records, key=lambda r: -r["left"])
+    voters = lambda r: r["voters"] if finite(r["voters"]) else 0
+    by_left = sorted(records, key=lambda r: (-r["left"], -voters(r)))
     gaps = [{"lower": a, "upper": b, "gap": b["delta"]-a["delta"]}
             for a,b in zip(by_delta, by_delta[1:])]
     groups = {}
@@ -41,8 +42,12 @@ def analyze(works, left, right, min_voters=0, tails=()):
     for n in tails:
         if not isinstance(n, int) or n < 1 or 2*n > len(records):
             raise ValueError(f"tail size {n} invalid for {len(records)} comparable works")
-        groups[str(n)] = {"high": summary(by_left[:n]), "low": summary(by_left[-n:]),
-                          "highRows": by_left[:n], "lowRows": by_left[-n:]}
+        high = by_left[:n]
+        high_ids = {r["id"] for r in high}
+        low = sorted((r for r in records if r["id"] not in high_ids),
+                     key=lambda r: (r["left"], -voters(r)))[:n]
+        groups[str(n)] = {"high": summary(high), "low": summary(low),
+                          "highRows": high, "lowRows": low}
     return {"summary": summary(records), "byDelta": by_delta, "byLeft": by_left,
             "gaps": sorted(gaps, key=lambda x: -x["gap"]), "tails": groups, "omitted": omitted}
 
