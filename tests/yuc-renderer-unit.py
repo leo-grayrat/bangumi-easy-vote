@@ -59,6 +59,25 @@ class RendererTests(unittest.TestCase):
             "<link rel='stylesheet' href='/not-css' type='text/plain'>"
             "</head><body></body></html>")
         self.assertEqual(stylesheet_urls(doc),["/screen.css","/all.css"])
+    def test_empty_stylesheet(self):
+        doc,_=renderer.parse_source("<html><head><link rel='stylesheet' href=''>"
+            "<link rel='stylesheet' href='  '><link rel='stylesheet' href='/main.css'>"
+            "</head><body></body></html>","https://yuc.wiki/202607/")
+        self.assertEqual(stylesheet_urls(doc),["https://yuc.wiki/main.css"])
+    def test_print_font_not_prefetched(self):
+        sheet=b"@media print{@font-face{font-family:Print;src:url(print.woff2)}} @media screen{@font-face{font-family:Screen;src:url(screen.woff2)}} @font-face{font-family:All;src:url(all.woff2)}"
+        self.assertEqual(font_urls([(sheet,"https://yuc.wiki/css/main.css","utf-8")]),
+                         ["https://yuc.wiki/css/screen.woff2","https://yuc.wiki/css/all.woff2"])
+    def test_matched_table_in_copy(self):
+        doc,cards=renderer.parse_source("<html><body><article>"
+            "<div><img width='180' src='/a.png'></div><div>"
+            "<table><tr><td>auxiliary</td></tr></table>"
+            "<table width='500'><tr><td><p class='title_cn_r'>Card</p></td></tr></table>"
+            "</div></article></body></html>","https://yuc.wiki/")
+        pair,_,vw,tw=renderer.make_pair(cards["card"][0],7)
+        self.assertEqual((vw,tw),(180,500))
+        self.assertEqual(pair.xpath(".//table[@data-yuc-table='7']")[0].get("width"),"500")
+        self.assertIsNone(pair.xpath(".//table")[0].get("data-yuc-table"))
     def test_parent_chunks(self):
         card="<div><img width='180' src='/a.png'></div><div><table width='500'><tr><td><p class='title_cn_r'>{}</p></td></tr></table></div>"
         doc,cards=renderer.parse_source("<html><body><article><div class='regular'>"+card.format("A")+card.format("B")

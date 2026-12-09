@@ -4,7 +4,7 @@ from email.message import Message
 import re
 
 import tinycss2
-from weasyprint.css.media_queries import evaluate_media_query
+from weasyprint.css.media_queries import evaluate_media_query, parse_media_query
 
 UI_LIBRARIES = {
     "/lib/font-awesome/css/font-awesome.min.css",
@@ -13,7 +13,8 @@ UI_LIBRARIES = {
 
 def stylesheet_urls(doc):
     return list(dict.fromkeys(node.get("href") for node in doc.xpath("//link[@href]")
-                             if "stylesheet" in (node.get("rel") or "").lower().split()
+                             if node.get("href","").strip()
+                             and "stylesheet" in (node.get("rel") or "").lower().split()
                              and "alternate" not in (node.get("rel") or "").lower().split()
                              and node.get("type","text/css").split(";",1)[0].strip()=="text/css"
                              and evaluate_media_query([m.strip() for m in
@@ -73,6 +74,10 @@ def font_urls(sheets):
         for rule in rules:
             if rule.type != "at-rule" or rule.content is None:
                 continue
+            if rule.lower_at_keyword == "media":
+                media = parse_media_query(rule.prelude)
+                if media is None or not evaluate_media_query(media,"screen"):
+                    continue
             if rule.lower_at_keyword in ("media","supports","layer","container"):
                 inspect(tinycss2.parse_rule_list(rule.content,skip_whitespace=True,skip_comments=True),base)
             if rule.lower_at_keyword != "font-face":

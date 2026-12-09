@@ -589,7 +589,14 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
 
     return { catalogSize: catalog.length, outputDirectory, results, season };
   } finally {
-    if (sourceBatch) await sourceBatch.cleanup();
+    if (sourceBatch) {
+      try {
+        await sourceBatch.cleanup();
+      } catch (error) {
+        // Cleanup must not replace an export result or its original exception.
+        console.warn('YUC 临时目录清理失败：', error.message);
+      }
+    }
     if (chrome) {
       await stopChrome(chrome);
     }

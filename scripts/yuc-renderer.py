@@ -282,10 +282,11 @@ def parse_source(source, url):
     for node in doc.xpath("//script|//noscript|//iframe|//base"):
         node.drop_tree()
     for node in doc.xpath("//link[@href]"):
-        if "stylesheet" not in (node.get("rel") or "").lower().split():
+        href = node.get("href","").strip()
+        if "stylesheet" not in (node.get("rel") or "").lower().split() or not href:
             node.drop_tree()
         else:
-            node.set("href", absolute(url, node.get("href")))
+            node.set("href", absolute(url, href))
     # Preserve the original document's stylesheet order when pruning body content.
     head = doc.find("head")
     if head is None:
@@ -337,10 +338,19 @@ def merge_empty_platform_row(table):
     return True
 
 def make_pair(card, key):
-    _, wrapper, visual = card
+    table, wrapper, visual = card
+    # Locate the matched table in its copy, even if auxiliary tables precede it.
+    indexes = []
+    node = table
+    while node is not wrapper:
+        parent = node.getparent()
+        indexes.append(parent.index(node))
+        node = parent
     wrapper = copy.deepcopy(wrapper)
     visual = copy.deepcopy(visual)
-    table = wrapper.xpath(".//table")[0]
+    table = wrapper
+    for index in reversed(indexes):
+        table = table[index]
     img = visual.xpath(".//img[@src]")[0]
     vw, tw = pixel_width(img.get("width")), pixel_width(table.get("width"))
     merge_empty_platform_row(table)

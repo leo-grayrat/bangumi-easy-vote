@@ -32,8 +32,8 @@ test('batch renderer uses original style and returns both images, with no browse
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/';
-  const card = (title, platform='') => '<div style="float:left"><img width="180px" data-src="/visual.gif" referrerpolicy="no-referrer"></div><div><table width="500px"><tr><td colspan="2" rowspan="2"><p class="title_cn_r">'+title+'</p></td><td>type</td></tr><tr><td>tag</td></tr><tr><td class="staff_r" rowspan="2">STAFF<br>A<br>B</td><td class="cast_r" rowspan="2">CAST<br>C<br>D</td><td class="link_a_r">PV</td></tr><tr><td class="link_b_r">'+platform+'</td></tr></table></div>';
-  const sourceHtml = '<html lang="zh-CN"><head><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/print.css" media="print"></head><body><article><div class="post-body">'+card('动画甲')+card('未选择')+'</div><div class="special">'+card('动画乙','Platform')+'</div></article></body></html>';
+  const card = (title, platform='', visual='/visual.gif') => '<div style="float:left"><img width="180px" data-src="'+visual+'" referrerpolicy="no-referrer"></div><div><table width="500px"><tr><td colspan="2" rowspan="2"><p class="title_cn_r">'+title+'</p></td><td>type</td></tr><tr><td>tag</td></tr><tr><td class="staff_r" rowspan="2">STAFF<br>A<br>B</td><td class="cast_r" rowspan="2">CAST<br>C<br>D</td><td class="link_a_r">PV</td></tr><tr><td class="link_b_r">'+platform+'</td></tr></table></div>';
+  const sourceHtml = '<html lang="zh-CN"><head><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/print.css" media="print"></head><body><article><div class="post-body">'+card('动画甲')+card('未选择','','/unselected.gif')+'</div><div class="special">'+card('动画乙','Platform')+'</div></article></body></html>';
   let batch;
   try {
     batch = await renderSourceBatch({sourceUrl:url,sourceHtml,entries:[{index:0,match:{title:'动画甲'}},{index:1,match:{title:'动画乙'}},{index:2,match:{title:'不存在'}}]});
@@ -48,6 +48,7 @@ test('batch renderer uses original style and returns both images, with no browse
     assert.equal(counts.get('/visual.gif'), 1);
     assert.equal(counts.get('/style.css'), 1);
     assert.equal(counts.get('/print.css'), undefined);
+    assert.equal(counts.get('/unselected.gif'), undefined);
   } finally {
     if(batch) await batch.cleanup();
     await new Promise(resolve => server.close(resolve));
