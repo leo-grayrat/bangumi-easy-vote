@@ -30,12 +30,13 @@ jobs:
         run: |
           ./scripts/verify-windows-portable.ps1 -Zip (Resolve-Path dist/Bangumi-Easy-Vote-win-x64.zip)
       - uses: actions/upload-artifact@v4
+        if: vars.PORTABLE_LICENSE_REVIEWED == 'true'
         with:
           name: Bangumi-Easy-Vote-win-x64
           path: dist/*
           if-no-files-found: error
   draft-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PORTABLE_LICENSE_REVIEWED == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:

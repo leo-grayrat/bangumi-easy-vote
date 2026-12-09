@@ -90,3 +90,7 @@ Pillow 离线参考实现及更详细的版式说明见 [`tools/ranking-poster/R
 - 排行榜海报编辑器不直接解析原始 Excel 或自动更新 Bangumi 分数，统计流程见上方新番调查 Skill。
 - 临时载入的字体需要在重新打开页面后再次选择。
 - TMDB 选图目前支持电视剧及动画条目。
+
+## 来源与鸣谢
+
+感谢 [長門有C / 長門番堂](https://yuc.wiki/)、[Bangumi](https://bgm.tv/)、[TMDB](https://www.themoviedb.org/) 和 [Anime Corner](https://animecorner.me/)。许可、转载要求与第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

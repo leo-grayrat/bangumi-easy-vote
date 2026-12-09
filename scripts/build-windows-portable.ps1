@@ -24,7 +24,7 @@ Push-Location $root
 try {
     # Include only tracked application files; never package local user data.
     $sourceZip = Join-Path $work 'application.zip'
-    git archive --format=zip "--output=$sourceZip" HEAD -- README.md THIRD_PARTY_NOTICES.md Start.bat package.json index.html images.html poster.html styles.css poster.css bangumi-components.css form-import-findings.md src scripts tools/ranking-poster skills docs/development.md
+    git archive --format=zip "--output=$sourceZip" HEAD -- README.md THIRD_PARTY_NOTICES.md Start.bat package.json index.html images.html poster.html credits.html styles.css poster.css bangumi-components.css form-import-findings.md src scripts tools/ranking-poster skills docs/development.md
     Expand-Archive $sourceZip $stage
     New-Item -ItemType Directory -Force $runtime | Out-Null
 

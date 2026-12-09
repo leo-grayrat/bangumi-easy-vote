@@ -52,3 +52,5 @@ node tests/yuc-live-validation.mjs 202607 sample
 ### 发布前检查
 
 PyMuPDF/MuPDF 采用 AGPLv3 或商业许可。当前项目未在此步骤改变自身许可。公开再分发前，维护者需确认项目许可和对应源码提供方式符合所选许可，并核对原生 DLL 的许可和对应源码（包含 MSYS2 构建配方）。构建产物保留 Python 依赖的发行元数据、Node/Python 许可、MSYS2 许可目录和精确依赖版本；这些清单不能替代许可合规检查。草稿 Release 不应在此检查完成前公开。
+
+公开仓库的 Actions 构件也可由有读取权限的 GitHub 用户下载。因此，便携包构建及成品测试照常运行，但在维护者完成上述许可核查并设置仓库 Actions 变量 `PORTABLE_LICENSE_REVIEWED=true` 前，不上传 ZIP 构件、不创建 Release。

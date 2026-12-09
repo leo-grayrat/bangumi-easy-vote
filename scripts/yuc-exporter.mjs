@@ -175,6 +175,18 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
         const cardFilename = `${base}-资料卡.png`;
         await writeFile(path.join(outputDirectory, visualFilename), rendered.visual);
         await writeFile(path.join(outputDirectory, cardFilename), rendered.card);
+        const creditFilename = `${base}-来源.txt`;
+        const credit = [
+          '作品：' + entry.match.title,
+          '资料来源：長門有C / 長門番堂（YUC Wiki）',
+          '原文：' + url.href,
+          '许可：原站文章声明 CC BY-NC-SA，以原文的许可和例外为准。',
+          '改动：由 Bangumi Easy Vote 重新排版并裁切为资料卡。',
+          '原始视觉图：' + (rendered.visualUrl || new URL(entry.match.visualUrl, url).href),
+          '动画视觉图等第三方素材版权归相应权利人，不因原站文章许可获得额外授权。',
+          '转载资料卡请保留以上署名、出处和改动说明，并遵循非商业、相同方式共享要求。',
+        ].join('\n') + '\n';
+        await writeFile(path.join(outputDirectory, creditFilename), credit, 'utf8');
         const result = {
           entryId: entry.entryId,
           requestedTitle: entry.title,

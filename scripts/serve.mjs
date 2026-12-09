@@ -14,6 +14,8 @@ const PUBLIC_FILES = new Set([
   'index.html',
   'images.html',
   'poster.html',
+  'credits.html',
+  'THIRD_PARTY_NOTICES.md',
   'bangumi-components.css',
   'styles.css',
   'poster.css',

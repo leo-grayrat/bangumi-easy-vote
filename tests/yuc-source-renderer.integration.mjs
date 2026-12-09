@@ -225,6 +225,10 @@ test('exporter uses source rendering without backend selection', async (t) => {
     const png = await readFile(path.join(result.outputDirectory,selected.infoCard.filename));
     assert.equal(png.subarray(1,4).toString(),'PNG');
     assert.ok(Math.abs(png.readUInt32BE(16)-2267)<=1);
+    const credit = await readFile(path.join(result.outputDirectory,'01-Card-来源.txt'),'utf8');
+    assert.match(credit,/長門有C/);
+    assert.ok(credit.includes(sourceUrl));
+    assert.match(credit,/CC BY-NC-SA/);
     assert.deepEqual(events.filter(event=>event.type==='entry-result').map(event=>event.result),result.results);
   } finally {
     await new Promise(resolve=>server.close(resolve));

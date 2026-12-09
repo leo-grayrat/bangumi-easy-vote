@@ -243,3 +243,5 @@ select {
 .bgm-editor__text::placeholder {
   color: #9f9b9b;
 }
+
+.site-credits { text-align:center; padding:12px; font-size:0.85rem; }
