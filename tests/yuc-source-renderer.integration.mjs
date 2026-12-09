@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
 import { renderSourceBatch } from '../scripts/yuc-source-renderer.mjs';
 
 test('batch renderer uses original style and returns both images, with no browser', async () => {

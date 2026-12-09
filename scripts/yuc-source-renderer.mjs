@@ -16,7 +16,7 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries }) {
     jobs: entries.map(({ index, match }) => ({ index, title: match.title })),
   };
   try {
-    const manifest = await new Promise((resolve, reject) => {
+    await new Promise((resolve, reject) => {
       const child = spawn(python, [SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       let stdout = '';
       let stderr = '';
@@ -26,7 +26,7 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries }) {
       }, 300000);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
-      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stdout.on('data', (chunk) => { stdout = (stdout + chunk).slice(-8000); });
       child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
       child.once('error', (error) => {
         clearTimeout(timer);
@@ -36,19 +36,20 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries }) {
       child.once('close', (code) => {
         clearTimeout(timer);
         if (code !== 0) {
-          reject(new Error('YUC 渲染器退出失败：' + (stderr.trim() || code)));
+          reject(new Error('YUC 渲染器退出失败：' + (stderr.trim() || stdout.trim() || code)));
           return;
         }
-        try {
-          const data = JSON.parse(stdout);
-          if (!Array.isArray(data.results)) throw new Error('missing results');
-          resolve(data);
-        } catch (error) {
-          reject(new Error('YUC 渲染器返回无效结果：' + error.message));
-        }
+        resolve();
       });
       child.stdin.end(JSON.stringify(request), 'utf8');
     });
+    let manifest;
+    try {
+      manifest = JSON.parse(await readFile(path.join(outputDirectory, 'manifest.json'), 'utf8'));
+      if (!Array.isArray(manifest.results)) throw new Error('missing results');
+    } catch (error) {
+      throw new Error('YUC 渲染器返回无效结果：' + error.message);
+    }
     const results = new Map(manifest.results.map((item) => [item.index, item]));
     return {
       async get(index) {

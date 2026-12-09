@@ -1,6 +1,6 @@
 """Render selected YUC cards with the source HTML/CSS, without a browser.
 
-Protocol: one JSON request on stdin; one JSON manifest on stdout.
+Protocol: one JSON request on stdin; one JSON manifest in the output directory.
 Only the two outer layout compatibility changes are applied to source cards.
 """
 import concurrent.futures
@@ -270,7 +270,9 @@ if __name__ == "__main__":
     try:
         # Explicit UTF-8 avoids Windows console encoding differences.
         request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        sys.stdout.buffer.write(json.dumps(run(request), ensure_ascii=False).encode("utf-8"))
+        manifest = run(request)
+        (pathlib.Path(request["outputDirectory"]) / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     except Exception as error:
         sys.stderr.buffer.write(str(error).encode("utf-8"))
         sys.exit(1)
