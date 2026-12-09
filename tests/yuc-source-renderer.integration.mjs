@@ -96,3 +96,39 @@ test('completed results survive a worker crash; pending entries report errors', 
     await rm(dir,{recursive:true,force:true});
   }
 });
+
+test('public stylesheet cache reuses fresh responses across imports but not visuals', async () => {
+  const directory=await mkdtemp(path.join(os.tmpdir(),'yuc-public-cache-'));
+  const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const counts=new Map();
+  const server=createServer((req,res)=>{
+    counts.set(req.url,(counts.get(req.url)||0)+1);
+    if(req.url==='/style.css'){
+      res.setHeader('Content-Type','text/css');
+      res.setHeader('Cache-Control','public, max-age=3600');
+      res.end('td { color: #000 }');
+    }else{
+      res.setHeader('Content-Type','image/gif');res.end(gif);
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const sourceHtml='<html><head><link rel="stylesheet" href="/style.css"></head><body><div><div style="float:left"><img width="180px" data-src="/visual.gif"></div><div><table width="500px"><tr><td><p class="title_cn_r">Card</p></td></tr></table></div></div></body></html>';
+  try {
+    let previous;
+    for(let i=0;i<2;i++){
+      const batch=await renderSourceBatch({sourceUrl:url,sourceHtml,publicCacheDirectory:directory,entries:[{index:0,match:{title:'Card'}}]});
+      try{
+        const result=await batch.get(0);
+        assert.deepEqual(result.visual,gif);
+        if(previous)assert.deepEqual(result.card,previous);
+        previous=result.card;
+      }finally{await batch.cleanup();}
+    }
+    assert.equal(counts.get('/style.css'),1);
+    assert.equal(counts.get('/visual.gif'),2);
+  }finally{
+    await new Promise(resolve=>server.close(resolve));
+    await rm(directory,{recursive:true,force:true});
+  }
+});

@@ -527,7 +527,7 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
       await loadYucPage(chrome.client, url);
     }
     if (matched.length > 0 && renderer === 'weasyprint') {
-      sourceBatch = await renderSourceBatch({ sourceUrl: response.url || url.href, sourceHtml, entries: matched });
+      sourceBatch = await renderSourceBatch({ sourceUrl: response.url || url.href, sourceHtml, entries: matched, publicCacheDirectory: path.join(rootDirectory, '.local', 'yuc-public-resources') });
     }
     const results = [];
     for (const [position, entry] of prepared.entries()) {

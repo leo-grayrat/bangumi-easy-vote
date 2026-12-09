@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT = fileURLToPath(new URL('./yuc-renderer.py', import.meta.url));
 
 // Each result file is published atomically by the worker, independently of its exit.
-export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, workerScript = SCRIPT }) {
+export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, publicCacheDirectory, workerScript = SCRIPT }) {
   const outputDirectory = await mkdtemp(path.join(os.tmpdir(), 'bangumi-yuc-render-'));
   const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const request = {
-    sourceUrl, sourceHtml, outputDirectory,
+    sourceUrl, sourceHtml, outputDirectory, publicCacheDirectory,
     jobs: entries.map(({ index, match }) => ({ index, title: match.title })),
   };
   let child;
@@ -69,6 +69,12 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, worker
     async cleanup() {
       if (!closed) child.kill();
       await done;
+      if (process.env.BANGUMI_VOTE_YUC_PROFILE === '1') {
+        try {
+          const profile = JSON.parse(await readFile(path.join(outputDirectory, 'profile.json'), 'utf8'));
+          process.stderr.write('YUC_PROFILE ' + JSON.stringify(profile) + '\n');
+        } catch { /* A crashed worker may not have written its profile. */ }
+      }
       await rm(outputDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };

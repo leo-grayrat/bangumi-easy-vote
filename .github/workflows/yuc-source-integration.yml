@@ -4,6 +4,8 @@ on:
     branches: [feat/yuc-source-renderer]
 permissions:
   contents: read
+env:
+  BANGUMI_VOTE_YUC_PROFILE: '1'
 jobs:
   test:
     runs-on: ubuntu-latest
