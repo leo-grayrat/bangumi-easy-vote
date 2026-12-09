@@ -551,7 +551,7 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
         const rendered = sourceBatch ? await sourceBatch.get(entry.index) : null;
         const visual = rendered ? {
           buffer: rendered.visual,
-          extension: extensionFromImage(rendered.contentType, new URL(entry.match.visualUrl, url).href),
+          extension: extensionFromImage(rendered.contentType, rendered.visualUrl || new URL(entry.match.visualUrl, url).href),
         } : await downloadVisual(entry.match.visualUrl);
         const visualFilename = `${base}-视觉图${visual.extension}`;
         const cardFilename = `${base}-资料卡.png`;

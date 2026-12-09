@@ -6,24 +6,48 @@ import unittest
 from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
-from yuc_dependencies import unused_optional_stylesheets
+from yuc_dependencies import select_stylesheets, font_urls
 spec=importlib.util.spec_from_file_location("renderer",pathlib.Path(__file__).resolve().parents[1]/"scripts/yuc-renderer.py")
 renderer=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
 
 class RendererTests(unittest.TestCase):
     def test_optional_css(self):
-        url="https://yuc.wiki/lib/font-awesome/css/font-awesome.min.css"
-        sheet=b"@font-face{font-family:Icon;src:url(icon.woff2)}.fa:before{font-family:Icon;content:'A'}"
-        doc=html.fromstring("<html><body><p class='title_cn_r'>Card</p></body></html>")
+        icon="https://yuc.wiki/lib/font-awesome/css/font-awesome.min.css"
+        fancy="https://yuc.wiki/lib/fancybox/source/jquery.fancybox.min.css"
         main="https://yuc.wiki/css/main.css"
-        self.assertEqual(unused_optional_stylesheets({url:sheet,main:b".not-here{font-family:Icon}"},[doc]),{url})
-        self.assertEqual(unused_optional_stylesheets({url:sheet,main:b".title_cn_r{font-family:Icon}"},[doc]),set())
-        self.assertEqual(unused_optional_stylesheets({url:sheet,main:b"@import 'other.css';"},[doc]),set())
-        doc2=html.fromstring("<html><body><p class='fa'>Card</p></body></html>")
-        self.assertEqual(unused_optional_stylesheets({url:sheet},[doc,doc2]),set())
-        self.assertEqual(unused_optional_stylesheets({url:b"@page{margin:0}"},[doc]),set())
-        self.assertEqual(unused_optional_stylesheets({url:b"p{color:red}"},[doc]),set())
+        def build(extra="",card="<p class='title_cn_r'>Card</p>"):
+            doc=html.document_fromstring("<html><head>"+ "".join(
+                "<link rel='stylesheet' href='"+x+"'>" for x in (icon,fancy,main))
+                +extra+"</head><body><div>"+card+"</div></body></html>")
+            return doc,[doc.xpath("//body/div")[0]]
+        doc,pairs=build()
+        self.assertEqual(select_stylesheets(doc,pairs),{icon,fancy})
+        self.assertEqual(doc.xpath("//link/@href"),[main])
+        for extra,card in [
+            ("<link rel='stylesheet' href='https://yuc.wiki/new.css'>","<p>Card</p>"),
+            ("<style>.x{font-family: FontAwesome}</style>","<p>Card</p>"),
+            ("","<p class='fa fa-clock'>Card</p>"),
+            ("","<a data-fancybox='group'>Card</a>"),
+            ("","<svg></svg>"),
+        ]:
+            doc,pairs=build(extra,card)
+            self.assertEqual(select_stylesheets(doc,pairs),set())
+            self.assertIn(icon,doc.xpath("//link/@href"))
+    def test_body_styles(self):
+        doc,cards=renderer.parse_source("<html><head><style>p{color:red}</style></head>"
+            "<body><article><style>p{color:blue}</style><div><img width='180' src='/a.png'></div>"
+            "<div><table width='500'><tr><td><p class='title_cn_r'>Card</p></td></tr></table></div>"
+            "<style>p{color:green}</style></article></body></html>","https://yuc.wiki/")
+        card=cards["card"][0]
+        pair,*_=renderer.make_pair(card,0)
+        actual=renderer.batch_document(doc,card,[pair])
+        self.assertEqual([n.text for n in actual.xpath("//style")],
+                         ["p{color:red}","p{color:blue}","p{color:green}"])
+    def test_fonts(self):
+        self.assertEqual(font_urls([(b'@font-face{font-family:Test;src:url(a.woff2)}',
+                                     "https://yuc.wiki/css/main.css","utf-8")]),
+                         ["https://yuc.wiki/css/a.woff2"])
     def test_platform_row(self):
         for content in ("<!-- empty -->","Platform"):
             table=html.fromstring("<table><tr><td>title</td></tr><tr><td>type</td></tr>"

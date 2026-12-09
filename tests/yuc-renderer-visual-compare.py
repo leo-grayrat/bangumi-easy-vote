@@ -13,7 +13,7 @@ from weasyprint.text.fonts import FontConfiguration
 
 root=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/"scripts"))
-from yuc_dependencies import stylesheet_urls, unused_optional_stylesheets
+from yuc_dependencies import select_stylesheets
 
 def load(name,path):
     spec=importlib.util.spec_from_file_location(name,path)
@@ -39,17 +39,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 card=matching[0]
                 pair,visual,vw,tw=new.make_pair(card,i)
                 jobs.append(dict(index=i,card=card,pair=pair,visual_url=visual,vw=vw,tw=tw))
-            # Include every actual batch structure when deciding whether a library is needed.
             chunks=[jobs[:6]]+[jobs[i:i+24] for i in range(6,len(jobs),24)]
-            samples=[new.batch_document(doc,c[0]["card"],[copy.deepcopy(j["pair"]) for j in c]) for c in chunks]
-            sheets={}
-            for address in stylesheet_urls(doc):
-                filename,mime,final=resources.get(address)
-                assert mime=="text/css",address
-                sheets[address]=filename.read_bytes()
-            for i,node in enumerate(doc.xpath("//style")):
-                sheets[f"inline:{i}"]=(node.text or "").encode("utf8")
-            skipped=unused_optional_stylesheets(sheets,samples)
+            skipped=select_stylesheets(doc,[j["pair"] for j in jobs])
             print("STYLE_SKIP",json.dumps({"season":season,"urls":sorted(skipped)}),flush=True)
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
                 list(pool.map(resources.get,dict.fromkeys(j["visual_url"] for j in jobs)))

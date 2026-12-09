@@ -132,3 +132,45 @@ test('public stylesheet cache reuses fresh responses across imports but not visu
     await rm(directory,{recursive:true,force:true});
   }
 });
+
+
+test('missing required stylesheet retries then fails rather than exporting an unstyled card', async () => {
+  let attempts=0;
+  const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const server=createServer((req,res)=>{
+    if(req.url==='/style.css'){attempts++;res.writeHead(503);res.end('unavailable');}
+    else{res.setHeader('Content-Type','image/gif');res.end(gif);}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const sourceHtml='<html><head><link rel="stylesheet" href="/style.css"></head><body><div><div><img width="180" src="/visual.gif"></div><div><table width="500"><tr><td><p class="title_cn_r">Card</p></td></tr></table></div></div></body></html>';
+  let batch;
+  try{
+    batch=await renderSourceBatch({sourceUrl:url,sourceHtml,entries:[{index:0,match:{title:'Card'}}]});
+    await assert.rejects(batch.get(0),/必需样式表加载失败/);
+    assert.equal(attempts,2);
+  }finally{
+    if(batch)await batch.cleanup();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('redirected image reports final URL without caching the visual',async()=>{
+  const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const server=createServer((req,res)=>{
+    if(req.url==='/visual'){res.writeHead(302,{Location:'/actual.gif'});res.end('redirect');}
+    else{res.setHeader('Content-Type','image/gif');res.end(gif);}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  let batch;
+  try{
+    batch=await renderSourceBatch({sourceUrl:url,sourceHtml:'<html><body><article><div><img width="180" src="/visual"></div><div><table width="500"><tr><td><p class="title_cn_r">Card</p></td></tr></table></div></article></body></html>',entries:[{index:0,match:{title:'Card'}}]});
+    const result=await batch.get(0);
+    assert.equal(result.visualUrl,url+'actual.gif');
+    assert.deepEqual(result.visual,gif);
+  }finally{
+    if(batch)await batch.cleanup();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});

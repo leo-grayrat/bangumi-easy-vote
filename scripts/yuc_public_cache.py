@@ -5,6 +5,7 @@ import pathlib
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 
 MAX_PUBLIC_CACHE = 64 * 1024 * 1024
 MAX_AGE = 24 * 3600
@@ -34,14 +35,20 @@ class PublicCache:
         if directory:
             directory = pathlib.Path(directory)
             directory.mkdir(parents=True, exist_ok=True)
-            self.path = directory / "http.sqlite3"
+            self.path = directory / "http-v2.sqlite3"
             with self.connect() as db:
                 db.execute("""CREATE TABLE IF NOT EXISTS resources (
                     url TEXT PRIMARY KEY, body BLOB NOT NULL, mime TEXT, final TEXT,
                     headers TEXT NOT NULL, expires REAL NOT NULL, accessed REAL NOT NULL)""")
 
+    @contextmanager
     def connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path,timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def get(self, url):
         if self.path is None:

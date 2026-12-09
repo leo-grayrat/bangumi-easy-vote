@@ -66,6 +66,7 @@ export async function renderSourceBatch({ sourceUrl, sourceHtml, entries, public
         visual: await readFile(path.join(outputDirectory, index + '.visual')),
         card: await readFile(path.join(outputDirectory, index + '.png')),
         contentType: item.contentType,
+        visualUrl: item.visualUrl,
       };
       } finally {
         settled.add(index);
