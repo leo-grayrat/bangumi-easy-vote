@@ -1,0 +1,75 @@
+name: YUC source renderer integration
+on:
+  push:
+    branches: [feat/yuc-source-renderer]
+permissions:
+  contents: read
+env:
+  BANGUMI_VOTE_YUC_PROFILE: '1'
+  PYTHONUTF8: '1'
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      BANGUMI_VOTE_YUC_RENDERER: weasyprint
+      BANGUMI_VOTE_CHROME: C:/nonexistent/chrome.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-pango
+      - name: Configure Pango for native Windows Python
+        shell: pwsh
+        run: |
+          $dll = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64/bin'
+          "WEASYPRINT_DLL_DIRECTORIES=$dll" >> $env:GITHUB_ENV
+          $python = Join-Path $env:pythonLocation "python.exe"
+          "BANGUMI_VOTE_PYTHON=$python" >> $env:GITHUB_ENV
+          if (!(Test-Path $python)) { throw "Native Python not found: $python" }
+      - run: |
+          & $env:BANGUMI_VOTE_PYTHON -m pip install -r scripts/yuc-renderer-requirements.txt
+      - name: Verify native rendering dependencies
+        run: |
+          & $env:BANGUMI_VOTE_PYTHON -m weasyprint --info
+      - name: Existing tests
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem tests -Filter '*.test.mjs' | Where-Object { $_.Name -ne 'serve.test.mjs' } | ForEach-Object { $_.FullName }
+          node --test $tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/serve.test.mjs
+      - run: node --test tests/yuc-source-renderer.integration.mjs
+      - name: Optional stylesheet and empty platform row unit tests
+        run: python tests/yuc-renderer-unit.py
+      - name: Compare renderer pixels with previous implementation
+        run: |
+          git fetch --depth=1 origin 1d47089e40baa32112d1c90fb4bae86a9436cc33
+          git worktree add --detach "$env:RUNNER_TEMP/yuc-before" FETCH_HEAD
+          python tests/yuc-renderer-visual-compare.py "$env:RUNNER_TEMP/yuc-before"
+      - name: Live import on Windows (July)
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-live-validation.mjs 202607 all
+      - name: Live import on Windows (October)
+        if: ${{ !cancelled() }}
+        run: node tests/yuc-live-validation.mjs 202610 all
+      - name: Check images and prepare contact sheets
+        if: ${{ !cancelled() }}
+        run: |
+          & $env:BANGUMI_VOTE_PYTHON tests/yuc-check-exports.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yuc-windows-validation
+          path: |
+            exports/
+            validation-results/
+          retention-days: 7

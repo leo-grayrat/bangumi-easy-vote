@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { renderSourceBatch } from './yuc-source-renderer.mjs';
 
 const DEVICE_SCALE_FACTOR = 10 / 3;
 const CHROME_CANDIDATES = [
@@ -489,7 +490,8 @@ function publicExportPath(season, filename) {
   return `/exports/${encodeURIComponent(season)}/${encodeURIComponent(filename)}`;
 }
 
-export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onProgress = async () => {} }) {
+export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onProgress = async () => {}, renderer = process.env.BANGUMI_VOTE_YUC_RENDERER || 'chromium' }) {
+  if (!['chromium', 'weasyprint'].includes(renderer)) throw new Error('不支持的 YUC 渲染器：' + renderer);
   const url = validateYucUrl(sourceUrl);
   const response = await fetch(url, {
     headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36' },
@@ -498,7 +500,8 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
     throw new Error(`YUC 页面读取失败：HTTP ${response.status}`);
   }
 
-  const catalog = parseYucCatalog(await response.text());
+  const sourceHtml = await response.text();
+  const catalog = parseYucCatalog(sourceHtml);
   const season = seasonFromUrl(url);
   const outputDirectory = path.join(rootDirectory, 'exports', season);
   await mkdir(outputDirectory, { recursive: true });
@@ -516,13 +519,16 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
     matchedCount: matched.length,
   });
   let chrome;
-
-  if (matched.length > 0) {
-    chrome = await startChrome();
-    await loadYucPage(chrome.client, url);
-  }
+  let sourceBatch;
 
   try {
+    if (matched.length > 0 && renderer === 'chromium') {
+      chrome = await startChrome();
+      await loadYucPage(chrome.client, url);
+    }
+    if (matched.length > 0 && renderer === 'weasyprint') {
+      sourceBatch = await renderSourceBatch({ sourceUrl: response.url || url.href, sourceHtml, entries: matched, publicCacheDirectory: path.join(rootDirectory, '.local', 'yuc-public-resources') });
+    }
     const results = [];
     for (const [position, entry] of prepared.entries()) {
       await onProgress({
@@ -542,10 +548,14 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
 
       try {
         const base = outputBasename(entry.index, entry.match.title);
-        const visual = await downloadVisual(entry.match.visualUrl);
+        const rendered = sourceBatch ? await sourceBatch.get(entry.index) : null;
+        const visual = rendered ? {
+          buffer: rendered.visual,
+          extension: extensionFromImage(rendered.contentType, rendered.visualUrl || new URL(entry.match.visualUrl, url).href),
+        } : await downloadVisual(entry.match.visualUrl);
         const visualFilename = `${base}-视觉图${visual.extension}`;
         const cardFilename = `${base}-资料卡.png`;
-        const card = await captureDetailCard(chrome.client, entry.match.title);
+        const card = rendered?.card ?? await captureDetailCard(chrome.client, entry.match.title);
         await writeFile(path.join(outputDirectory, visualFilename), visual.buffer);
         await writeFile(path.join(outputDirectory, cardFilename), card);
         const result = {
@@ -579,6 +589,14 @@ export async function exportYucAssets({ rootDirectory, sourceUrl, entries, onPro
 
     return { catalogSize: catalog.length, outputDirectory, results, season };
   } finally {
+    if (sourceBatch) {
+      try {
+        await sourceBatch.cleanup();
+      } catch (error) {
+        // Cleanup must not replace an export result or its original exception.
+        console.warn('YUC 临时目录清理失败：', error.message);
+      }
+    }
     if (chrome) {
       await stopChrome(chrome);
     }
