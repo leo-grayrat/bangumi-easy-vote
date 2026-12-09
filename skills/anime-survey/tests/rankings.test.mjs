@@ -25,6 +25,8 @@ const config = {minVoters:7,historicalMinVoters:4,modes:{
 test('same editor model for all available modes; scores ranked before slicing',()=>{
   const result=build(data,config);
   assert.equal(result.fullScoreRanking.length,12);
+  assert.equal(result.fullFavoriteRanking.length,12);
+  assert.equal(result.fullFavoriteRanking[0].delta,11);
   assert.equal(result.fullScoreRanking[0].id,'w11');
   assert.equal(result.modes.favorite.rows[0].item.scoreRank,12);
   assert.equal(result.modes.favorite.rows[0].delta,11);
@@ -44,6 +46,7 @@ test('candidate and actual row changes, not just counts',()=>{
   assert.equal(trials[1].eligibleIds.length,10);
   assert.deepEqual(trials[1].changesFromFirst.modes.black.exited,['w0','w1']);
   assert.equal(trials[1].modes.favorite.rows[0].trend,null);
+  assert.equal(trials[1].fullFavoriteRanking[0].scoreRank,null);
   assert.equal(trials[1].projects.favorite,undefined);
 });
 
