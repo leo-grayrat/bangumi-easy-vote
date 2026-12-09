@@ -23,10 +23,21 @@ for report_path in sorted(out.glob("20*.json")):
                 width = round(card.width * 180 / 680)
                 height = round(width * source.height / source.width)
                 assert height <= card.height + 3, (card.size, source.size)
-                target = card.crop((0, 0, width, min(height,card.height))).resize((90,112))
                 expected = source.resize((90,112))
-                difference = sum(ImageStat.Stat(ImageChops.difference(target,expected)).mean)/3
+                # Text boxes can extend a few pixels above the image. Accept only a
+                # small vertical translation, not a different image or scale.
+                def visual_error(top):
+                    target = card.crop((0,top,width,top+height)).resize((90,112))
+                    return sum(ImageStat.Stat(ImageChops.difference(target,expected)).mean)/3
+                offsets = [0]
+                for top in range(1, min(12, card.height-height)+1):
+                    # Only allow an offset if the preceding strip is blank white.
+                    if min(c[0] for c in card.crop((0,0,width,top)).getextrema()) >= 245:
+                        offsets.append(top)
+                difference, top = min((visual_error(y),y) for y in offsets)
                 assert difference < 22, f"visual mismatch MAE={difference:.2f}"
+                if top:
+                    print("VISUAL_OFFSET", season, result["requestedTitle"], top, round(difference,2))
                 # The table must contain nonwhite pixels, not an empty export.
                 right = card.crop((width,0,card.width,card.height))
                 assert min(c[0] for c in right.getextrema()) < 160, "blank table"
