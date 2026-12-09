@@ -48,6 +48,8 @@ assert pathlib.Path(fitz.__file__).resolve().is_relative_to(root)
     Copy-Item (Join-Path $repo 'tests') $root -Recurse
     Push-Location $root
     try {
+        & $node --test tests/poster-page.test.mjs tests/poster-renderer.test.mjs tests/poster-six-modes.test.mjs
+        & $python -X utf8 -m unittest discover -s tools/ranking-poster -p test_render.py
         & $node --test tests/yuc-source-renderer.integration.mjs
         & $python -X utf8 tests/yuc-renderer-unit.py
         & $node tests/yuc-live-validation.mjs 202607 sample

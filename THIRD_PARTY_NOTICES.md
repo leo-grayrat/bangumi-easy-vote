@@ -80,3 +80,5 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - PyMuPDF / MuPDF：[Artifex AGPLv3 或商业许可](https://artifex.com/licensing)。公开分发前需确定许可路径及对应源码提供方式。
 - Pango、GLib 等 MSYS2 UCRT64 运行库包含 LGPL 及其他许可组件，具体版本、许可文本和来源以构建清单为准。仅附许可文本不一定满足全部再分发义务。
 - 本项目的许可与外部素材许可分别处理。详细发布检查见 [开发文档](docs/development.md)。
+
+现有源码树中仍有早期 YUC 验证图片（根目录 `yuc-*-native.png`、`yuc-*-proof.png`、`yuc-key-visual-proof.jpg`）；未逐张核实其中第三方视觉图的公开再分发授权。正式发布前应复核或移除这些历史验证素材；当前便携包白名单不包含它们。

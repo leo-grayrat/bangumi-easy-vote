@@ -54,3 +54,5 @@ node tests/yuc-live-validation.mjs 202607 sample
 PyMuPDF/MuPDF 采用 AGPLv3 或商业许可。当前项目未在此步骤改变自身许可。公开再分发前，维护者需确认项目许可和对应源码提供方式符合所选许可，并核对原生 DLL 的许可和对应源码（包含 MSYS2 构建配方）。构建产物保留 Python 依赖的发行元数据、Node/Python 许可、MSYS2 许可目录和精确依赖版本；这些清单不能替代许可合规检查。草稿 Release 不应在此检查完成前公开。
 
 公开仓库的 Actions 构件也可由有读取权限的 GitHub 用户下载。因此，便携包构建及成品测试照常运行，但在维护者完成上述许可核查并设置仓库 Actions 变量 `PORTABLE_LICENSE_REVIEWED=true` 前，不上传 ZIP 构件、不创建 Release。
+
+若不采用 AGPL 或商业许可，可单独评估 Apache-2.0/BSD-3-Clause 的 pypdfium2/PDFium 替代现有 PyMuPDF；不能直接替换已经验证的 PDF 裁切实现，须先比较几何尺寸、文字与颜色、速度及全部实际图片，再决定是否迁移。即使替换，也仍需处理 Pango/GLib 等 LGPL 库的对应源码及其他分发要求。
