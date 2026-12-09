@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { renderSourceBatch } from '../scripts/yuc-source-renderer.mjs';
+
+function assertBackground(png, color) {
+  const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const result = spawnSync(python,['-c',
+    'import sys,io; from PIL import Image; im=Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB"); '
+    + 'c=tuple(map(int,sys.argv[1:])); assert sum(n for n,p in im.crop((600,0,im.width,im.height)).getcolors(im.width*im.height) if p==c)>100',
+    ...color.map(String)],{input:png,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr || String(result.error || 'CSS background not found'));
+}
 
 test('batch renderer uses original style and returns both images, with no browser', async () => {
   const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -13,7 +23,7 @@ test('batch renderer uses original style and returns both images, with no browse
     counts.set(req.url, (counts.get(req.url) || 0) + 1);
     if (req.url === '/style.css') {
       res.setHeader('Content-Type', 'text/css');
-      res.end('table{border-collapse:collapse} td{vertical-align:middle} .title_cn_r{font-size:24px;color:white;background:#333}.staff_r,.cast_r{font-size:16px;line-height:18px;vertical-align:top}.link_a_r{width:100px}');
+      res.end('table{border-collapse:collapse} td{vertical-align:middle} .title_cn_r{font-size:24px;color:white;background:#12ab56}.special .title_cn_r{background:#ab1256}.staff_r,.cast_r{font-size:16px;line-height:18px;vertical-align:top}.link_a_r{width:100px}');
     } else if (req.url === '/visual.gif') {
       res.setHeader('Content-Type', 'image/gif'); res.end(gif);
     } else { res.writeHead(404); res.end(); }
@@ -21,7 +31,7 @@ test('batch renderer uses original style and returns both images, with no browse
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/';
   const card = (title, platform='') => '<div style="float:left"><img width="180px" data-src="/visual.gif" referrerpolicy="no-referrer"></div><div><table width="500px"><tr><td colspan="2" rowspan="2"><p class="title_cn_r">'+title+'</p></td><td>type</td></tr><tr><td>tag</td></tr><tr><td class="staff_r" rowspan="2">STAFF<br>A<br>B</td><td class="cast_r" rowspan="2">CAST<br>C<br>D</td><td class="link_a_r">PV</td></tr><tr><td class="link_b_r">'+platform+'</td></tr></table></div>';
-  const sourceHtml = '<html lang="zh-CN"><head><link rel="stylesheet" href="/style.css"></head><body><article><div class="post-body">'+card('动画甲')+card('动画乙','Platform')+card('未选择')+'</div></article></body></html>';
+  const sourceHtml = '<html lang="zh-CN"><head><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/print.css" media="print"></head><body><article><div class="post-body">'+card('动画甲')+card('未选择')+'</div><div class="special">'+card('动画乙','Platform')+'</div></article></body></html>';
   let batch;
   try {
     batch = await renderSourceBatch({sourceUrl:url,sourceHtml,entries:[{index:0,match:{title:'动画甲'}},{index:1,match:{title:'动画乙'}},{index:2,match:{title:'不存在'}}]});
@@ -30,10 +40,12 @@ test('batch renderer uses original style and returns both images, with no browse
       assert.deepEqual(result.visual, gif);
       assert.equal(result.card.subarray(1,4).toString(), 'PNG');
       assert.ok(Math.abs(result.card.readUInt32BE(16) - 2267) <= 1);
+      assertBackground(result.card,index===0?[18,171,86]:[171,18,86]);
     }
     await assert.rejects(batch.get(2), /无法唯一定位/);
     assert.equal(counts.get('/visual.gif'), 1);
     assert.equal(counts.get('/style.css'), 1);
+    assert.equal(counts.get('/print.css'), undefined);
   } finally {
     if(batch) await batch.cleanup();
     await new Promise(resolve => server.close(resolve));
@@ -97,7 +109,7 @@ test('completed results survive a worker crash; pending entries report errors', 
   }
 });
 
-test('public stylesheet cache reuses fresh responses across imports but not visuals', async () => {
+test('HTTP stylesheet and visual are both fetched again across imports', async () => {
   const directory=await mkdtemp(path.join(os.tmpdir(),'yuc-public-cache-'));
   const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
   const counts=new Map();
@@ -125,7 +137,7 @@ test('public stylesheet cache reuses fresh responses across imports but not visu
         previous=result.card;
       }finally{await batch.cleanup();}
     }
-    assert.equal(counts.get('/style.css'),1);
+    assert.equal(counts.get('/style.css'),2);
     assert.equal(counts.get('/visual.gif'),2);
   }finally{
     await new Promise(resolve=>server.close(resolve));
@@ -135,11 +147,11 @@ test('public stylesheet cache reuses fresh responses across imports but not visu
 
 
 test('missing required stylesheet retries then fails rather than exporting an unstyled card', async () => {
-  let attempts=0;
+  let attempts=0, visualRequests=0;
   const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
   const server=createServer((req,res)=>{
     if(req.url==='/style.css'){attempts++;res.writeHead(503);res.end('unavailable');}
-    else{res.setHeader('Content-Type','image/gif');res.end(gif);}
+    else{visualRequests++;res.setHeader('Content-Type','image/gif');res.end(gif);}
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/';
@@ -149,6 +161,7 @@ test('missing required stylesheet retries then fails rather than exporting an un
     batch=await renderSourceBatch({sourceUrl:url,sourceHtml,entries:[{index:0,match:{title:'Card'}}]});
     await assert.rejects(batch.get(0),/必需样式表加载失败/);
     assert.equal(attempts,2);
+    assert.equal(visualRequests,0);
   }finally{
     if(batch)await batch.cleanup();
     await new Promise(resolve=>server.close(resolve));

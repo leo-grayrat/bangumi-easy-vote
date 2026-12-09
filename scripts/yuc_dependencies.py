@@ -4,6 +4,7 @@ from email.message import Message
 import re
 
 import tinycss2
+from weasyprint.css.media_queries import evaluate_media_query
 
 UI_LIBRARIES = {
     "/lib/font-awesome/css/font-awesome.min.css",
@@ -13,7 +14,10 @@ UI_LIBRARIES = {
 def stylesheet_urls(doc):
     return list(dict.fromkeys(node.get("href") for node in doc.xpath("//link[@href]")
                              if "stylesheet" in (node.get("rel") or "").lower().split()
-                             and "alternate" not in (node.get("rel") or "").lower().split()))
+                             and "alternate" not in (node.get("rel") or "").lower().split()
+                             and node.get("type","text/css").split(";",1)[0].strip()=="text/css"
+                             and evaluate_media_query([m.strip() for m in
+                                 (node.get("media","").strip() or "all").split(",")],"screen")))
 
 def media_type(content_type):
     return content_type.split(";",1)[0].strip().lower()

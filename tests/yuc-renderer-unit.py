@@ -3,10 +3,13 @@ import importlib.util
 import pathlib
 import sys
 import unittest
+import tempfile
+from unittest.mock import patch
 from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
-from yuc_dependencies import select_stylesheets, font_urls
+from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
+from yuc_public_cache import PublicCache, expiry
 spec=importlib.util.spec_from_file_location("renderer",pathlib.Path(__file__).resolve().parents[1]/"scripts/yuc-renderer.py")
 renderer=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
@@ -48,6 +51,51 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(font_urls([(b'@font-face{font-family:Test;src:url(a.woff2)}',
                                      "https://yuc.wiki/css/main.css","utf-8")]),
                          ["https://yuc.wiki/css/a.woff2"])
+    def test_screen_styles(self):
+        doc=html.document_fromstring("<html><head>"
+            "<link rel='stylesheet' href='/print.css' media='print'>"
+            "<link rel='stylesheet' href='/screen.css' media='screen, print'>"
+            "<link rel='stylesheet' href='/all.css'>"
+            "<link rel='stylesheet' href='/not-css' type='text/plain'>"
+            "</head><body></body></html>")
+        self.assertEqual(stylesheet_urls(doc),["/screen.css","/all.css"])
+    def test_parent_chunks(self):
+        card="<div><img width='180' src='/a.png'></div><div><table width='500'><tr><td><p class='title_cn_r'>{}</p></td></tr></table></div>"
+        doc,cards=renderer.parse_source("<html><body><article><div class='regular'>"+card.format("A")+card.format("B")
+            +"</div><div class='special'>"+card.format("C")+"</div></article></body></html>","https://yuc.wiki/")
+        jobs=[{"index":i,"card":cards[t][0]} for i,t in enumerate(("a","b","c","a"))]
+        chunks=renderer.make_chunks(jobs)
+        self.assertEqual([[j["index"] for j in c] for c in chunks],[[0,1],[2],[3]])
+        pair,*_=renderer.make_pair(chunks[1][0]["card"],2)
+        self.assertTrue(renderer.batch_document(doc,chunks[1][0]["card"],[pair]).xpath("//div[@class='special']//p"))
+    def test_cache_age_and_https(self):
+        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},100,100,10),105)
+        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},104,100,10),105)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache=PublicCache(tmp)
+            headers={"Cache-Control":"max-age=3600"}
+            for scheme in ("http","https"):
+                url=scheme+"://example.com/main.css"
+                cache.put(url,b"p{color:red}","text/css",url,headers)
+                row=cache.get(url)
+                if scheme=="https":
+                    self.assertEqual(row[0],b"p{color:red}")
+                else:
+                    self.assertIsNone(row)
+    def test_cleanup_failure_settles_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            resources=renderer.Resources(pathlib.Path(tmp)/"resources")
+            url="https://example.com/main.css"
+            try:
+                with patch.object(resources,"check_target",side_effect=ValueError("original failure")), \
+                     patch.object(pathlib.Path,"unlink",side_effect=PermissionError("locked")):
+                    with self.assertRaisesRegex(ValueError,"original failure"):
+                        resources.get(url)
+                    self.assertTrue(resources.inflight[url].done())
+                    with self.assertRaisesRegex(ValueError,"original failure"):
+                        resources.get(url)
+            finally:
+                resources.close()
     def test_platform_row(self):
         for content in ("<!-- empty -->","Platform"):
             table=html.fromstring("<table><tr><td>title</td></tr><tr><td>type</td></tr>"

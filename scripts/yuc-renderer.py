@@ -194,7 +194,8 @@ class Resources(URLFetcher):
                 raise ValueError("资源内容为空")
         try:
             self.check_target(url)
-            public = url in self.public_urls and url not in self.visual_urls
+            public = (urlsplit(url).scheme == "https" and url in self.public_urls
+                      and url not in self.visual_urls)
             cached = None
             if public:
                 try:
@@ -210,7 +211,10 @@ class Resources(URLFetcher):
                 save_blocks((body,))
                 origin = "fresh-cache"
             else:
+                request_started = time.monotonic()
                 with self.response(url,cached) as response:
+                    response_time = time.time()
+                    response_delay = time.monotonic() - request_started
                     if response.status_code == 304 and cached:
                         body, mime, final, old_headers, _ = cached
                         merged = CaseInsensitiveDict(old_headers)
@@ -232,18 +236,26 @@ class Resources(URLFetcher):
                                 or response.headers.get("Set-Cookie")):
                                 self.public.delete(url)
                             else:
-                                self.public.put(url, filename.read_bytes(), mime, final, store_headers)
+                                self.public.put(url, filename.read_bytes(), mime, final, store_headers,
+                                                response_time=response_time, response_delay=response_delay)
                         except (OSError, sqlite3.Error):
                             pass
             result = (filename, mime, final)
             future.set_result(result)
             return result
         except Exception as error:
-            filename.unlink(missing_ok=True)
-            with self.lock:
-                self.total_bytes -= reserved
             origin = "error"
-            future.set_exception(error)
+            try:
+                filename.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                # Retain the reservation if a partial file could not be removed.
+                # Never leave the shared Future pending because cleanup failed.
+                logging.getLogger(__name__).warning("Resource cleanup failed: %s",cleanup_error)
+            else:
+                with self.lock:
+                    self.total_bytes -= reserved
+            finally:
+                future.set_exception(error)
             raise
         finally:
             with self.lock:
@@ -463,6 +475,17 @@ def publish(output, result):
     temporary.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     temporary.replace(filename)
 
+def make_chunks(jobs):
+    """Keep the original parent chain and requested result order."""
+    chunks = []
+    for job in jobs:
+        parent = job["card"][2].getparent()
+        if not chunks or chunks[-1][0]["card"][2].getparent() is not parent or len(chunks[-1]) >= (
+                FIRST_CHUNK_SIZE if len(chunks) == 1 else CHUNK_SIZE):
+            chunks.append([])
+        chunks[-1].append(job)
+    return chunks
+
 def run(request):
     url = request["sourceUrl"]
     output = pathlib.Path(request["outputDirectory"])
@@ -503,19 +526,16 @@ def run(request):
     try:
         if not jobs:
             return
-        chunks = [jobs[:FIRST_CHUNK_SIZE]]
-        chunks.extend(jobs[offset:offset+CHUNK_SIZE]
-                      for offset in range(FIRST_CHUNK_SIZE, len(jobs), CHUNK_SIZE))
+        chunks = make_chunks(jobs)
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            # Request public CSS and the first visuals concurrently. Dependencies
-            # discovered during rendering still use the same fetcher/cache.
+            # Validate required CSS before starting visual downloads. Fonts and
+            # the first visual group can still download concurrently afterward.
             started = time.monotonic()
             skipped = select_stylesheets(doc,[j["pair"] for j in jobs])
             resources.profile["skipped_stylesheets"] = sorted(skipped)
             addresses = stylesheet_urls(doc)
             resources.mark_public(addresses)
             style_futures = [pool.submit(download, address) for address in addresses]
-            visual_futures = submit_visuals(pool, chunks[0])
             sheets = []
             missing = []
             for address,future in zip(addresses,style_futures):
@@ -535,6 +555,7 @@ def run(request):
             dependencies = font_urls(sheets)
             resources.mark_public(dependencies)
             font_futures = [pool.submit(download,address) for address in dependencies]
+            visual_futures = submit_visuals(pool, chunks[0])
             resources.timing("discover_styles_fonts", started)
             for i, chunk in enumerate(chunks):
                 started = time.monotonic()

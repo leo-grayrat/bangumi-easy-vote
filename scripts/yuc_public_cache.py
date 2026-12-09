@@ -5,12 +5,14 @@ import pathlib
 import re
 import sqlite3
 import time
+from urllib.parse import urlsplit
 from contextlib import contextmanager
 
 MAX_PUBLIC_CACHE = 64 * 1024 * 1024
 MAX_AGE = 24 * 3600
 
-def expiry(headers, now):
+def expiry(headers, now, response_time=None, response_delay=0):
+    response_time = now if response_time is None else response_time
     control = headers.get("Cache-Control", "").lower()
     if re.search(r"(?:^|,)\s*(?:private|no-store)(?:\s*[,=]|$)", control):
         return None
@@ -21,11 +23,16 @@ def expiry(headers, now):
         age = max(0, int(headers.get("Age", "0")))
     except ValueError:
         age = 0
+    try:
+        date = email.utils.parsedate_to_datetime(headers["Date"]).timestamp()
+    except (KeyError,ValueError,TypeError,OverflowError):
+        date = response_time
+    current_age = max(0,response_time-date,age+max(0,response_delay)) + max(0,now-response_time)
     if match:
-        return now + min(MAX_AGE, max(0, int(match.group(1))-age))
+        return now + min(MAX_AGE,max(0,int(match.group(1))-current_age))
     try:
         expires = email.utils.parsedate_to_datetime(headers["Expires"]).timestamp()
-        return min(now + MAX_AGE, max(now, expires-age))
+        return now + min(MAX_AGE,max(0,expires-date-current_age))
     except (KeyError, ValueError, TypeError, OverflowError):
         return now
 
@@ -51,7 +58,7 @@ class PublicCache:
             db.close()
 
     def get(self, url):
-        if self.path is None:
+        if self.path is None or urlsplit(url).scheme != "https":
             return None
         with self.connect() as db:
             row = db.execute("SELECT body,mime,final,headers,expires FROM resources WHERE url=?", (url,)).fetchone()
@@ -65,17 +72,17 @@ class PublicCache:
             with self.connect() as db:
                 db.execute("DELETE FROM resources WHERE url=?", (url,))
 
-    def put(self, url, body, mime, final, headers):
-        if self.path is None:
+    def put(self, url, body, mime, final, headers, *, response_time=None, response_delay=0):
+        if self.path is None or urlsplit(url).scheme != "https" or final != url:
             return
         now = time.time()
-        until = expiry(headers, now)
+        until = expiry(headers, now,response_time,response_delay)
         vary = {v.strip().lower() for v in headers.get("Vary","").split(",") if v.strip()}
         if until is None or vary - {"user-agent","accept-encoding","accept"} or "Set-Cookie" in headers:
             self.delete(url)
             return
         relevant = {k:v for k,v in headers.items()
-                    if k.lower() in ("cache-control","expires","age","etag","last-modified","vary")}
+                    if k.lower() in ("cache-control","expires","age","date","etag","last-modified","vary")}
         # Do not retain responses with neither freshness nor validators.
         if until <= now and not (headers.get("ETag") or headers.get("Last-Modified")):
             self.delete(url)
