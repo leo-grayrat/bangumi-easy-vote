@@ -1,5 +1,6 @@
 @echo off
-setlocal
 cd /d "%~dp0"
-"%~dp0runtime\node.exe" "%~dp0scripts\start-portable.mjs" %*
-if errorlevel 1 pause
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows-runtime.ps1" -Mode Start %*
+set "rc=%errorlevel%"
+if not "%rc%"=="0" if not defined CI pause
+exit /b %rc%

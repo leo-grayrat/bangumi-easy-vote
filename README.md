@@ -19,9 +19,9 @@
 
 ## 安装与启动
 
-Windows x64 用户可在 [Releases](https://github.com/leo-grayrat/bangumi-easy-vote/releases) 下载便携版，解压后双击 `Start.bat`，工作台会在默认浏览器中打开。
+Windows x64 用户可在 [Releases](https://github.com/leo-grayrat/bangumi-easy-vote/releases) 下载安装包，解压后首次运行 `Install.bat`，以后双击 `Start.bat`，工作台会在默认浏览器中打开。
 
-便携版附带运行环境，无需另外安装 Node.js、Python 或排版库。使用期间请保留启动窗口；关闭窗口或按 Ctrl+C 即可退出。默认地址为 <http://127.0.0.1:4173/>。
+安装包附带原生排版库；安装脚本会复用兼容的 Node.js、Python 和 uv，缺少的环境自动下载到项目目录，Python 依赖安装到独立虚拟环境。首次安装需要联网。使用期间请保留启动窗口；关闭窗口或按 Ctrl+C 即可退出。默认地址为 <http://127.0.0.1:4173/>。
 
 从源码运行、修改端口或构建便携包，请参考 [开发文档](docs/development.md)。
 
@@ -82,7 +82,7 @@ Pillow 离线参考实现及更详细的版式说明见 [`tools/ranking-poster/R
 
 排行榜海报的编辑状态、视觉方案和原图保存在 `.local/`；各榜单独立保存，可以跨榜单复用视觉方案。海报项目 JSON 不内嵌图片、字体或 TMDB 凭据，迁移时需要同时保留本地素材。
 
-更新便携版时，先关闭旧程序，将新版解压到新目录，再复制旧目录中的 `.local/` 和 `exports/`（如果存在）。沿用原浏览器和访问地址即可继续编辑。
+更新时关闭工作台，将新版解压并覆盖原目录中的程序文件，保留 `.local/`、`exports/`、`.venv/` 和已有运行环境。依赖版本变更时重新运行 `Install.bat`。沿用原浏览器和访问地址即可继续编辑。
 
 ## 当前限制
 
