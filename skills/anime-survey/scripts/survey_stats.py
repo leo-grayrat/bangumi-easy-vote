@@ -1,5 +1,6 @@
 """Statistics on explicitly normalized survey records. No automatic cleaning."""
 import argparse
+import csv
 import json
 from collections import Counter, defaultdict
 from math import sqrt, isfinite
@@ -171,15 +172,74 @@ def low_vote_sources(data, min_mean, max_vote, exclusions=()):
                             for pid, scores in sorted(counts.items(), key=lambda x: -len(x[1]))]}
 
 
+def inspect_table(path, header_row=1):
+    """Inspect actual headers and typed value frequencies without inferring question types."""
+    path = Path(path)
+    if header_row < 1:
+        raise ValueError("header row must be positive")
+
+    def describe(rows, name):
+        for i, header in enumerate(rows, 1):
+            if i == header_row:
+                break
+        else:
+            raise ValueError(f"missing header row: {name}")
+        header = list(header)
+        frequencies = [Counter() for _ in header]
+        row_count = 0
+        for row in rows:
+            row = list(row)
+            if not any(v not in (None, "") for v in row):
+                continue
+            row_count += 1
+            if len(row) > len(header):
+                extra = len(row)-len(header)
+                header.extend([None]*extra)
+                frequencies.extend(Counter({("blank", ""):row_count-1}) for _ in range(extra))
+            for j in range(len(header)):
+                value = row[j] if j < len(row) else None
+                key = ("blank","") if value in (None,"") else (type(value).__name__, str(value))
+                frequencies[j][key] += 1
+        columns = []
+        for j, (label, counts) in enumerate(zip(header, frequencies),1):
+            types = Counter()
+            for (kind,_), n in counts.items():
+                types[kind] += n
+            columns.append({"column":j,"header":None if label is None else str(label),
+                            "types":dict(types),"distinctValues":len(counts),
+                            "topValues":[{"type":k,"value":v,"count":n}
+                                         for (k,v),n in counts.most_common(12)]})
+        return {"sheet":name,"headerRow":header_row,"nonemptyDataRows":row_count,"columns":columns}
+
+    if path.suffix.lower() == ".csv":
+        with path.open(encoding="utf-8-sig",newline="") as stream:
+            return {"sheets":[describe(csv.reader(stream),path.name)]}
+    if path.suffix.lower() in (".xlsx",".xlsm"):
+        try:
+            from openpyxl import load_workbook
+        except ImportError as err:
+            raise RuntimeError("Install openpyxl to inspect Excel files: python -m pip install openpyxl") from err
+        wb = load_workbook(path,read_only=True,data_only=True)
+        try:
+            return {"sheets":[describe(ws.iter_rows(values_only=True),ws.title) for ws in wb.worksheets]}
+        finally:
+            wb.close()
+    raise ValueError("supported inputs: .csv, .xlsx, .xlsm")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["summarize", "sensitivity", "low-votes"])
+    p.add_argument("command", choices=["inspect", "summarize", "sensitivity", "low-votes"])
     p.add_argument("input")
+    p.add_argument("--header-row", type=int, default=1, help="inspect: 1-based header row")
     p.add_argument("--exclude", help="JSON array of explicit selectors")
     p.add_argument("--min-mean", type=float)
     p.add_argument("--max-vote", type=float)
     p.add_argument("-o", "--output")
     a = p.parse_args()
+    if a.command == "inspect":
+        write_json(inspect_table(a.input, a.header_row), a.output)
+        return
     data = read_json(a.input)
     exclusions = read_json(a.exclude) if a.exclude else []
     if not isinstance(exclusions, list):
