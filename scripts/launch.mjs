@@ -14,6 +14,7 @@ const owner = path.join(venv, '.easyvote-managed');
 const ready = path.join(venv, '.easyvote-ready');
 const lock = path.join(root, 'scripts', 'yuc-renderer-requirements.lock');
 const uvLocal = path.join(runtime, 'tools', 'uv.exe');
+const managedPython = path.join(runtime, 'managed-python');
 const pango = path.join(runtime, 'pango');
 const uvVersion = '0.13.13';
 const uvSha = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
@@ -53,12 +54,26 @@ function findUV() {
   });
 }
 
+function findManagedPython() {
+  if (!fs.existsSync(managedPython)) return undefined;
+  return fs.readdirSync(managedPython, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && /^cpython-3\.13\.\d+-windows-x86_64-none$/.test(entry.name))
+    .sort((a, b) => Number(b.name.split('.')[2].split('-')[0]) - Number(a.name.split('.')[2].split('-')[0]))
+    .flatMap(entry => {
+      const dir = path.join(managedPython, entry.name);
+      return [path.join(dir, 'python.exe'), path.join(dir, 'install', 'python.exe')];
+    })
+    .find(compatiblePython);
+}
+
 function findPython(uv) {
   const system = onPath('python.exe').find(compatiblePython);
   if (system) return system;
-  if (!uv) return undefined;
-  const candidate = probe(uv, ['--no-config', 'python', 'find', '--system', '--no-python-downloads', '3.13']);
-  return compatiblePython(candidate) ? candidate : undefined;
+  if (uv) {
+    const candidate = probe(uv, ['--no-config', 'python', 'find', '--system', '--no-python-downloads', '3.13']);
+    if (compatiblePython(candidate)) return candidate;
+  }
+  return findManagedPython();
 }
 
 function setEnvironment() {
@@ -66,7 +81,7 @@ function setEnvironment() {
     if (/^(PYTHONHOME|PYTHONPATH|VIRTUAL_ENV|CONDA_PREFIX|UV_SYSTEM_PYTHON|UV_TARGET|UV_PREFIX|UV_PYTHON|UV_PROJECT_ENVIRONMENT|UV_BREAK_SYSTEM_PACKAGES|UV_VENV_CLEAR|UV_VENV_SEED)$/i.test(key)) delete process.env[key];
   }
   Object.assign(process.env, {
-    UV_PYTHON_INSTALL_DIR: path.join(runtime, 'managed-python'),
+    UV_PYTHON_INSTALL_DIR: managedPython,
     UV_PYTHON_BIN_DIR: path.join(runtime, 'tools'),
     UV_NO_MODIFY_PATH: '1',
     UV_PYTHON_INSTALL_REGISTRY: '0',
@@ -132,9 +147,10 @@ async function main() {
       base = findPython(uv);
       if (!base) {
         run(uv, ['--no-config', 'python', 'install', '3.13', '--no-bin', '--no-registry']);
-        base = probe(uv, ['--no-config', 'python', 'find', '--managed-python', '--no-python-downloads', '3.13']);
+        base = findManagedPython();
       }
-      if (!compatiblePython(base)) throw new Error('找不到兼容的 Python 3.13 x64');
+      if (!compatiblePython(base)) throw new Error('找不到兼容的 Python 3.13 x64，请检查 ' + managedPython);
+      console.log('使用 Python: ' + base);
       if (fs.existsSync(owner)) fs.rmSync(venv, { recursive: true, force: true });
       fs.mkdirSync(venv, { recursive: true });
       fs.writeFileSync(owner, '');
