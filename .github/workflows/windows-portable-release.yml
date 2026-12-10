@@ -2,14 +2,7 @@ name: Windows portable release
 on:
   push:
     branches: [master]
-    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version (e.g. v1.0.0); leave empty to build only'
-        type: string
-        required: false
-        default: ''
 permissions:
   contents: read
 jobs:
@@ -63,29 +56,52 @@ jobs:
           path: dist/*
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.version != '')
+    if: github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: windows-version-release
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+      - name: Check release version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a three-part version in package.json" >&2
+            exit 1
+          fi
+          TAG="v$VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "$TAG is already published; no release changes."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
         with:
           name: Bangumi-Easy-Vote-win-x64
           path: dist
-      - name: Create release
+      - name: Publish release
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.version || github.ref_name }}
+          TAG: ${{ steps.version.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "Expected a version such as v1.0.0" >&2
-              exit 1
-            fi
-            gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
-            gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --generate-notes
-          else
-            gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --draft --generate-notes
+          EXISTING=$(git ls-remote --refs --tags origin "refs/tags/$TAG" | cut -f1)
+          if [[ -n "$EXISTING" && "$EXISTING" != "$GITHUB_SHA" ]]; then
+            echo "Existing tag $TAG does not point to the tested commit." >&2
+            exit 1
           fi
+          gh release create "$TAG" dist/* --repo "$REPO" --target "$GITHUB_SHA" --generate-notes
