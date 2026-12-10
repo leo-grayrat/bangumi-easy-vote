@@ -60,6 +60,8 @@ npm run dev
 
 ## 测试与调试
 
+在新的 PowerShell 会话中，先重新设置上文的 `WEASYPRINT_DLL_DIRECTORIES` 和 `BANGUMI_VOTE_PYTHON`；Python 不在 PATH 中时，直接将 `BANGUMI_VOTE_PYTHON` 设为解释器完整路径。
+
 ```powershell
 npm test
 node --test tests/yuc-source-renderer.integration.mjs

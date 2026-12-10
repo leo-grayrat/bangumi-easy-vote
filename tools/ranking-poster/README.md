@@ -66,6 +66,8 @@ npm run dev
 
 海报项目 JSON 会保存榜单数据、阈值、样式、视觉方案引用、裁切参数、已确认的 TMDB 条目 ID，以及本地图片缓存引用；**不内嵌图片、字体或 TMDB 凭据**。重新导入 JSON 时，会优先使用当前共享视觉方案中的图片和裁切参数；如果共享方案后来被修改，旧 JSON 不一定能恢复当时的裁切和亮度。备份或迁移项目时，请同时保留对应的 `.local/poster-assets/`、`.local/poster-visuals/` 和项目 JSON；只复制 JSON 不会迁移图片，也不能完整保留旧视觉方案。
 
+迁移问卷关联的海报时，还需记录原问卷项目 ID：原图目录为 `.local/poster-assets/project-<ID>/`，视觉方案索引为 `.local/poster-visuals/project-<ID>.json`。迁移后通过 `poster.html?project=<ID>` 打开编辑器，以读取原作用域下的视觉方案。独立海报工作区则保留 `standalone` 作用域对应的文件。
+
 这些本地状态以及原始问卷 Excel 都不应提交到仓库。
 
 ## 各模式信息结构
