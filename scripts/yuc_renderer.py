@@ -508,38 +508,40 @@ def render_results(request, parsed=None):
     started = time.monotonic()
     doc, cards = parsed if parsed is not None else parse_source(request["sourceHtml"], url)
     resources = Resources(output / "resources", request.get("publicCacheDirectory"), url)
-    resources.timing("parse_source", started)
-    started = time.monotonic()
-    jobs = []
-    for item in request["jobs"]:
-        index = item["index"]
-        try:
-            matching = cards.get(normalize_title(item["title"]), [])
-            if len(matching) != 1:
-                raise ValueError("无法唯一定位原站资料卡")
-            card = matching[0]
-            pair, visual_url, vw, tw = make_pair(card, index)
-            jobs.append({"index": index, "card": card, "pair": pair, "visual_url": visual_url, "vw": vw, "tw": tw})
-        except Exception as error:
-            yield {"index": index, "status": "error", "message": str(error)}
-
-    resources.visual_urls = {j["visual_url"] for j in jobs}
-    resources.timing("prepare_cards", started)
-
-    def download(address):
-        try:
-            return resources.get(address)
-        except Exception:
-            return None
-
-    def submit_visuals(pool, chunk):
-        return [pool.submit(download, address)
-                for address in dict.fromkeys(job["visual_url"] for job in chunk)]
-
-    started = time.monotonic()
-    font_config = FontConfiguration()
-    resources.timing("font_config", started)
     try:
+        resources.timing("parse_source", started)
+        started = time.monotonic()
+        jobs = []
+        for item in request["jobs"]:
+            index = item["index"]
+            try:
+                card = item.get("card")
+                if card is None:
+                    matching = cards.get(normalize_title(item["title"]), [])
+                    if len(matching) != 1:
+                        raise ValueError("无法唯一定位原站资料卡")
+                    card = matching[0]
+                pair, visual_url, vw, tw = make_pair(card, index)
+                jobs.append({"index": index, "card": card, "pair": pair, "visual_url": visual_url, "vw": vw, "tw": tw})
+            except Exception as error:
+                yield {"index": index, "status": "error", "message": str(error)}
+
+        resources.visual_urls = {j["visual_url"] for j in jobs}
+        resources.timing("prepare_cards", started)
+
+        def download(address):
+            try:
+                return resources.get(address)
+            except Exception:
+                return None
+
+        def submit_visuals(pool, chunk):
+            return [pool.submit(download, address)
+                    for address in dict.fromkeys(job["visual_url"] for job in chunk)]
+
+        started = time.monotonic()
+        font_config = FontConfiguration()
+        resources.timing("font_config", started)
         if not jobs:
             return
         chunks = make_chunks(jobs)

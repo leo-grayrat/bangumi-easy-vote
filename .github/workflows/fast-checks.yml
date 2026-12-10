@@ -44,3 +44,4 @@ jobs:
           sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0
           python -m pip install -r scripts/yuc-renderer-requirements.txt
           python tests/yuc-renderer-unit.py
+          python tests/python-server-unit.py

@@ -23,8 +23,10 @@ class ServerTests(unittest.TestCase):
                                     data=b"1234",content_type="image/png")
         self.assertEqual(response.status_code,201)
         asset = response.json["asset"]
-        url = "/api/poster/assets/project-demo/"+asset["assetId"]
-        self.assertEqual(self.client.get(url).data,b"1234")
+        asset_url = "/api/poster/assets/project-demo/"+asset["assetId"]
+        self.assertEqual(self.client.get(asset_url).data,b"1234")
+        self.assertEqual(self.client.delete(asset_url).json,{"deleted":True})
+        self.assertEqual(self.client.get(asset_url).status_code,404)
         for mode in ("red","black","controversy","favorite","midseason-change","bgm-deviation"):
             url = f"/api/poster/state?scope=project-demo&mode={mode}"
             self.assertEqual(self.client.put(url,json={"project":{"mode":mode}}).status_code,200)

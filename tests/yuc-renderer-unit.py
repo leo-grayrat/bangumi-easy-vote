@@ -1,5 +1,4 @@
 """Focused tests for optional CSS and platform row transformations."""
-import importlib.util
 import pathlib
 import sys
 import unittest
@@ -10,9 +9,7 @@ from lxml import html
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
 from yuc_public_cache import PublicCache, expiry
-spec=importlib.util.spec_from_file_location("renderer",pathlib.Path(__file__).resolve().parents[1]/"scripts/yuc-renderer.py")
-renderer=importlib.util.module_from_spec(spec)
-spec.loader.exec_module(renderer)
+import yuc_renderer as renderer
 
 class RendererTests(unittest.TestCase):
     def test_optional_css(self):

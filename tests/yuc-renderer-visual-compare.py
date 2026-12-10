@@ -22,7 +22,7 @@ def load(name,path):
     return module
 
 old=load("old_renderer",pathlib.Path(sys.argv[1])/"scripts/yuc-renderer.py")
-new=load("new_renderer",root/"scripts/yuc-renderer.py")
+import yuc_renderer as new
 with tempfile.TemporaryDirectory() as tmp:
     tmp=pathlib.Path(tmp)
     resources=new.Resources(tmp/"resources")
