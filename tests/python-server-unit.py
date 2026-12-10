@@ -8,7 +8,7 @@ from unittest.mock import patch, Mock
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from server import create_app
-from yuc_importer import catalog_for,match_title,import_events
+from yuc_importer import match_title,import_events
 from yuc_renderer import parse_source
 
 class ServerTests(unittest.TestCase):
@@ -54,10 +54,9 @@ class ServerTests(unittest.TestCase):
 
     def test_catalog_match(self):
         source = "<html><body><article><div><img src='/a.png' width='180'></div><div><table width='500'><tr><td><p class='title_cn_r'>A &amp; B<br>第二季</p></td></tr></table></div></article></body></html>"
-        _,cards = parse_source(source,"https://yuc.wiki/202607/")
-        catalog = catalog_for(cards)
+        _,catalog = parse_source(source,"https://yuc.wiki/202607/")
         self.assertEqual(len(catalog),1)
-        self.assertEqual(match_title(catalog,"A&B第二季")[1],"A & B 第二季")
+        self.assertEqual(match_title(catalog,"A&B第二季").title,"A & B 第二季")
 
     def test_import_passes_matched_node_and_preserves_events(self):
         source = self.root / "source.html"
@@ -67,12 +66,15 @@ class ServerTests(unittest.TestCase):
         url = "https://yuc.wiki/202607/"
         resource = Mock()
         resource.get.return_value = (source,"text/html",url)
-        def render(request,parsed):
-            self.assertIs(request["jobs"][0]["card"],parsed[1]["card"][0])
-            output = pathlib.Path(request["outputDirectory"])
-            (output/"1.visual").write_bytes(b"visual")
-            (output/"1.png").write_bytes(b"card")
-            yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png"}
+        def render(doc,source_url,selected,resources):
+            index, card = selected[0]
+            self.assertEqual(index,1)
+            self.assertEqual(card.title,"Card")
+            self.assertIs(card.table,doc.xpath("//table")[0])
+            visual = self.root/"visual.png"
+            visual.write_bytes(b"visual")
+            yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png",
+                   "visual_path":visual,"png":b"card"}
         with patch("yuc_importer.Resources",return_value=resource), \
              patch("yuc_importer.render_results",side_effect=render):
             events = list(import_events(self.root,url,[{"entryId":"missing","title":"Absent"},
@@ -82,6 +84,7 @@ class ServerTests(unittest.TestCase):
         results = events[-1]["result"]["results"]
         self.assertEqual([r["status"] for r in results],["not-found","ok"])
         self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
+        self.assertEqual(self.client.get(results[1]["visual"]["url"]).data,b"visual")
         resource.close.assert_called_once()
 
     def test_stream_contract(self):

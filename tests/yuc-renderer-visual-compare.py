@@ -33,10 +33,9 @@ with tempfile.TemporaryDirectory() as tmp:
             response.raise_for_status()
             doc,cards=new.parse_source(response.text,url)
             jobs=[]
-            for i,matching in enumerate(cards.values()):
-                if len(matching)!=1:
+            for i,card in enumerate(cards):
+                if sum(other.key == card.key for other in cards) != 1:
                     continue
-                card=matching[0]
                 pair,visual,vw,tw=new.make_pair(card,i)
                 jobs.append(dict(index=i,card=card,pair=pair,visual_url=visual,vw=vw,tw=tw))
             chunks=[jobs[:6]]+[jobs[i:i+24] for i in range(6,len(jobs),24)]
@@ -59,11 +58,20 @@ with tempfile.TemporaryDirectory() as tmp:
                 for chunk in chunks:
                     batch=[]
                     for job in chunk:
-                        title=job["card"][0].xpath('.//p[contains(@class,"title_cn_r")]')[0].text_content()
-                        card=cs[module.normalize_title(title)][0]
+                        title=job["card"].title
+                        card=(cs[module.normalize_title(title)][0] if label=="before"
+                              else next(c for c in cs if c.key==job["card"].key))
                         pair,visual,vw,tw=module.make_pair(card,job["index"])
                         batch.append(dict(index=job["index"],card=card,pair=pair,visual_url=visual,vw=vw,tw=tw))
-                    results=list(module.render_chunk(d,batch,url,resources,cfg,out))
+                    if label=="before":
+                        results=list(module.render_chunk(d,batch,url,resources,cfg,out))
+                    else:
+                        results=[]
+                        for item in module.render_chunk(d,batch,url,resources,cfg):
+                            if item["status"]=="ok":
+                                (out / f'{item["index"]}.png').write_bytes(item.pop("png"))
+                                item.pop("visual_path")
+                            results.append(item)
                     assert all(x["status"]=="ok" for x in results),results
                 times[label]=time.perf_counter()-start
             different=[]

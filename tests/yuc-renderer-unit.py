@@ -39,7 +39,7 @@ class RendererTests(unittest.TestCase):
             "<body><article><style>p{color:blue}</style><div><img width='180' src='/a.png'></div>"
             "<div><table width='500'><tr><td><p class='title_cn_r'>Card</p></td></tr></table></div>"
             "<style>p{color:green}</style></article></body></html>","https://yuc.wiki/")
-        card=cards["card"][0]
+        card=cards[0]
         pair,*_=renderer.make_pair(card,0)
         actual=renderer.batch_document(doc,card,[pair])
         self.assertEqual([n.text for n in actual.xpath("//style")],
@@ -71,7 +71,7 @@ class RendererTests(unittest.TestCase):
             "<table><tr><td>auxiliary</td></tr></table>"
             "<table width='500'><tr><td><p class='title_cn_r'>Card</p></td></tr></table>"
             "</div></article></body></html>","https://yuc.wiki/")
-        pair,_,vw,tw=renderer.make_pair(cards["card"][0],7)
+        pair,_,vw,tw=renderer.make_pair(cards[0],7)
         self.assertEqual((vw,tw),(180,500))
         self.assertEqual(pair.xpath(".//table[@data-yuc-table='7']")[0].get("width"),"500")
         self.assertIsNone(pair.xpath(".//table")[0].get("data-yuc-table"))
@@ -79,7 +79,7 @@ class RendererTests(unittest.TestCase):
         card="<div><img width='180' src='/a.png'></div><div><table width='500'><tr><td><p class='title_cn_r'>{}</p></td></tr></table></div>"
         doc,cards=renderer.parse_source("<html><body><article><div class='regular'>"+card.format("A")+card.format("B")
             +"</div><div class='special'>"+card.format("C")+"</div></article></body></html>","https://yuc.wiki/")
-        jobs=[{"index":i,"card":cards[t][0]} for i,t in enumerate(("a","b","c","a"))]
+        jobs=[{"index":i,"card":cards[j]} for i,j in enumerate((0,1,2,0))]
         chunks=renderer.make_chunks(jobs)
         self.assertEqual([[j["index"] for j in c] for c in chunks],[[0,1],[2],[3]])
         pair,*_=renderer.make_pair(chunks[1][0]["card"],2)

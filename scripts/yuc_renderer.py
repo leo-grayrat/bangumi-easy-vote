@@ -18,7 +18,8 @@ import os
 import ipaddress
 import socket
 import logging
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
+from typing import NamedTuple
 from requests.structures import CaseInsensitiveDict
 from yuc_public_cache import PublicCache
 from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
@@ -283,6 +284,13 @@ class Resources(URLFetcher):
         filename, mime, final = self.get(url)
         return URLFetcherResponse(final, filename.open("rb"), {"Content-Type": mime})
 
+class Card(NamedTuple):
+    title: str
+    key: str
+    table: etree._Element
+    wrapper: etree._Element
+    visual: etree._Element
+
 def parse_source(source, url):
     doc = html.document_fromstring(source)
     for node in doc.xpath("//script|//noscript|//iframe|//base"):
@@ -307,7 +315,7 @@ def parse_source(source, url):
             node.set("src", absolute(url, src))
         for attr in ("loading", "srcset"):
             node.attrib.pop(attr, None)
-    cards = {}
+    cards = []
     for title in doc.xpath('//p[contains(@class,"title_cn_r")]'):
         if not re.search(r"(?:^|\s)title_cn_r\d*(?:\s|$)", title.get("class", "")):
             continue
@@ -323,7 +331,13 @@ def parse_source(source, url):
             visual = visual.getprevious()
         if visual is None or not visual.xpath(".//img[@src]"):
             continue
-        cards.setdefault(normalize_title(title.text_content()), []).append((table, wrapper, visual))
+        # Match and display the same decoded title, including HTML line breaks.
+        node = copy.deepcopy(title)
+        for br in node.xpath(".//br"):
+            br.tail = " " + (br.tail or "")
+        text = " ".join(node.text_content().split())
+        if text:
+            cards.append(Card(text, normalize_title(text), table, wrapper, visual))
     return doc, cards
 
 def merge_empty_platform_row(table):
@@ -344,7 +358,7 @@ def merge_empty_platform_row(table):
     return True
 
 def make_pair(card, key):
-    table, wrapper, visual = card
+    table, wrapper, visual = card.table, card.wrapper, card.visual
     # Locate the matched table in its copy, even if auxiliary tables precede it.
     indexes = []
     node = table
@@ -375,7 +389,7 @@ def make_pair(card, key):
 
 def batch_document(doc, first_card, pairs):
     # Retain the source ancestor chain, so inherited styles and selectors still work.
-    original_parent = first_card[2].getparent()
+    original_parent = first_card.visual.getparent()
     indexes = []
     cur = original_parent
     while cur is not doc:
@@ -410,7 +424,7 @@ def element_attr(box, name):
     element = getattr(box, "element", None)
     return element.get(name) if element is not None else None
 
-def render_chunk(doc, chunk, url, resources, font_config, output):
+def render_chunk(doc, chunk, url, resources, font_config):
     started = time.monotonic()
     markup = html.tostring(batch_document(doc, chunk[0]["card"], [j["pair"] for j in chunk]),
                            encoding="unicode", doctype="<!DOCTYPE html>")
@@ -476,11 +490,12 @@ def render_chunk(doc, chunk, url, resources, font_config, output):
                     raise ValueError("资料卡裁切区域无效")
                 started = time.monotonic()
                 pix = display_lists[pn].get_pixmap(matrix=fitz.Matrix(SCALE/.75, SCALE/.75), clip=clip, alpha=False)
-                pix.save(output / f"{key}.png")
+                png = pix.tobytes("png")
                 resources.timing("png", started)
                 filename, mime, final = resources.get(job["visual_url"])
-                shutil.copyfile(filename, output / f"{key}.visual")
-                yield {"index": job["index"], "status": "ok", "contentType": media_type(mime), "visualUrl": final, "width": pix.width, "height": pix.height}
+                yield {"index":job["index"], "status":"ok", "contentType":media_type(mime),
+                       "visualUrl":final, "width":pix.width, "height":pix.height,
+                       "png":png, "visual_path":filename}
             except Exception as error:
                 yield {"index": job["index"], "status": "error", "message": str(error)}
 
@@ -495,127 +510,133 @@ def make_chunks(jobs):
     """Keep the original parent chain and requested result order."""
     chunks = []
     for job in jobs:
-        parent = job["card"][2].getparent()
-        if not chunks or chunks[-1][0]["card"][2].getparent() is not parent or len(chunks[-1]) >= (
+        parent = job["card"].visual.getparent()
+        if not chunks or chunks[-1][0]["card"].visual.getparent() is not parent or len(chunks[-1]) >= (
                 FIRST_CHUNK_SIZE if len(chunks) == 1 else CHUNK_SIZE):
             chunks.append([])
         chunks[-1].append(job)
     return chunks
 
-def render_results(request, parsed=None):
-    url = request["sourceUrl"]
-    output = pathlib.Path(request["outputDirectory"])
+def render_results(doc, url, selected, resources):
+    """Yield exactly one result per selected (index, Card), in requested order."""
     started = time.monotonic()
-    doc, cards = parsed if parsed is not None else parse_source(request["sourceHtml"], url)
-    resources = Resources(output / "resources", request.get("publicCacheDirectory"), url)
-    try:
-        resources.timing("parse_source", started)
+    jobs = []
+    for index, card in selected:
+        job = {"index":index, "card":card}
+        try:
+            pair, visual_url, vw, tw = make_pair(card, index)
+            job.update(pair=pair, visual_url=visual_url, vw=vw, tw=tw)
+        except Exception as error:
+            job["error"] = str(error)
+        jobs.append(job)
+    valid = [job for job in jobs if "error" not in job]
+    resources.visual_urls = {job["visual_url"] for job in valid}
+    resources.timing("prepare_cards", started)
+
+    def failure(job, message):
+        return {"index":job["index"],"status":"error","message":message}
+
+    def download(address):
+        try:
+            return resources.get(address)
+        except Exception:
+            return None
+
+    def submit_visuals(pool, chunk):
+        return [pool.submit(download, address)
+                for address in dict.fromkeys(j["visual_url"] for j in chunk if "error" not in j)]
+
+    if not valid:
+        for job in jobs:
+            yield failure(job, job["error"])
+        return
+
+    started = time.monotonic()
+    font_config = FontConfiguration()
+    resources.timing("font_config", started)
+    chunks = make_chunks(jobs)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         started = time.monotonic()
-        jobs = []
-        for item in request["jobs"]:
-            index = item["index"]
-            try:
-                card = item.get("card")
-                if card is None:
-                    matching = cards.get(normalize_title(item["title"]), [])
-                    if len(matching) != 1:
-                        raise ValueError("无法唯一定位原站资料卡")
-                    card = matching[0]
-                pair, visual_url, vw, tw = make_pair(card, index)
-                jobs.append({"index": index, "card": card, "pair": pair, "visual_url": visual_url, "vw": vw, "tw": tw})
-            except Exception as error:
-                yield {"index": index, "status": "error", "message": str(error)}
-
-        resources.visual_urls = {j["visual_url"] for j in jobs}
-        resources.timing("prepare_cards", started)
-
-        def download(address):
-            try:
-                return resources.get(address)
-            except Exception:
-                return None
-
-        def submit_visuals(pool, chunk):
-            return [pool.submit(download, address)
-                    for address in dict.fromkeys(job["visual_url"] for job in chunk)]
-
-        started = time.monotonic()
-        font_config = FontConfiguration()
-        resources.timing("font_config", started)
-        if not jobs:
+        skipped = select_stylesheets(doc,[j["pair"] for j in valid])
+        resources.profile["skipped_stylesheets"] = sorted(skipped)
+        addresses = stylesheet_urls(doc)
+        resources.mark_public(addresses)
+        sheets, missing = [], []
+        for address,result in zip(addresses,pool.map(download,addresses)):
+            if result and media_type(result[1]) == "text/css":
+                filename,mime,final = result
+                sheets.append((filename.read_bytes(),final,css_encoding(mime)))
+            else:
+                missing.append(address)
+        if missing:
+            for job in jobs:
+                yield failure(job,job.get("error","必需样式表加载失败："+", ".join(missing)))
             return
-        chunks = make_chunks(jobs)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            # Validate required CSS before starting visual downloads. Fonts and
-            # the first visual group can still download concurrently afterward.
+        for node in doc.xpath("//style"):
+            sheets.append(((node.text or "").encode("utf-8"),url,"utf-8"))
+        dependencies = font_urls(sheets)
+        resources.mark_public(dependencies)
+        font_futures = [pool.submit(download,address) for address in dependencies]
+        visual_futures = submit_visuals(pool,chunks[0])
+        resources.timing("discover_styles_fonts",started)
+        for i,chunk in enumerate(chunks):
             started = time.monotonic()
-            skipped = select_stylesheets(doc,[j["pair"] for j in jobs])
-            resources.profile["skipped_stylesheets"] = sorted(skipped)
-            addresses = stylesheet_urls(doc)
-            resources.mark_public(addresses)
-            style_futures = [pool.submit(download, address) for address in addresses]
-            sheets = []
-            missing = []
-            for address,future in zip(addresses,style_futures):
-                result = future.result()
-                if result and media_type(result[1]) == "text/css":
-                    filename,mime,final = result
-                    sheets.append((filename.read_bytes(),final,css_encoding(mime)))
-                else:
-                    missing.append(address)
-            if missing:
-                for job in jobs:
-                    yield {"index":job["index"],"status":"error",
-                                    "message":"必需样式表加载失败："+", ".join(missing)}
-                return
-            for node in doc.xpath("//style"):
-                sheets.append(((node.text or "").encode("utf-8"),url,"utf-8"))
-            dependencies = font_urls(sheets)
-            resources.mark_public(dependencies)
-            font_futures = [pool.submit(download,address) for address in dependencies]
-            visual_futures = submit_visuals(pool, chunks[0])
-            resources.timing("discover_styles_fonts", started)
-            for i, chunk in enumerate(chunks):
-                started = time.monotonic()
-                for future in visual_futures:
+            for future in visual_futures:
+                future.result()
+            if i == 0:
+                for future in font_futures:
                     future.result()
-                if i == 0:
-                    for future in font_futures:
-                        future.result()
-                resources.timing("prefetch_wait", started)
-                ready = []
-                for job in chunk:
+            resources.timing("prefetch_wait",started)
+            ready = []
+            for job in chunk:
+                if "error" not in job:
                     try:
                         resources.get(job["visual_url"])
                         ready.append(job)
                     except Exception as error:
-                        yield {"index": job["index"], "status":"error",
-                                         "message":f"视觉图下载失败：{error}"}
-                completed = set()
-                if ready:
-                    try:
-                        for result in render_chunk(doc,ready,url,resources,font_config,output):
-                            yield result
-                            completed.add(result["index"])
-                    except Exception as error:
-                        for job in ready:
-                            if job["index"] not in completed:
-                                yield {"index":job["index"],"status":"error","message":str(error)}
-                # Current layout may discover additional resources. Do not let
-                # speculative visuals compete for its bounded resource budget.
-                visual_futures = submit_visuals(pool, chunks[i+1]) if i+1 < len(chunks) else []
-    finally:
-        resources.close()
-        (output / "profile.json").write_text(json.dumps(resources.profile,ensure_ascii=False),encoding="utf-8")
+                        job["error"] = f"视觉图下载失败：{error}"
+            rendered = render_chunk(doc,ready,url,resources,font_config) if ready else iter(())
+            render_failure = None
+            try:
+                for job in chunk:
+                    if "error" in job:
+                        yield failure(job,job["error"])
+                    elif render_failure is not None:
+                        yield failure(job,render_failure)
+                    else:
+                        try:
+                            result = next(rendered)
+                        except StopIteration:
+                            render_failure = "未生成资料卡。"
+                        except Exception as error:
+                            render_failure = str(error)
+                        yield failure(job,render_failure) if render_failure is not None else result
+            finally:
+                if hasattr(rendered,"close"):
+                    rendered.close()
+            visual_futures = submit_visuals(pool,chunks[i+1]) if i+1 < len(chunks) else []
 
 def run(request):
-    for result in render_results(request):
-        publish(pathlib.Path(request["outputDirectory"]), result)
-
-if __name__ == "__main__":
-    try:
-        request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        run(request)
-    except Exception as error:
-        sys.stderr.buffer.write(str(error).encode("utf-8"))
-        sys.exit(1)
+    """Legacy CLI adapter during migration; file protocol is isolated here."""
+    url = request["sourceUrl"]
+    output = pathlib.Path(request["outputDirectory"])
+    with closing(Resources(output / "resources", request.get("publicCacheDirectory"), url)) as resources:
+        started = time.monotonic()
+        doc, cards = parse_source(request["sourceHtml"],url)
+        resources.timing("parse_source",started)
+        selected = []
+        for item in request["jobs"]:
+            matching = [card for card in cards if card.key == normalize_title(item["title"])]
+            if len(matching) != 1:
+                publish(output,{"index":item["index"],"status":"error","message":"无法唯一定位原站资料卡"})
+            else:
+                selected.append((item["index"],matching[0]))
+        try:
+            for result in render_results(doc,url,selected,resources):
+                if result["status"] == "ok":
+                    key = result["index"]
+                    (output / f"{key}.png").write_bytes(result.pop("png"))
+                    shutil.copyfile(result.pop("visual_path"),output / f"{key}.visual")
+                publish(output,result)
+        finally:
+            (output / "profile.json").write_text(json.dumps(resources.profile,ensure_ascii=False),encoding="utf-8")
