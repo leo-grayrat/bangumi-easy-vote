@@ -28,9 +28,34 @@ $env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
 npm run dev
 ```
 
-如果 Python 不在 PATH 中，将 BANGUMI_VOTE_PYTHON 设为解释器完整路径。可以用该解释器执行 -m weasyprint --info 检查安装。参见 [WeasyPrint 安装文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。
+如果 Python 不在 PATH 中，将 BANGUMI_VOTE_PYTHON 设为解释器完整路径。首次安装完成后无需重复运行 pip；可执行 `python -m weasyprint --info` 检查安装。参见 [WeasyPrint 安装文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。
 
-默认监听 127.0.0.1:4173，若端口被占用，可设置 BANGUMI_VOTE_PORT=4174。注意浏览器数据按地址隔离。修改代码后需重启服务。
+默认监听 `127.0.0.1:4173`。如果出现 `EADDRINUSE`，说明端口被其他程序占用，可以改用 4174：
+
+```powershell
+$env:BANGUMI_VOTE_PORT=4174
+npm run dev
+```
+
+然后打开 <http://127.0.0.1:4174/>。浏览器数据按地址隔离，例如在 4174 创建的项目不会自动出现在 4173。修改代码后需重启服务。
+
+## YUC 资料卡渲染
+
+资料卡由 WeasyPrint 使用实时获取的 YUC HTML、CSS 和所选视觉图排版生成，仅调整图文并排布局及确实为空的播放平台行，无需安装 Chrome 或 Chromium。
+
+渲染错误会明确报告。
+
+首组最多 6 张，后续每组最多 24 张；每张图片生成后即返回，后续组失败不会撤销已经导出的图片。
+
+资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。
+
+公共样式和所需字体通过 HTTP 缓存策略复用，保存在 `.local/yuc-public-resources/`（仅缓存直接通过 HTTPS 返回的公开 CSS/字体响应），最长缓存 24 小时后检查更新，缓存内容上限 64 MiB；视觉图与季度 HTML 不做跨次缓存。
+
+已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。
+
+同一 PDF 页的绘制记录供所有裁切复用。
+
+设置 `BANGUMI_VOTE_YUC_PROFILE=1` 可在终端查看每次请求及各阶段耗时。
 
 ## 测试与调试
 
