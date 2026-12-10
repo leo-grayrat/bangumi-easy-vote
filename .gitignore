@@ -1,3 +1,7 @@
 .worktrees/
 exports/
 .local/
+
+.venv/
+runtime/
+dist/
