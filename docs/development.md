@@ -77,7 +77,7 @@ Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、�
 
 启动入口仅负责获取 Node.js；后续逻辑由 `scripts/launch.mjs` 和 uv 完成。构建与验证分别由 `scripts/build-windows.py`、`scripts/verify-windows.py` 完成。
 
-构建：Windows Actions 安装 MSYS2 UCRT64 Pango，使用构建专用 pefile 检查 DLL 依赖，按实际收集的原生软件包提供对应源码。推送版本标签 v* 后生成草稿 Release。安装包及对应源码包分别发布，并提供 SHA256 校验值。
+构建：Windows Actions 安装 MSYS2 UCRT64 Pango，使用构建专用 pefile 检查 DLL 依赖，按实际收集的原生软件包提供对应源码。在 package.json 中更新版本号并合入 master 后，构建与验证通过时自动创建对应版本标签和正式 Release；已发布的版本不会重复发布。也可在 Actions 中手动重新运行发布工作流，无需另行填写版本号。安装包及对应源码包分别发布，并提供 SHA256 校验值。
 
 项目采用 AGPL-3.0。随包原生库的实际版本及许可见 runtime/DEPENDENCY-LICENSES.md，对应源码见 runtime/SOURCES.json。Python、Node.js、uv 由使用者直接从上游获取或复用；Python 软件包许可保留在安装后的 .venv 中。
 
