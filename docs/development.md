@@ -14,10 +14,11 @@ npm run dev
 pacman -S --needed mingw-w64-ucrt-x86_64-pango
 ```
 
-首次安装 Python 依赖：
+首次安装 Python 依赖（如果 Python 不在 PATH 中，将第一行右侧替换为解释器完整路径）：
 
 ```powershell
-python -m pip install -r scripts/yuc-renderer-requirements.txt
+$env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
+& $env:BANGUMI_VOTE_PYTHON -m pip install -r scripts/yuc-renderer-requirements.txt
 ```
 
 日常启动（DLL 路径按实际安装目录调整）：
@@ -28,7 +29,7 @@ $env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
 npm run dev
 ```
 
-如果 Python 不在 PATH 中，将 BANGUMI_VOTE_PYTHON 设为解释器完整路径。首次安装完成后无需重复运行 pip；可执行 `python -m weasyprint --info` 检查安装。参见 [WeasyPrint 安装文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。
+如果 Python 不在 PATH 中，日常启动时也使用上面安装依赖时指定的解释器完整路径。首次安装完成后无需重复运行 pip；可执行 `& $env:BANGUMI_VOTE_PYTHON -m weasyprint --info` 检查安装。参见 [WeasyPrint 安装文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。
 
 默认监听 `127.0.0.1:4173`。如果出现 `EADDRINUSE`，说明端口被其他程序占用，可以改用 4174：
 
@@ -62,7 +63,7 @@ npm run dev
 ```powershell
 npm test
 node --test tests/yuc-source-renderer.integration.mjs
-python tests/yuc-renderer-unit.py
+& $env:BANGUMI_VOTE_PYTHON tests/yuc-renderer-unit.py
 node tests/yuc-live-validation.mjs 202607 sample
 ```
 
