@@ -85,7 +85,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 软件依赖
 
-以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。拟发布的轻量安装包不附带 Node.js、uv、Python 或 Python 软件包，首次安装时从上游获取或复用本机环境；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
+以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。新版安装包不附带 Node.js、uv、Python 或 Python 软件包，首次安装时从上游获取或复用本机环境；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
 
 ### 运行环境
 
@@ -151,4 +151,4 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |
 | `Bangumi-Easy-Vote-corresponding-source.zip` | 同一发布页面提供的项目源码及随包原生库对应源码、构建材料 |
 
-发布包的构建与对应源码材料将在 Windows 发布流程中提供。
+安装包及对应源码包由 Windows 发布流程构建。

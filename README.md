@@ -17,6 +17,10 @@
 
 [`skills/anime-survey/SKILL.md`](skills/anime-survey/SKILL.md) 记录从原始问卷、评分统计与外部数据核对、榜单分析，到海报制作、评论整理及发布归档的完整工作流程。可让 AI 直接阅读并执行，与现有工作台配合使用；也可作为人工调查的操作参考。
 
+## Windows 安装与启动
+
+Windows x64 用户可在 [Releases](https://github.com/leo-grayrat/bangumi-easy-vote/releases) 下载安装包，解压后双击 `Start.bat`。首次启动确认后自动配置缺失依赖并打开浏览器，后续直接启动。更新时覆盖程序文件，保留 `.local/`、`exports/`、`.venv/` 及 `runtime/` 中已下载的环境。
+
 ## 本地动画投票工作台
 
 需要 Node.js 20 或更新版本。仅使用问卷文本或排行榜海报时，可以直接在仓库目录启动；需要从 YUC 获取资料卡时，请先按下方说明安装 Python 渲染依赖。
