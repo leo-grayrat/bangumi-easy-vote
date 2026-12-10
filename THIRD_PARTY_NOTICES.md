@@ -93,6 +93,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | --- | --- | --- | --- |
 | Node.js | 24.24.0 | 本地 HTTP 服务 | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
 | CPython | 3.13.17 | YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
+| uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
 ### Python 直接依赖
 
@@ -129,19 +130,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### MSYS2 UCRT64 原生运行库
 
-WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。以下是先前构建安装的候选软件包集合；新版仅收集实际 DLL 依赖链及字体配置所需的文件和对应软件包，名称省略统一前缀 `mingw-w64-ucrt-x86_64-`。并非每一项都被渲染器直接调用。
-
-| 用途 | 软件包 |
-| --- | --- |
-| 文字排版与字体 | [pango](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-pango)、[fontconfig](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-fontconfig)、[freetype](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-freetype)、[harfbuzz](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-harfbuzz)、fribidi、graphite2、libthai、libdatrie |
-| 图形与图片 | cairo、pixman、libpng |
-| 基础库与编译器运行时 | [glib2](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-glib2)、libffi、cc-libs、libgcc、libstdc++、libwinpthread |
-| 字符编码及本地化 | gettext-runtime、libiconv、tzdata |
-| 正则与 XML | pcre2、expat、libsystre、libtre |
-| 压缩 | brotli、bzip2、lzo2、xz、zlib、zstd |
-| 其他随 MSYS2 依赖安装的组件 | openssl、sqlite3、mpdecimal、ncurses、python、python-packaging、tcl、tk、wineditline |
-
-Pango、GLib 等采用 LGPL；实际随包组件及许可见原生库清单。所有软件包的上游主页、许可证原文及对应构建材料按 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages) 记录。
+WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。实际随包组件由构建脚本根据 DLL 的依赖链和字体配置文件确定，具体软件包名称、版本、许可证及来源见安装包内的 `runtime/DEPENDENCY-LICENSES.md`，原始许可证见 `runtime/pango/share/licenses/`。对应源码及构建材料按实际分发版本提供；上游信息见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages)。
 
 ### 可选开发及调查依赖
 
@@ -154,6 +143,7 @@ Pango、GLib 等采用 LGPL；实际随包组件及许可见原生库清单。�
 | `LICENSE` | 项目 AGPLv3 许可证全文 |
 | `THIRD_PARTY_NOTICES.md` | 本声明 |
 | `runtime/node/LICENSE` | 由安装脚本下载 Node.js 时保留的官方许可 |
+| `runtime/tools/` | 安装脚本下载 uv 时保留的随附许可文件（如需下载） |
 | `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
 | `.venv/Lib/site-packages/*.dist-info/` | 安装后的 Python 发行包许可文件和元数据 |
 | `runtime/pango/share/licenses/` | MSYS2 软件包随附许可文件 |
