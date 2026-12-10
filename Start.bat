@@ -18,10 +18,12 @@ set "WORK=runtime\node-bootstrap"
 if not exist "%WORK%" mkdir "%WORK%"
 curl.exe -fLsS --retry 2 "%DIST%/SHASUMS256.txt" -o "%WORK%\sums.txt" || goto fail
 curl.exe -fL --retry 2 "%DIST%/%ARCHIVE%.zip" -o "%WORK%\node.zip" || goto fail
+findstr /l /c:"%ARCHIVE%.zip" "%WORK%\sums.txt" > "%WORK%\expected.txt" || goto fail_checksum
 set "HASH="
-for /f "tokens=1" %%H in ('findstr /e /l /c:"%ARCHIVE%.zip" "%WORK%\sums.txt"') do set "HASH=%%H"
-if not defined HASH goto fail
-certutil.exe -hashfile "%WORK%\node.zip" SHA256 | findstr /i /x /l /c:"%HASH%" >nul || goto fail
+for /f "usebackq tokens=1" %%H in ("%WORK%\expected.txt") do set "HASH=%%H"
+if not defined HASH goto fail_checksum
+certutil.exe -hashfile "%WORK%\node.zip" SHA256 > "%WORK%\actual.txt" || goto fail_checksum
+findstr /i /l /c:"%HASH%" "%WORK%\actual.txt" >nul || goto fail_checksum
 tar.exe -xf "%WORK%\node.zip" -C "%WORK%" "%ARCHIVE%/node.exe" "%ARCHIVE%/LICENSE" || goto fail
 if not exist "runtime\node" mkdir "runtime\node"
 move /y "%WORK%\%ARCHIVE%\LICENSE" "runtime\node\LICENSE" >nul || goto fail
@@ -35,6 +37,10 @@ goto result
 set "RC=%errorlevel%"
 if not "%RC%"=="0" if not defined CI pause
 exit /b %RC%
+:fail_checksum
+echo Node.js SHA256 verification failed.
+if exist "%WORK%\expected.txt" type "%WORK%\expected.txt"
+if exist "%WORK%\actual.txt" type "%WORK%\actual.txt"
 :fail
 echo Node.js download or verification failed. Run Start.bat again.
 if not defined CI pause
