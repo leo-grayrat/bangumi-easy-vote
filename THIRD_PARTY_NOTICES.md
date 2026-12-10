@@ -60,7 +60,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - 作者：長門有C；原站：[長門番堂](https://yuc.wiki/)。
 - 使用场景：从季度新番表读取动画标题、视觉图和资料，使用原站 HTML/CSS 重新排版生成横向资料卡。
 - 内容许可：原站新番表声明采用 CC BY-NC-SA，转载须注明出处，遵循非商业及相同方式共享要求；具体许可版本和声明见对应季度原文，例如 [2026 年 7 月新番表](https://yuc.wiki/202607/)和 [2026 年 10 月新番表](https://yuc.wiki/202610/)。
-- 出处记录：根目录的 YUC 验证图片亦来自原站。转载资料卡时注明作者、原文链接及重新排版说明。
+- 出处记录：导出目录附有资料卡的作者、原文链接及重新排版说明；根目录的 YUC 验证图片亦来自原站。
 
 ### Bangumi 番组计划
 
@@ -72,7 +72,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - 原站：[TMDB](https://www.themoviedb.org/)；[官方 API 说明及署名要求](https://developer.themoviedb.org/docs/faq)。
 - 使用场景：制作排行榜时搜索动画条目，选取海报、背景图、Logo 和近期剧照。由使用者提供 API 凭据，图片在运行时获取。
-- API 许可：免费非商业使用须遵循官方署名要求。使用 TMDB API 时须按照官方要求展示 TMDB 标志和以下官方声明：
+- API 许可：免费非商业使用须遵循官方署名要求。应用内选图窗口及鸣谢页面展示 TMDB 标志和以下官方声明：
 
   > This product uses the TMDB API but is not endorsed or certified by TMDB.
 

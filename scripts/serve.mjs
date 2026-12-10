@@ -14,6 +14,9 @@ const PUBLIC_FILES = new Set([
   'index.html',
   'images.html',
   'poster.html',
+  'credits.html',
+  'THIRD_PARTY_NOTICES.md',
+  'LICENSE',
   'bangumi-components.css',
   'styles.css',
   'poster.css',
@@ -93,6 +96,7 @@ export function describeFetchError(error) {
 }
 
 export function contentType(filename) {
+  if (path.basename(filename) === 'LICENSE') return 'text/plain; charset=utf-8';
   return MIME_TYPES.get(path.extname(filename).toLowerCase()) ?? 'application/octet-stream';
 }
 

@@ -85,3 +85,15 @@ test('ranking toolbar switches to saved mode slots instead of resetting them on 
   assert.match(editor, /loadFavorite\.addEventListener\('click', \(\) => switchMode\('favorite'\)/);
   assert.match(editor, /loadPosterWorkspace\(posterScope, targetMode\)/);
 });
+
+
+test('all workspaces link to provider credits', async () => {
+  for (const name of ['index.html','images.html','poster.html']) {
+    assert.match(await source(name), /href="credits\.html"/);
+  }
+  const credits = await source('credits.html');
+  assert.match(credits, /長門有C/);
+  assert.match(credits, /CC BY-NC-SA/);
+  assert.match(credits, /https:\/\/bgm\.tv\/about\/copyright/);
+  assert.match(credits, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
+});
