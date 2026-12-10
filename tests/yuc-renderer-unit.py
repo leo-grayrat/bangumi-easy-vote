@@ -8,6 +8,7 @@ from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
+from yuc_public_cache import PublicCache, expiry
 import yuc_renderer as renderer
 
 class RendererTests(unittest.TestCase):
@@ -123,27 +124,20 @@ class RendererTests(unittest.TestCase):
         self.assertIs(caught.exception, error)
         self.assertEqual(adapter.send.call_count, 2)
 
-    def test_resources_reuse_only_within_import(self):
+    def test_cache_age_and_https(self):
+        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},100,100,10),105)
+        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},104,100,10),105)
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            url = "https://example.com/main.css"
-            for index in range(2):
-                resources = renderer.Resources(root / str(index))
-                try:
-                    response = Mock(spec=renderer.requests.Response)
-                    response.headers = {"Content-Type":"text/css","Cache-Control":"max-age=3600"}
-                    response.url = url
-                    response.iter_content.return_value = iter([b"p{color:red}"])
-                    from contextlib import nullcontext
-                    with patch.object(resources,"check_target"), \
-                         patch.object(resources,"response",return_value=nullcontext(response)) as request:
-                        first = resources.get(url)
-                        self.assertEqual(first[0].read_bytes(),b"p{color:red}")
-                        self.assertEqual(resources.get(url),first)
-                        request.assert_called_once_with(url)
-                finally:
-                    resources.close()
-
+            cache=PublicCache(tmp)
+            headers={"Cache-Control":"max-age=3600"}
+            for scheme in ("http","https"):
+                url=scheme+"://example.com/main.css"
+                cache.put(url,b"p{color:red}","text/css",url,headers)
+                row=cache.get(url)
+                if scheme=="https":
+                    self.assertEqual(row[0],b"p{color:red}")
+                else:
+                    self.assertIsNone(row)
     def test_cleanup_failure_settles_download(self):
         with tempfile.TemporaryDirectory() as tmp:
             resources=renderer.Resources(pathlib.Path(tmp)/"resources")

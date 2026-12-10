@@ -78,7 +78,7 @@ def import_events(root, source_url, entries):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bangumi-yuc-") as work:
         work = pathlib.Path(work)
-        # Reuse the bounded downloader for the source itself, without a persistent cache.
+        # Reuse the bounded downloader for the source itself, never its persistent cache.
         source_resources = Resources(work / "source", source_url=source_url)
         try:
             source_file, _, final_url = source_resources.get(source_url)
@@ -91,7 +91,8 @@ def import_events(root, source_url, entries):
         prepared = [(item, match_title(catalog, item["title"])) for item in entries]
         jobs = [{"index":i,"card":match[2]} for i,(_,match) in enumerate(prepared) if match]
         yield {"type":"catalog","total":len(entries),"catalogSize":len(catalog),"matchedCount":len(jobs)}
-        worker = {"sourceUrl":final_url, "outputDirectory":str(work), "jobs":jobs}
+        worker = {"sourceUrl":final_url, "outputDirectory":str(work), "jobs":jobs,
+                  "publicCacheDirectory":str(root / ".local" / "yuc-public-resources")}
         rendered = render_results(worker, parsed=(doc,cards)) if jobs else iter(())
         pending = {}
         results = []
