@@ -1,7 +1,7 @@
 name: Windows portable release
 on:
   push:
-    branches: [feat/windows-portable-release]
+    branches: [master, feat/windows-portable-release]
     tags: ['v*']
   workflow_dispatch:
 permissions:

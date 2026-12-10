@@ -43,7 +43,7 @@ def main():
         runtime = stage / "runtime"
         source = work / "corresponding-source"
         archive = work / "application.zip"
-        optional = subprocess.check_output(["git", "ls-tree", "--name-only", "HEAD", "--", "credits.html", "docs/development.md"], cwd=ROOT, text=True).splitlines()
+        optional = subprocess.check_output(["git", "ls-tree", "--name-only", "HEAD", "--", "docs/development.md"], cwd=ROOT, text=True).splitlines()
         subprocess.run(["git", "archive", "--format=zip", f"--output={archive}",
                         "HEAD", "--", *APPLICATION, *optional], cwd=ROOT, check=True)
         with zipfile.ZipFile(archive) as application:

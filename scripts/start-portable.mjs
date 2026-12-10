@@ -16,9 +16,9 @@ if (!existsSync(python) || !existsSync(path.join(dlls, 'libpango-1.0-0.dll'))) {
 process.chdir(root);
 process.env.BANGUMI_VOTE_PYTHON = python;
 process.env.WEASYPRINT_DLL_DIRECTORIES = dlls;
-process.env.FONTCONFIG_PATH = path.join(pango, 'etc', 'fonts');
-process.env.FONTCONFIG_FILE = path.join(process.env.FONTCONFIG_PATH, 'fonts.conf');
-process.env.PATH = [dlls, path.dirname(python), process.env.PATH || ''].join(path.delimiter);
+process.env.FONTCONFIG_PATH = 'runtime/pango/etc/fonts';
+process.env.FONTCONFIG_FILE = 'fonts.conf';
+process.env.PATH = [...new Set([dlls, path.dirname(python), ...(process.env.PATH || '').split(path.delimiter)])].join(path.delimiter);
 const proxy = configureEnvironmentProxy();
 if (proxy.message) console.log(proxy.message);
 const port = Number(process.env.BANGUMI_VOTE_PORT || 4173);

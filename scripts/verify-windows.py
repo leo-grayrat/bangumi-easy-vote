@@ -32,6 +32,28 @@ def smoke(node, directory, env, first=False):
     run(node, SMOKE, directory, *(["--first-launch"] if first else []), cwd=directory, env=env)
 
 
+def font_probe(directory, env):
+    dll = directory / "runtime/pango/bin"
+    python = directory / ".venv/Scripts/python.exe"
+    env = dict(env, WEASYPRINT_DLL_DIRECTORIES=str(dll),
+               FONTCONFIG_PATH="runtime/pango/etc/fonts", FONTCONFIG_FILE="fonts.conf",
+               PATH=os.pathsep.join([str(dll), env["PATH"]]))
+    result = subprocess.run([str(python), "-X", "utf8", "-c", """
+import hashlib
+import pymupdf
+from weasyprint import HTML
+pdf = HTML(string='<p style="font-family:sans-serif">Portable 中文 日本語 ABC 123</p>'
+                  '<p style="font-family:serif">Portable 中文 日本語 ABC 123</p>').write_pdf()
+with pymupdf.open(stream=pdf, filetype='pdf') as doc:
+    page = doc[0]
+    assert '中文' in page.get_text(), page.get_text()
+    print(hashlib.sha256(page.get_pixmap().samples).hexdigest())
+"""], cwd=directory, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
+    check("Fontconfig error" not in result.stderr, result.stderr)
+    check(len(result.stdout.strip()) == 64, result.stdout)
+    return result.stdout.strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zip", type=Path, required=True)
@@ -88,9 +110,10 @@ def main():
         check([file.stat().st_mtime_ns for file in tracked] == times, "Normal startup repeated installation")
         run(cmd, "/d", "/c", "Start.bat", "--yes", "--repair", cwd=root, env=env)
         dll = root / "runtime/pango/bin"
-        fonts = root / "runtime/pango/etc/fonts"
+        check(font_probe(existing, env) == font_probe(root, env), "Font rendering differs in Unicode installation path")
+        print("Fontconfig: ASCII and Unicode installation paths render identical text", flush=True)
         env.update(BANGUMI_VOTE_PYTHON=str(local_python), WEASYPRINT_DLL_DIRECTORIES=str(dll),
-                   FONTCONFIG_PATH=str(fonts), FONTCONFIG_FILE=str(fonts / "fonts.conf"),
+                   FONTCONFIG_PATH="runtime/pango/etc/fonts", FONTCONFIG_FILE="fonts.conf",
                    PATH=os.pathsep.join([str(dll), env["PATH"]]))
         run(local_python, "-X", "utf8", "-c", """
 import ctypes, pathlib, sys, os

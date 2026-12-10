@@ -68,8 +68,10 @@ function setEnvironment() {
     UV_PYTHON_DOWNLOADS: 'automatic',
     BANGUMI_VOTE_PYTHON: python,
     WEASYPRINT_DLL_DIRECTORIES: path.join(pango, 'bin'),
-    FONTCONFIG_PATH: path.join(pango, 'etc', 'fonts'),
-    FONTCONFIG_FILE: path.join(pango, 'etc', 'fonts', 'fonts.conf'),
+    // Fontconfig's Windows narrow environment lookup can lose Unicode path components.
+    // All launcher and renderer subprocesses run from the project root.
+    FONTCONFIG_PATH: 'runtime/pango/etc/fonts',
+    FONTCONFIG_FILE: 'fonts.conf',
   });
   process.env.PATH = [process.env.WEASYPRINT_DLL_DIRECTORIES, process.env.PATH].join(path.delimiter);
 }
