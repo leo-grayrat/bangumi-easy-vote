@@ -104,6 +104,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | MuPDF | 1.28.2 | PyMuPDF 底层 PDF 引擎 | [AGPL-3.0](https://mupdf.com/) |
 | lxml | 6.2.1 | 解析 YUC 原站 HTML | [BSD-3-Clause](https://pypi.org/project/lxml/) |
 | Requests | 2.34.2 | HTTP 资源获取 | [Apache-2.0](https://pypi.org/project/requests/) |
+| Tenacity | 9.2.1（待 CI 验证） | HTTP 请求重试策略 | [Apache-2.0](https://pypi.org/project/tenacity/9.2.1/) |
 
 ### Python 间接依赖
 

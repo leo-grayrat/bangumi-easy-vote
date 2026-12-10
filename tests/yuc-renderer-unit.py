@@ -4,7 +4,7 @@ import pathlib
 import sys
 import unittest
 import tempfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
@@ -87,6 +87,46 @@ class RendererTests(unittest.TestCase):
         self.assertEqual([[j["index"] for j in c] for c in chunks],[[0,1],[2],[3]])
         pair,*_=renderer.make_pair(chunks[1][0]["card"],2)
         self.assertTrue(renderer.batch_document(doc,chunks[1][0]["card"],[pair]).xpath("//div[@class='special']//p"))
+    def test_resource_retry_policy(self):
+        def response(status):
+            result = Mock(spec=renderer.requests.Response)
+            result.status_code = status
+            return result
+
+        for first in (response(429), response(503), renderer.requests.ConnectionError("reset"),
+                      renderer.requests.Timeout("timeout")):
+            with self.subTest(first=first):
+                success = response(200)
+                adapter = Mock()
+                adapter.send.side_effect = [first, success]
+                self.assertIs(renderer.send_resource_request(adapter, "request", stream=True), success)
+                self.assertEqual(adapter.send.call_count, 2)
+                if not isinstance(first, BaseException):
+                    first.close.assert_called_once_with()
+                success.close.assert_not_called()
+                self.assertTrue(all(call.kwargs["stream"] for call in adapter.send.call_args_list))
+
+        first, last = response(500), response(503)
+        adapter = Mock()
+        adapter.send.side_effect = [first, last]
+        self.assertIs(renderer.send_resource_request(adapter, "request"), last)
+        first.close.assert_called_once_with()
+        last.close.assert_not_called()
+        self.assertEqual(adapter.send.call_count, 2)
+
+        adapter = Mock()
+        adapter.send.return_value = response(404)
+        self.assertIs(renderer.send_resource_request(adapter, "request"), adapter.send.return_value)
+        adapter.send.assert_called_once()
+
+        error = renderer.requests.Timeout("final timeout")
+        adapter = Mock()
+        adapter.send.side_effect = [renderer.requests.ConnectionError("reset"), error]
+        with self.assertRaises(renderer.requests.Timeout) as caught:
+            renderer.send_resource_request(adapter, "request")
+        self.assertIs(caught.exception, error)
+        self.assertEqual(adapter.send.call_count, 2)
+
     def test_cache_age_and_https(self):
         self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},100,100,10),105)
         self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},104,100,10),105)
