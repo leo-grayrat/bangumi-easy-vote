@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         counts[self.path] += 1
         headers = CASES[self.path]
-        conditionals[self.path] = dict(self.headers)
+        conditionals[self.path] = {k.lower():v for k,v in self.headers.items()}
         unchanged = ((headers.get("ETag") and self.headers.get("If-None-Match")==headers["ETag"])
                      or (headers.get("Last-Modified") and
                          self.headers.get("If-Modified-Since")==headers["Last-Modified"]))
@@ -83,7 +83,7 @@ class HishelProtocolTests(unittest.TestCase):
                 print(path, "requests",counts[path], "conditional",conditionals[path],flush=True)
                 self.assertEqual(counts[path],expected_count)
                 if validator:
-                    self.assertIn(validator,conditionals[path])
+                    self.assertIn(validator.lower(),conditionals[path])
 
     def test_incomplete_stream_is_not_cached(self):
         with tempfile.TemporaryDirectory() as directory:
