@@ -1,0 +1,21 @@
+# Windows x64, CPython 3.13; versions verified in build 48406725238.
+brotli==1.2.1
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cssselect2==0.10.1
+fonttools==4.69.1
+idna==3.21
+lxml==6.2.1
+Pillow==13.0.0
+pycparser==3.12
+pydyf==0.13.0
+PyMuPDF==1.28.2
+Pyphen==0.19.0
+requests==2.34.2
+tinycss2==1.5.1
+tinyhtml5==2.1.0
+urllib3==2.8.0
+weasyprint==70.0
+webencodings==0.6.1
+zopfli==0.4.3
