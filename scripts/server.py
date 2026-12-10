@@ -10,6 +10,7 @@ import webbrowser
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 from werkzeug.exceptions import HTTPException
 import requests
+import http_client
 
 import poster_store as store
 import tmdb_client as tmdb
@@ -138,15 +139,11 @@ def create_app(root=None):
         if not re.fullmatch(r"/[a-z0-9._/-]+\.(?:jpe?g|png|webp)",name,re.I) or size not in TMDB_SIZES or ".." in name.split("/"):
             raise ValueError("TMDB 图片路径或尺寸无效。")
         try:
-            with requests.get(f"https://image.tmdb.org/t/p/{size}{name}",timeout=(10,25),
-                              stream=True,allow_redirects=False) as upstream:
+            url = f"https://image.tmdb.org/t/p/{size}{name}"
+            with http_client.session() as session, http_client.send(session,url) as upstream:
                 if not upstream.ok or upstream.is_redirect:
                     return jsonify(error=f"TMDB 图片请求失败（HTTP {upstream.status_code}）。"),upstream.status_code if not upstream.is_redirect else 502
-                data = bytearray()
-                for chunk in upstream.iter_content(65536):
-                    data.extend(chunk)
-                    if len(data)>25*1024*1024:
-                        raise ValueError("TMDB 图片超过 25 MiB。")
+                data = b"".join(http_client.bounded_blocks(upstream,25*1024*1024))
                 return Response(bytes(data),content_type=upstream.headers.get("Content-Type","application/octet-stream"),
                                 headers={"Cache-Control":"private, max-age=3600"})
         except requests.RequestException:

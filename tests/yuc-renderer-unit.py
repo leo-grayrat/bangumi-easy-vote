@@ -10,6 +10,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
 from yuc_public_cache import PublicCache, expiry
 import yuc_renderer as renderer
+import http_client
 
 class RendererTests(unittest.TestCase):
     def test_optional_css(self):
@@ -96,7 +97,7 @@ class RendererTests(unittest.TestCase):
                 success = response(200)
                 adapter = Mock()
                 adapter.send.side_effect = [first, success]
-                self.assertIs(renderer.send_resource_request(adapter, "request", stream=True), success)
+                self.assertIs(http_client.send_resource_request(adapter, "request", stream=True), success)
                 self.assertEqual(adapter.send.call_count, 2)
                 if not isinstance(first, BaseException):
                     first.close.assert_called_once_with()
@@ -106,21 +107,21 @@ class RendererTests(unittest.TestCase):
         first, last = response(500), response(503)
         adapter = Mock()
         adapter.send.side_effect = [first, last]
-        self.assertIs(renderer.send_resource_request(adapter, "request"), last)
+        self.assertIs(http_client.send_resource_request(adapter, "request"), last)
         first.close.assert_called_once_with()
         last.close.assert_not_called()
         self.assertEqual(adapter.send.call_count, 2)
 
         adapter = Mock()
         adapter.send.return_value = response(404)
-        self.assertIs(renderer.send_resource_request(adapter, "request"), adapter.send.return_value)
+        self.assertIs(http_client.send_resource_request(adapter, "request"), adapter.send.return_value)
         adapter.send.assert_called_once()
 
         error = renderer.requests.Timeout("final timeout")
         adapter = Mock()
         adapter.send.side_effect = [renderer.requests.ConnectionError("reset"), error]
         with self.assertRaises(renderer.requests.Timeout) as caught:
-            renderer.send_resource_request(adapter, "request")
+            http_client.send_resource_request(adapter, "request")
         self.assertIs(caught.exception, error)
         self.assertEqual(adapter.send.call_count, 2)
 

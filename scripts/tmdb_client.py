@@ -5,6 +5,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
+import http_client
 
 def credential(value):
     raw = str(value or os.environ.get("TMDB_API_TOKEN") or os.environ.get("TMDB_API_KEY") or "").strip()
@@ -21,12 +22,7 @@ def tmdb_json(path,token,**params):
         headers["Authorization"] = "Bearer " + token
     url = "https://api.themoviedb.org/3" + path
     try:
-        with requests.Session() as session:
-            session.trust_env = False
-            res = session.get(url,headers=headers,params=params,timeout=(10,25),
-                proxies=requests.utils.get_environ_proxies(url),
-                verify=os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True,
-                allow_redirects=False)
+        with http_client.session() as session, http_client.send(session,url,headers=headers,params=params) as res:
             if not 200 <= res.status_code < 300:
                 raise ValueError(f"TMDB 请求失败（HTTP {res.status_code}）。")
             return res.json()

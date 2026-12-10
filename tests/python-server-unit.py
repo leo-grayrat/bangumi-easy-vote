@@ -8,6 +8,8 @@ from unittest.mock import patch, Mock
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from server import create_app
+import http_client
+import requests
 from yuc_importer import match_title,import_events
 from yuc_renderer import parse_source
 
@@ -86,6 +88,29 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
         self.assertEqual(self.client.get(results[1]["visual"]["url"]).data,b"visual")
         resource.close.assert_called_once()
+
+    def test_shared_upstream_client(self):
+        with http_client.session() as session:
+            self.assertFalse(session.trust_env)
+            adapter = Mock()
+            adapter.send.return_value = Mock(spec=requests.Response)
+            with patch.object(session,"get_adapter",return_value=adapter), \
+                 patch.dict("os.environ",{"REQUESTS_CA_BUNDLE":"/test-ca.pem"}), \
+                 patch("requests.utils.get_environ_proxies",return_value={"https":"http://proxy:8080"}):
+                session.cookies.set("old","secret")
+                http_client.send(session,"https://example.com",headers={"Authorization":"Bearer token"})
+            prepared = adapter.send.call_args.args[0]
+            kwargs = adapter.send.call_args.kwargs
+            self.assertNotIn("Cookie",prepared.headers)
+            self.assertEqual(prepared.headers["Authorization"],"Bearer token")
+            self.assertTrue(kwargs["stream"])
+            self.assertEqual(kwargs["timeout"],(10,25))
+            self.assertEqual(kwargs["verify"],"/test-ca.pem")
+            self.assertEqual(kwargs["proxies"],{"https":"http://proxy:8080"})
+        response = Mock()
+        response.iter_content.return_value = iter([b"123",b"456"])
+        with self.assertRaises(ValueError):
+            list(http_client.bounded_blocks(response,5))
 
     def test_stream_contract(self):
         request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}

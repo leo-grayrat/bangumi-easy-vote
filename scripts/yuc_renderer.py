@@ -29,12 +29,12 @@ from urllib.parse import urljoin, urlsplit
 import fitz
 import requests
 from lxml import etree, html
-from tenacity import retry, retry_if_exception_type, retry_if_result, stop_after_attempt
+import http_client
+from http_client import USER_AGENT as UA
 from weasyprint import CSS, HTML
 from weasyprint.urls import URLFetcher, URLFetcherResponse
 from weasyprint.text.fonts import FontConfiguration
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36"
 SCALE = 10 / 3
 FIRST_CHUNK_SIZE = 6
 CHUNK_SIZE = 24
@@ -52,20 +52,6 @@ def pixel_width(value):
     if not match or not 0 < float(match.group(1)) <= 2000:
         raise ValueError(f"不支持的原站宽度：{value}")
     return float(match.group(1))
-
-# urllib3's automatic status retries drain the previous response body.
-# Retry the adapter call instead, closing retryable responses without reading them.
-@retry(
-    stop=stop_after_attempt(2),
-    retry=(retry_if_exception_type((requests.ConnectionError, requests.Timeout))
-           | retry_if_result(lambda response: response.status_code in (429, 500, 502, 503, 504))),
-    wait=lambda state: 0 if state.outcome.failed else .25,
-    before_sleep=lambda state: None if state.outcome.failed else state.outcome.result().close(),
-    retry_error_callback=lambda state: state.outcome.result(),
-)
-def send_resource_request(adapter, request, **kwargs):
-    return adapter.send(request, **kwargs)
-
 
 class Resources(URLFetcher):
     """Bounded, deduplicated per-import cache and reusable HTTP connections."""
@@ -94,11 +80,7 @@ class Resources(URLFetcher):
 
     def session(self):
         if not hasattr(self.local, "session"):
-            session = requests.Session()
-            # Do not inherit netrc credentials or cookies. Proxy and CA settings
-            # are selected explicitly for each public resource URL below.
-            session.trust_env = False
-            session.headers["User-Agent"] = UA
+            session = http_client.session()
             self.local.session = session
             with self.lock:
                 self.sessions.append(session)
@@ -139,15 +121,7 @@ class Resources(URLFetcher):
                     headers["If-None-Match"] = previous["ETag"]
                 if previous.get("Last-Modified"):
                     headers["If-Modified-Since"] = previous["Last-Modified"]
-            session.cookies.clear()
-            request = session.prepare_request(requests.Request("GET",current,headers=headers))
-            # Sending through the adapter avoids Session.send's redirect
-            # preparation, which reads the body even with allow_redirects=False.
-            proxies = requests.utils.get_environ_proxies(current)
-            verify = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True
-            response = send_resource_request(
-                session.get_adapter(current), request, stream=True, timeout=(10,25),
-                verify=verify, proxies=proxies)
+            response = http_client.send(session,current,headers=headers,retry_resource=True)
             with response:
                 if response.is_redirect:
                     current = urljoin(current,response.headers["Location"])
