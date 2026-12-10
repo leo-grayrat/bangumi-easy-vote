@@ -82,3 +82,7 @@ Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、�
 项目采用 AGPL-3.0。随包原生库的实际版本及许可见 runtime/DEPENDENCY-LICENSES.md，对应源码见 runtime/SOURCES.json。Python、Node.js、uv 由使用者直接从上游获取或复用；Python 软件包许可保留在安装后的 .venv 中。
 
 更新时保留原目录的 .venv、runtime 中已下载的运行环境、.local 和 exports。移动目录或升级依赖后直接启动即可；如需手动同步或修复依赖，可运行 `Start.bat --repair`。
+
+## 批量重构验收
+
+子 PR 可以先合入临时集成分支，快速检查覆盖单元测试与 Python 语法。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
