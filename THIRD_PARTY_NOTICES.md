@@ -92,7 +92,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | 组件 | 版本（参考构建） | 用途 | 许可及来源 |
 | --- | --- | --- | --- |
 | Node.js | 24.24.0 | 本地 HTTP 服务 | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
-| uv | 0.13.13（引导下载版本） | Python 解释器与项目虚拟环境管理 | [MIT / Apache-2.0](https://github.com/astral-sh/uv) |
 | CPython | 3.13.17 | YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
 | uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
@@ -131,9 +130,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### MSYS2 UCRT64 原生运行库
 
-WeasyPrint 使用 Pango、Fontconfig、HarfBuzz、FreeType 等原生库完成字体选择与文字排版。Windows 安装包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集实际需要的 DLL 及字体配置，并保留对应软件包的许可文件。Pango、GLib 等采用 LGPL；具体随包组件、版本、许可和上游链接以构建生成的 `runtime/DEPENDENCY-LICENSES.md` 为准，对应源码记录见 `runtime/SOURCES.json`。
-
-上游软件包与构建配方参见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [MINGW-packages](https://github.com/msys2/MINGW-packages)。
+WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。实际随包组件由构建脚本根据 DLL 的依赖链和字体配置文件确定，具体软件包名称、版本、许可证及来源见安装包内的 `runtime/DEPENDENCY-LICENSES.md`，原始许可证见 `runtime/pango/share/licenses/`。对应源码及构建材料按实际分发版本提供；上游信息见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages)。
 
 ### 可选开发及调查依赖
 
