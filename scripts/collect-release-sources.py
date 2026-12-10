@@ -2,6 +2,7 @@
 import argparse
 import concurrent.futures
 import hashlib
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 import re
@@ -23,14 +24,17 @@ def download(url, path, expected=None):
     for attempt in range(3):
         try:
             with request(url) as response, path.open("wb") as output:
+                length = response.headers.get("Content-Length")
                 shutil.copyfileobj(response, output)
+            if length is not None and path.stat().st_size != int(length):
+                raise ValueError(f"Incomplete download: {url}")
             with path.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             if expected and digest != expected:
                 raise ValueError(f"SHA256 mismatch: {url}")
             print(f"Source: {path.name}", flush=True)
             return {"file": path.name, "url": url, "sha256": digest}
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, IncompleteRead) as error:
             path.unlink(missing_ok=True)
             if attempt == 2 or getattr(error, "code", None) == 404:
                 raise
