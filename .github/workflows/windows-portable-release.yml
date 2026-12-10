@@ -42,6 +42,9 @@ jobs:
       - name: Install build-only DLL inspection tool
         shell: cmd
         run: python -m pip install pefile==2024.8.26
+      - name: Test source download integrity
+        shell: cmd
+        run: python tests/release-source-download.py
       - name: Build lightweight ZIP
         shell: cmd
         run: python scripts/build-windows.py --msys-root "${{ steps.msys2.outputs.msys2-location }}" --output dist
