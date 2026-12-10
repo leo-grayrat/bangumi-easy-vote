@@ -10,7 +10,7 @@ const python = process.env.BANGUMI_VOTE_PYTHON || path.join(root, '.venv', 'Scri
 const pango = path.join(runtime, 'pango');
 const dlls = path.join(pango, 'bin');
 if (!existsSync(python) || !existsSync(path.join(dlls, 'libpango-1.0-0.dll'))) {
-  console.error('运行环境未就绪，请先运行 Install.bat。');
+  console.error('运行环境未就绪，请通过 Start.bat 启动。');
   process.exit(1);
 }
 process.chdir(root);

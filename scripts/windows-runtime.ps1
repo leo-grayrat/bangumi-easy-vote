@@ -127,78 +127,75 @@ function Test-Ready {
         ((Get-Content $ready -Raw).Trim() -eq (Get-FileHash $lock -Algorithm SHA256).Hash)
 }
 
+function Start-App($node) {
+    $arguments = @((Join-Path $PSScriptRoot 'start-portable.mjs'))
+    if ($NoBrowser) { $arguments += '--no-browser' }
+    Run $node $arguments
+}
+
 try {
     if (![Environment]::Is64BitOperatingSystem) { throw '需要 Windows x64' }
     if (!(Test-Path (Join-Path $pango 'bin/libpango-1.0-0.dll'))) { throw '缺少 Pango 运行库，请从 Release 解压完整安装包。' }
     if (!(Test-Path $lock)) { throw '缺少依赖版本清单。' }
     Set-LocalEnvironment
     $node = Find-Node
-    if ($Mode -eq 'Start') {
-        if (!$node -or !(Test-Ready)) { throw '环境未安装或依赖版本已更新，请先运行 Install.bat。' }
-        $arguments = @((Join-Path $PSScriptRoot 'start-portable.mjs'))
-        if ($NoBrowser) { $arguments += '--no-browser' }
-        Run $node $arguments
+    $configured = Test-Ready
+    if ($Mode -eq 'Start' -and $node -and $configured) {
+        Start-App $node
         exit 0
     }
     if ((Test-Path $venv) -and !(Test-Path $owner)) { throw '检测到非本项目创建的 .venv，安装不会修改它。请先移动该目录。' }
-    $uv = Find-UV
-    $base = Find-Python $uv
-    Write-Host 'Bangumi Easy Vote 安装'
+
+    # Start only provisions what is missing. Install.bat remains an optional
+    # repair entry point that explicitly synchronizes the existing environment.
+    $needsPython = ($Mode -eq 'Install') -or !$configured
+    $uv = $null
+    $base = $null
+    if ($needsPython) {
+        $uv = Find-UV
+        $base = Find-Python $uv
+    }
+    Write-Host 'Bangumi Easy Vote 环境配置'
     if ($node) { Write-Host "[已有] Node.js: $node" } else { Write-Host '[待下载] Node.js -> runtime/node' }
-    if ($uv) { Write-Host "[已有] uv: $uv" } else { Write-Host '[待下载] uv -> runtime/tools' }
-    if ($base) { Write-Host "[已有] Python: $base" } else { Write-Host '[待安装] Python 3.13 x64 -> runtime/managed-python（uv 将再次检测）' }
+    if ($needsPython) {
+        if ($uv) { Write-Host "[已有] uv: $uv" } else { Write-Host '[待下载] uv -> runtime/tools' }
+        if ($base) { Write-Host "[已有] Python: $base" } else { Write-Host '[待安装] Python 3.13 x64 -> runtime/managed-python（uv 将再次检测）' }
+        if ($configured) { Write-Host '[已有] .venv（同步检查）' } else { Write-Host '[待配置] .venv 与锁定依赖' }
+    } else {
+        Write-Host '[已有] Python 及锁定依赖'
+    }
     Write-Host '[就绪] Pango 排版运行库'
-    if (Test-Ready) { Write-Host '[已有] .venv 与锁定依赖（再次同步检查）' } else { Write-Host '[待配置] .venv 与锁定依赖' }
     Write-Host '仅配置项目目录和 uv 下载缓存，不修改系统 PATH 或全局 Python 包。'
-    if (!$Yes -and ((Read-Host '继续安装？[y/N]') -notmatch '^(y|yes) { Write-Host '已取消。'; exit 0 }
+    if (!$Yes) {
+        $answer = Read-Host '继续配置？[y/N]'
+        if ($answer -notmatch '\A(y|yes)\z') {
+            Write-Host '已取消。'
+            exit 0
+        }
+    }
 
     if (!$node) { Install-Node; $node = Find-Node; if (!$node) { throw 'Node.js 安装失败' } }
-    if (!$uv) { Install-UV; $uv = Find-UV; if (!$uv) { throw 'uv 安装失败' } }
-    if (!(Test-Python $python)) {
-        $base = Find-Python $uv
-        if (!$base) {
-            Run $uv @('--no-config','python','install','3.13','--no-bin','--no-registry')
-            $base = Probe $uv @('--no-config','python','find','--managed-python','--no-python-downloads','3.13')
+    if ($needsPython) {
+        if (!$uv) { Install-UV; $uv = Find-UV; if (!$uv) { throw 'uv 安装失败' } }
+        if (!(Test-Python $python)) {
+            $base = Find-Python $uv
+            if (!$base) {
+                Run $uv @('--no-config','python','install','3.13','--no-bin','--no-registry')
+                $base = Probe $uv @('--no-config','python','find','--managed-python','--no-python-downloads','3.13')
+            }
+            if (!(Test-Python $base)) { throw '没有找到兼容的 Python 3.13 x64。' }
+            if (Test-Path $owner) { Remove-Item $venv -Recurse -Force }
+            Run $uv @('--no-config','venv','--no-python-downloads','--python',$base,$venv)
+            New-Item -ItemType File -Path $owner -Force | Out-Null
         }
-        if (!(Test-Python $base)) { throw '没有找到兼容的 Python 3.13 x64。' }
-        # Only repair environments previously created by this installer.
-        if (Test-Path $owner) { Remove-Item $venv -Recurse -Force }
-        Run $uv @('--no-config','venv','--no-python-downloads','--python',$base,$venv)
-        New-Item -ItemType File -Path $owner -Force | Out-Null
+        Remove-Item $ready -Force -ErrorAction SilentlyContinue
+        Run $uv @('--no-config','pip','sync','--python',$python,'--only-binary',':all:','--strict',$lock)
+        Run $uv @('--no-config','pip','check','--python',$python)
+        Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string=''Easy Vote'').write_pdf()')
+        (Get-FileHash $lock -Algorithm SHA256).Hash | Set-Content $ready -Encoding ascii
     }
-    Remove-Item $ready -Force -ErrorAction SilentlyContinue
-    Run $uv @('--no-config','pip','sync','--python',$python,'--only-binary',':all:','--strict',$lock)
-    Run $uv @('--no-config','pip','check','--python',$python)
-    Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string=''Easy Vote'').write_pdf()')
-    (Get-FileHash $lock -Algorithm SHA256).Hash | Set-Content $ready -Encoding ascii
-    Write-Host '安装完成。日常使用请双击 Start.bat。'
-    exit 0
-} catch {
-    Write-Host $_.Exception.Message -ForegroundColor Red
-    exit 1
-}
-)) { Write-Host '已取消。'; exit 0 }
-
-    if (!$node) { Install-Node; $node = Find-Node; if (!$node) { throw 'Node.js 安装失败' } }
-    if (!$uv) { Install-UV; $uv = Find-UV; if (!$uv) { throw 'uv 安装失败' } }
-    if (!(Test-Python $python)) {
-        $base = Find-Python $uv
-        if (!$base) {
-            Run $uv @('--no-config','python','install','3.13','--no-bin','--no-registry')
-            $base = Probe $uv @('--no-config','python','find','--managed-python','--no-python-downloads','3.13')
-        }
-        if (!(Test-Python $base)) { throw '没有找到兼容的 Python 3.13 x64。' }
-        # Only repair environments previously created by this installer.
-        if (Test-Path $owner) { Remove-Item $venv -Recurse -Force }
-        Run $uv @('--no-config','venv','--no-python-downloads','--python',$base,$venv)
-        New-Item -ItemType File -Path $owner -Force | Out-Null
-    }
-    Remove-Item $ready -Force -ErrorAction SilentlyContinue
-    Run $uv @('--no-config','pip','sync','--python',$python,'--only-binary',':all:','--strict',$lock)
-    Run $uv @('--no-config','pip','check','--python',$python)
-    Run $python @('-I','-c','import pymupdf,lxml,requests; from weasyprint import HTML; HTML(string=''Easy Vote'').write_pdf()')
-    (Get-FileHash $lock -Algorithm SHA256).Hash | Set-Content $ready -Encoding ascii
-    Write-Host '安装完成。日常使用请双击 Start.bat。'
+    Write-Host '环境配置完成。'
+    if ($Mode -eq 'Start') { Start-App $node }
     exit 0
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

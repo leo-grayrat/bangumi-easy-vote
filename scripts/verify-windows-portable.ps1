@@ -22,12 +22,12 @@ try {
     Push-Location $existing
     try {
         $env:PATH = "$(Split-Path $systemNode);$(Split-Path $systemPython);$env:SystemRoot\System32;$env:SystemRoot"
-        & cmd.exe /d /c Install.bat -Yes
+        & $systemNode (Join-Path $repo 'tests/portable-launcher-smoke.mjs') $existing --first-launch
         if (Test-Path 'runtime/node/node.exe') { throw 'Compatible Node.js was not reused' }
         if (Test-Path 'runtime/managed-python') {
             if (Get-ChildItem 'runtime/managed-python' -Directory -ErrorAction SilentlyContinue) { throw 'Compatible Python was not reused' }
         }
-        & cmd.exe /d /c Install.bat -Yes
+        & $systemNode (Join-Path $repo 'tests/portable-launcher-smoke.mjs') $existing
     } finally { Pop-Location }
 
     # Incompatible external runtimes must be left unchanged. Hide the runner's
@@ -48,11 +48,11 @@ try {
         New-Item -ItemType Directory '.venv' | Out-Null
         Set-Content '.venv/foreign.txt' 'keep me'
         $PSNativeCommandUseErrorActionPreference = $false
-        & cmd.exe /d /c Install.bat -Yes
+        & cmd.exe /d /c Start.bat -Yes -NoBrowser
         if ($LASTEXITCODE -eq 0 -or (Get-Content '.venv/foreign.txt') -ne 'keep me') { throw 'Foreign venv not protected' }
         $PSNativeCommandUseErrorActionPreference = $true
         Remove-Item '.venv' -Recurse -Force
-        & cmd.exe /d /c Install.bat -Yes
+        & $systemNode (Join-Path $repo 'tests/portable-launcher-smoke.mjs') $root --first-launch
         $node = Join-Path $runtime 'node/node.exe'
         $python = Join-Path $root '.venv/Scripts/python.exe'
         if (!(Test-Path $node)) { throw 'Missing private Node.js' }
@@ -60,11 +60,13 @@ try {
         if ((Get-FileHash $oldNode).Hash -ne $oldNodeHash -or (Get-FileHash $oldPython).Hash -ne $oldPythonHash) { throw 'External runtime modified' }
         $nodeTime = (Get-Item $node).LastWriteTimeUtc
         $pythonTime = (Get-Item $python).LastWriteTimeUtc
-        & cmd.exe /d /c Install.bat -Yes
+        $readyTime = (Get-Item (Join-Path $root '.venv/.easyvote-ready')).LastWriteTimeUtc
+        & $node (Join-Path $repo 'tests/portable-launcher-smoke.mjs') $root
+        if ((Get-Item (Join-Path $root '.venv/.easyvote-ready')).LastWriteTimeUtc -ne $readyTime) { throw 'Normal startup repeated installation' }
         if ((Get-Item $node).LastWriteTimeUtc -ne $nodeTime -or (Get-Item $python).LastWriteTimeUtc -ne $pythonTime) {
             throw 'Repeat installation replaced an existing runtime'
         }
-        & $node (Join-Path $repo 'tests/portable-launcher-smoke.mjs') $root
+        & cmd.exe /d /c Install.bat -Yes
         $dll = Join-Path $runtime 'pango/bin'
         $env:BANGUMI_VOTE_PYTHON = $python
         $env:WEASYPRINT_DLL_DIRECTORIES = $dll

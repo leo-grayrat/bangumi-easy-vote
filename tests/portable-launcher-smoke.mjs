@@ -5,7 +5,10 @@ import path from 'node:path';
 
 const root = path.resolve(process.argv[2]);
 const cmd = path.join(process.env.SystemRoot, 'System32', 'cmd.exe');
-const child = spawn(cmd, ['/d','/c','Start.bat','-NoBrowser'], {
+const first = process.argv.includes('--first-launch');
+const args = ['/d','/c','Start.bat','-NoBrowser'];
+if (first) args.push('-Yes');
+const child = spawn(cmd, args, {
   cwd: root,
   env: {...process.env, BANGUMI_VOTE_PORT:'0'},
   stdio: ['ignore','pipe','pipe'],
@@ -14,7 +17,7 @@ const child = spawn(cmd, ['/d','/c','Start.bat','-NoBrowser'], {
 let output = '';
 try {
   const origin = await new Promise((resolve,reject) => {
-    const timer = setTimeout(() => reject(new Error('Launcher timed out: ' + output)), 30000);
+    const timer = setTimeout(() => reject(new Error('Launcher timed out: ' + output)), first ? 300000 : 30000);
     const append = chunk => {
       output += chunk.toString('utf8');
       const match = output.match(/127\.0\.0\.1:(\d+)\//);
@@ -32,7 +35,7 @@ try {
     assert.ok(response.ok, route+' HTTP '+response.status);
     assert.ok((await response.arrayBuffer()).byteLength>0,route);
   }
-  console.log('Portable Start.bat and all six samples passed');
+  console.log((first ? 'First-launch installation' : 'Subsequent Start.bat') + ' and all six samples passed');
 } finally {
   if (child.exitCode === null && child.pid) {
     const done = once(child,'exit');
