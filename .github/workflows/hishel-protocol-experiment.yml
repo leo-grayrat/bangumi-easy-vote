@@ -1,0 +1,17 @@
+name: Hishel protocol experiment
+on:
+  push:
+    branches: [experiment/hishel-protocol]
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install 'hishel[requests]==2.0.0' 'requests>=2.32,<3'
+      - run: python tests/hishel-protocol-experiment.py
