@@ -13,14 +13,11 @@ import hashlib
 import shutil
 import threading
 import time
-import sqlite3
 import os
 import ipaddress
 import socket
 import logging
 from contextlib import contextmanager
-from requests.structures import CaseInsensitiveDict
-from yuc_public_cache import PublicCache
 from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
 import unicodedata
 from urllib.parse import urljoin, urlsplit
@@ -68,29 +65,18 @@ def send_resource_request(adapter, request, **kwargs):
 
 class Resources(URLFetcher):
     """Bounded, deduplicated per-import cache and reusable HTTP connections."""
-    def __init__(self, directory, public_directory=None, source_url=None):
+    def __init__(self, directory, source_url=None):
         super().__init__(allowed_protocols=("data",))
         self.directory = directory
         directory.mkdir()
         self.inflight = {}
         self.lock = threading.Lock()
         self.total_bytes = 0
-        self.public_urls = set()
-        self.visual_urls = set()
         self.source_url = source_url
         self.checked_hosts = set()
         self.local = threading.local()
         self.sessions = []
         self.profile = {"requests": [], "phases": {}}
-        try:
-            self.public = PublicCache(public_directory)
-        except (OSError, sqlite3.Error):
-            self.public = PublicCache(None)
-
-    def mark_public(self, urls):
-        with self.lock:
-            self.public_urls.update(urls)
-
     def session(self):
         if not hasattr(self.local, "session"):
             session = requests.Session()
@@ -125,21 +111,14 @@ class Resources(URLFetcher):
             self.checked_hosts.add(key)
 
     @contextmanager
-    def response(self,url,cached):
+    def response(self,url):
         """Follow redirects without Requests' automatic intermediate-body read."""
         session = self.session()
         current = url
         for hop in range(6):
             self.check_target(current)
-            headers = {}
-            if cached and current == cached[2]:
-                previous = CaseInsensitiveDict(cached[3])
-                if previous.get("ETag"):
-                    headers["If-None-Match"] = previous["ETag"]
-                if previous.get("Last-Modified"):
-                    headers["If-Modified-Since"] = previous["Last-Modified"]
             session.cookies.clear()
-            request = session.prepare_request(requests.Request("GET",current,headers=headers))
+            request = session.prepare_request(requests.Request("GET",current))
             # Sending through the adapter avoids Session.send's redirect
             # preparation, which reads the body even with allow_redirects=False.
             proxies = requests.utils.get_environ_proxies(current)
@@ -151,7 +130,7 @@ class Resources(URLFetcher):
                 if response.is_redirect:
                     current = urljoin(current,response.headers["Location"])
                     continue
-                if response.status_code == 304 and (not cached or response.url != cached[2] or not headers):
+                if response.status_code == 304:
                     raise ValueError("资源返回了无效的 304 响应")
                 yield response
                 return
@@ -200,52 +179,11 @@ class Resources(URLFetcher):
                 raise ValueError("资源内容为空")
         try:
             self.check_target(url)
-            public = (urlsplit(url).scheme == "https" and url in self.public_urls
-                      and url not in self.visual_urls)
-            cached = None
-            if public:
-                try:
-                    cached = self.public.get(url)
-                except (OSError, sqlite3.Error):
-                    pass
-            # Cache only direct, anonymous CSS/font responses. Older redirected
-            # cache rows cannot be reused under this policy.
-            if cached and (cached[2] != url or not self.cacheable_type(cached[1])):
-                cached = None
-            if cached and cached[4] > time.time():
-                body, mime, final, _, _ = cached
-                save_blocks((body,))
-                origin = "fresh-cache"
-            else:
-                request_started = time.monotonic()
-                with self.response(url,cached) as response:
-                    response_time = time.time()
-                    response_delay = time.monotonic() - request_started
-                    if response.status_code == 304 and cached:
-                        body, mime, final, old_headers, _ = cached
-                        merged = CaseInsensitiveDict(old_headers)
-                        merged.update(response.headers)
-                        save_blocks((body,))
-                        origin = "revalidated-cache"
-                        store_headers = merged
-                    else:
-                        response.raise_for_status()
-                        mime = response.headers.get("Content-Type","")
-                        final = response.url
-                        save_blocks(response.iter_content(chunk_size=65536))
-                        store_headers = response.headers
-                    if public:
-                        try:
-                            if (final != url or not self.cacheable_type(mime)
-                                or response.request.headers.get("Authorization")
-                                or response.request.headers.get("Cookie")
-                                or response.headers.get("Set-Cookie")):
-                                self.public.delete(url)
-                            else:
-                                self.public.put(url, filename.read_bytes(), mime, final, store_headers,
-                                                response_time=response_time, response_delay=response_delay)
-                        except (OSError, sqlite3.Error):
-                            pass
+            with self.response(url) as response:
+                response.raise_for_status()
+                mime = response.headers.get("Content-Type","")
+                final = response.url
+                save_blocks(response.iter_content(chunk_size=65536))
             result = (filename, mime, final)
             future.set_result(result)
             return result
@@ -267,13 +205,6 @@ class Resources(URLFetcher):
             with self.lock:
                 self.profile["requests"].append({"url":url, "origin":origin, "bytes":reserved,
                                                   "mime":mime, "seconds":round(time.monotonic()-started,6)})
-
-    @staticmethod
-    def cacheable_type(content_type):
-        mime = media_type(content_type)
-        return mime == "text/css" or mime.startswith("font/") or mime in {
-            "application/font-woff","application/font-woff2","application/x-font-ttf",
-            "application/x-font-opentype","application/vnd.ms-fontobject"}
 
     def fetch(self, url, headers=None):
         if url.startswith("data:"):
@@ -507,7 +438,7 @@ def render_results(request, parsed=None):
     output = pathlib.Path(request["outputDirectory"])
     started = time.monotonic()
     doc, cards = parsed if parsed is not None else parse_source(request["sourceHtml"], url)
-    resources = Resources(output / "resources", request.get("publicCacheDirectory"), url)
+    resources = Resources(output / "resources", source_url=url)
     try:
         resources.timing("parse_source", started)
         started = time.monotonic()
@@ -526,7 +457,6 @@ def render_results(request, parsed=None):
             except Exception as error:
                 yield {"index": index, "status": "error", "message": str(error)}
 
-        resources.visual_urls = {j["visual_url"] for j in jobs}
         resources.timing("prepare_cards", started)
 
         def download(address):
@@ -552,7 +482,7 @@ def render_results(request, parsed=None):
             skipped = select_stylesheets(doc,[j["pair"] for j in jobs])
             resources.profile["skipped_stylesheets"] = sorted(skipped)
             addresses = stylesheet_urls(doc)
-            resources.mark_public(addresses)
+
             style_futures = [pool.submit(download, address) for address in addresses]
             sheets = []
             missing = []
@@ -571,7 +501,7 @@ def render_results(request, parsed=None):
             for node in doc.xpath("//style"):
                 sheets.append(((node.text or "").encode("utf-8"),url,"utf-8"))
             dependencies = font_urls(sheets)
-            resources.mark_public(dependencies)
+
             font_futures = [pool.submit(download,address) for address in dependencies]
             visual_futures = submit_visuals(pool, chunks[0])
             resources.timing("discover_styles_fonts", started)
