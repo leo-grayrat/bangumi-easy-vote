@@ -83,7 +83,7 @@ def import_events(root, source_url, entries):
         try:
             source_file, _, final_url = source_resources.get(source_url)
             validate_source(final_url)
-            source = source_file.read_bytes()
+            source = source_file.read_text(encoding="utf-8")
             doc, cards = parse_source(source, final_url)
         finally:
             source_resources.close()

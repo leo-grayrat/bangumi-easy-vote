@@ -4,11 +4,11 @@ import pathlib
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from server import create_app
-from yuc_importer import catalog_for,match_title
+from yuc_importer import catalog_for,match_title,import_events
 from yuc_renderer import parse_source
 
 class ServerTests(unittest.TestCase):
@@ -58,6 +58,31 @@ class ServerTests(unittest.TestCase):
         catalog = catalog_for(cards)
         self.assertEqual(len(catalog),1)
         self.assertEqual(match_title(catalog,"A&B第二季")[1],"A & B 第二季")
+
+    def test_import_passes_matched_node_and_preserves_events(self):
+        source = self.root / "source.html"
+        source.write_text("<html><body><article><div><img src='/a.png' width='180'></div>"
+                          "<div><table width='500'><tr><td><p class='title_cn_r'>Card</p>"
+                          "</td></tr></table></div></article></body></html>",encoding="utf-8")
+        url = "https://yuc.wiki/202607/"
+        resource = Mock()
+        resource.get.return_value = (source,"text/html",url)
+        def render(request,parsed):
+            self.assertIs(request["jobs"][0]["card"],parsed[1]["card"][0])
+            output = pathlib.Path(request["outputDirectory"])
+            (output/"1.visual").write_bytes(b"visual")
+            (output/"1.png").write_bytes(b"card")
+            yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png"}
+        with patch("yuc_importer.Resources",return_value=resource), \
+             patch("yuc_importer.render_results",side_effect=render):
+            events = list(import_events(self.root,url,[{"entryId":"missing","title":"Absent"},
+                                                       {"entryId":"a","title":"Card"}]))
+        self.assertEqual([e["type"] for e in events],
+            ["catalog","entry-start","entry-result","entry-start","entry-result","complete"])
+        results = events[-1]["result"]["results"]
+        self.assertEqual([r["status"] for r in results],["not-found","ok"])
+        self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
+        resource.close.assert_called_once()
 
     def test_stream_contract(self):
         request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}

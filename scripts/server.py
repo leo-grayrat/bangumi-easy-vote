@@ -171,7 +171,7 @@ def create_app(root=None):
                     yield json.dumps(event,ensure_ascii=False)+"\n"
             except Exception as error:
                 yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"
-        return Response(generate(),mimetype="application/x-ndjson")
+        return Response(generate(),content_type="application/x-ndjson; charset=utf-8")
 
     @app.post("/api/yuc/import")
     def import_batch():
