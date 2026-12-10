@@ -54,28 +54,6 @@ function findUV() {
   });
 }
 
-function findManagedPython() {
-  if (!fs.existsSync(managedPython)) return undefined;
-  return fs.readdirSync(managedPython, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && /^cpython-3\.13\.\d+-windows-x86_64-none$/.test(entry.name))
-    .sort((a, b) => Number(b.name.split('.')[2].split('-')[0]) - Number(a.name.split('.')[2].split('-')[0]))
-    .flatMap(entry => {
-      const dir = path.join(managedPython, entry.name);
-      return [path.join(dir, 'python.exe'), path.join(dir, 'install', 'python.exe')];
-    })
-    .find(compatiblePython);
-}
-
-function findPython(uv) {
-  const system = onPath('python.exe').find(compatiblePython);
-  if (system) return system;
-  if (uv) {
-    const candidate = probe(uv, ['--no-config', 'python', 'find', '--system', '--no-python-downloads', '3.13']);
-    if (compatiblePython(candidate)) return candidate;
-  }
-  return findManagedPython();
-}
-
 function setEnvironment() {
   for (const key of Object.keys(process.env)) {
     if (/^(PYTHONHOME|PYTHONPATH|VIRTUAL_ENV|CONDA_PREFIX|UV_SYSTEM_PYTHON|UV_TARGET|UV_PREFIX|UV_PYTHON|UV_PROJECT_ENVIRONMENT|UV_BREAK_SYSTEM_PACKAGES|UV_VENV_CLEAR|UV_VENV_SEED)$/i.test(key)) delete process.env[key];
@@ -87,6 +65,7 @@ function setEnvironment() {
     UV_PYTHON_INSTALL_REGISTRY: '0',
     UV_PYTHON_INSTALL_BIN: '0',
     UV_PYTHON_PREFERENCE: 'system',
+    UV_PYTHON_DOWNLOADS: 'automatic',
     BANGUMI_VOTE_PYTHON: python,
     WEASYPRINT_DLL_DIRECTORIES: path.join(pango, 'bin'),
     FONTCONFIG_PATH: path.join(pango, 'etc', 'fonts'),
@@ -128,11 +107,10 @@ async function main() {
     && fs.readFileSync(ready, 'utf8').trim() === lockHash;
   if (!configured || repair) {
     let uv = findUV();
-    let base = compatiblePython(python) ? python : findPython(uv);
     console.log('Bangumi Easy Vote 环境配置');
     console.log('[已有] Node.js: ' + process.execPath);
     console.log(uv ? '[已有] uv: ' + uv : '[待下载] uv -> runtime/tools');
-    console.log(base ? '[已有] Python: ' + base : '[待检测/安装] Python 3.13 x64 -> runtime/managed-python');
+    console.log('[待检查] Python 3.13 x64（uv 优先使用已有解释器，缺失时自动下载）');
     console.log('[待配置] .venv 与锁定依赖');
     console.log('[就绪] Pango 排版运行库');
     console.log('仅配置项目目录和 uv 下载缓存，不修改系统 PATH 或全局 Python 包。');
@@ -144,17 +122,11 @@ async function main() {
     }
     uv ||= installUV();
     if (!compatiblePython(python)) {
-      base = findPython(uv);
-      if (!base) {
-        run(uv, ['--no-config', 'python', 'install', '3.13', '--no-bin', '--no-registry']);
-        base = findManagedPython();
-      }
-      if (!compatiblePython(base)) throw new Error('找不到兼容的 Python 3.13 x64，请检查 ' + managedPython);
-      console.log('使用 Python: ' + base);
       if (fs.existsSync(owner)) fs.rmSync(venv, { recursive: true, force: true });
       fs.mkdirSync(venv, { recursive: true });
       fs.writeFileSync(owner, '');
-      run(uv, ['--no-config', 'venv', '--allow-existing', '--no-python-downloads', '--python', base, venv]);
+      // uv handles discovery, download and venv creation in one command.
+      run(uv, ['--no-config', 'venv', '--allow-existing', '--python', 'cpython-3.13-windows-x86_64-none', venv]);
     }
     fs.rmSync(ready, { force: true });
     run(uv, ['--no-config', 'pip', 'sync', '--python', python, '--only-binary', ':all:', '--strict', lock]);
