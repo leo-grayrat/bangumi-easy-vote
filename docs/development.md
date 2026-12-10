@@ -45,10 +45,12 @@ node tests/yuc-live-validation.mjs 202607 sample
 
 ## Windows 安装包
 
-Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、字体配置、许可材料，不预装 Node.js、Python、uv 或 Python 第三方包。双击 Start.bat，首次启动或依赖变更时确认安装计划后复用本机 Node.js 20+、CPython 3.13 x64 和兼容 uv；缺少时使用官方发行包和 uv 的 Python 管理功能，安装位置为 runtime/。Python 依赖按 scripts/yuc-renderer-requirements.lock 同步到本项目创建的 .venv。不会覆盖已有的非本项目虚拟环境，不修改全局 PATH。环境就绪后 Start.bat 直接启动，不重复安装；Install.bat 保留为手动修复入口。
+Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、字体配置、许可材料，不预装 Node.js、Python、uv 或 Python 第三方包。双击 Start.bat，首次启动或依赖变更时确认安装计划后复用本机 Node.js 20+、CPython 3.13 x64 和兼容 uv；缺少时使用官方发行包和 uv 的 Python 管理功能，安装位置为 runtime/。Python 依赖按 scripts/yuc-renderer-requirements.lock 同步到本项目创建的 .venv。不会覆盖已有的非本项目虚拟环境，不修改全局 PATH。环境就绪后 Start.bat 直接启动，不重复安装；如需手动修复，运行 `Start.bat --repair`。
+
+启动入口仅负责获取 Node.js；后续逻辑由 `scripts/launch.mjs` 和 uv 完成。构建与验证分别由 `scripts/build-windows.py`、`scripts/verify-windows.py` 完成。
 
 构建：Windows Actions 安装 MSYS2 UCRT64 Pango，使用构建专用 pefile 检查 DLL 依赖，按实际收集的原生软件包提供对应源码。推送版本标签 v* 后生成草稿 Release。安装包及对应源码包分别发布，并提供 SHA256 校验值。
 
 项目采用 AGPL-3.0。随包原生库的实际版本及许可见 runtime/DEPENDENCY-LICENSES.md，对应源码见 runtime/SOURCES.json。Python、Node.js、uv 由使用者直接从上游获取或复用；Python 软件包许可保留在安装后的 .venv 中。
 
-更新时保留原目录的 .venv、runtime 中已下载的运行环境、.local 和 exports。移动目录或升级依赖后直接启动即可；如需手动同步或修复依赖，可运行 Install.bat。
+更新时保留原目录的 .venv、runtime 中已下载的运行环境、.local 和 exports。移动目录或升级依赖后直接启动即可；如需手动同步或修复依赖，可运行 `Start.bat --repair`。

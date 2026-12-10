@@ -6,8 +6,9 @@ import path from 'node:path';
 const root = path.resolve(process.argv[2]);
 const cmd = path.join(process.env.SystemRoot, 'System32', 'cmd.exe');
 const first = process.argv.includes('--first-launch');
-const args = ['/d','/c','Start.bat','-NoBrowser'];
-if (first) args.push('-Yes');
+const args = ['/d','/c','Start.bat'];
+if (first) args.push('--yes');
+args.push('--no-browser');
 const child = spawn(cmd, args, {
   cwd: root,
   env: {...process.env, BANGUMI_VOTE_PORT:'0'},
