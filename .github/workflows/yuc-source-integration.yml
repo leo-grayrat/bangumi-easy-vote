@@ -1,14 +1,11 @@
 name: YUC source renderer integration
 on:
   push:
-    branches: [master, refactor/yuc-weasyprint-only]
-  pull_request:
-    branches: [master]
-    paths:
-      - 'scripts/yuc*'
-      - 'tests/yuc*'
-      - '.github/workflows/yuc-source-integration.yml'
+    branches: [master, 'validate/**']
   workflow_dispatch:
+concurrency:
+  group: yuc-full-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 env:

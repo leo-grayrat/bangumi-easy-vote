@@ -1,7 +1,7 @@
 name: Windows portable release
 on:
   push:
-    branches: [master]
+    branches: [master, 'validate/**']
   workflow_dispatch:
 permissions:
   contents: read
