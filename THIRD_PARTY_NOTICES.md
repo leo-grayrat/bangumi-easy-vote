@@ -161,4 +161,4 @@ Pango、GLib 等采用 LGPL；实际随包组件及许可见原生库清单。�
 | `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |
 | `Bangumi-Easy-Vote-corresponding-source.zip` | 同一发布页面提供的项目源码及随包原生库对应源码、构建材料 |
 
-安装包及对应源码包由 Windows 发布流程构建。
+发布与构建方式见 [开发文档](docs/development.md)。
