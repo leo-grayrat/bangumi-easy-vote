@@ -1,0 +1,207 @@
+"""Local HTTP API; Flask handles routing, body parsing and file responses."""
+import argparse
+import json
+import os
+import pathlib
+import re
+import threading
+import webbrowser
+
+from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
+from werkzeug.exceptions import HTTPException
+import requests
+
+import poster_store as store
+import tmdb_client as tmdb
+from yuc_importer import import_events, normalize_entries, validate_source
+
+PUBLIC_FILES = {"index.html","images.html","poster.html","bangumi-components.css","styles.css",
+                "poster.css","form-import-findings.md"}
+SAMPLE_FILES = {"sample.json","sample-black.json","sample-controversy.json","sample-favorite.json",
+                "sample-midseason-change.json","sample-bgm-deviation.json"}
+TMDB_SIZES = {"w185","w300","w500","w780","w1280","original"}
+
+def create_app(root=None):
+    root = pathlib.Path(root or pathlib.Path(__file__).resolve().parents[1]).resolve()
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 128*1024
+    app.json.ensure_ascii = False
+    # PyMuPDF and WeasyPrint's global logging handler are not safe for concurrent imports.
+    import_lock = threading.Lock()
+
+    @app.after_request
+    def headers(response):
+        response.headers.setdefault("Cache-Control","no-store")
+        response.headers.setdefault("X-Content-Type-Options","nosniff")
+        return response
+
+    @app.errorhandler(ValueError)
+    def bad_input(error):
+        return jsonify(error=str(error)),400
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        if request.path.startswith("/api/"):
+            return jsonify(error=error.description),error.code
+        return error
+
+    def body(limit=128*1024):
+        request.max_content_length = limit
+        value = request.get_json()
+        if not isinstance(value,dict):
+            raise ValueError("请求不是有效的 JSON 对象。")
+        return value
+
+    def local_file(directory,name,cache=False):
+        response = send_from_directory(directory,name,conditional=False)
+        response.headers["Cache-Control"] = "private, max-age=3600" if cache else "no-store"
+        return response
+
+    @app.get("/")
+    def index():
+        return local_file(root,"index.html")
+
+    @app.get("/<name>")
+    def public_file(name):
+        if name not in PUBLIC_FILES:
+            abort(404)
+        return local_file(root,name)
+
+    @app.get("/src/<name>")
+    def frontend_module(name):
+        if not re.fullmatch(r"[a-z0-9-]+\.js",name,re.I):
+            abort(404)
+        return local_file(root / "src",name)
+
+    @app.get("/tools/ranking-poster/<name>")
+    def sample(name):
+        if name not in SAMPLE_FILES:
+            abort(404)
+        return local_file(root / "tools" / "ranking-poster",name)
+
+    @app.get("/exports/<season>/<path:name>")
+    def export_file(season,name):
+        if not re.fullmatch(r"(?:20\d{4}|yuc-export)",season) or "\\" in name:
+            abort(404)
+        return local_file(root / "exports" / season,name)
+
+    @app.post("/api/poster/assets")
+    def upload():
+        request.max_content_length = 25*1024*1024
+        asset = store.save_asset(root,request.args.get("scope",""),request.args.get("filename",""),
+                                 request.content_type or "",request.args.get("source","local"),request.get_data())
+        return jsonify(asset=asset),201
+
+    @app.route("/api/poster/assets/<scope>/<asset_id>",methods=["GET","DELETE"])
+    def poster_asset(scope,asset_id):
+        path = store.asset_path(root,scope,asset_id)
+        if request.method == "DELETE":
+            try:
+                path.unlink()
+                deleted = True
+            except FileNotFoundError:
+                deleted = False
+            return jsonify(deleted=deleted)
+        return local_file(path.parent,path.name,cache=True)
+
+    @app.route("/api/poster/state",methods=["GET","PUT"])
+    def state():
+        scope,mode = request.args.get("scope",""),request.args.get("mode","")
+        if request.method == "GET":
+            return jsonify(project=store.load_state(root,scope,mode))
+        project = body(1024*1024).get("project")
+        if not isinstance(project,dict):
+            raise ValueError("缺少海报项目数据。")
+        return jsonify(stored=store.save_state(root,scope,mode,project))
+
+    @app.route("/api/poster/visuals",methods=["GET","PUT"])
+    def visuals():
+        scope = request.args.get("scope","")
+        if request.method == "GET":
+            return jsonify(visuals=store.load_visuals(root,scope))
+        return jsonify(stored=store.save_visuals(root,scope,body(1024*1024).get("visuals")))
+
+    @app.post("/api/tmdb/search")
+    def tmdb_search():
+        data = body()
+        return jsonify(results=tmdb.search(data.get("query"),data.get("credential")))
+
+    @app.post("/api/tmdb/assets")
+    def tmdb_artwork():
+        data = body()
+        return jsonify(tmdb.artwork(data.get("seriesId"),data.get("credential")))
+
+    @app.get("/api/tmdb/image")
+    def tmdb_image():
+        name = request.args.get("path","")
+        size = request.args.get("size","w780")
+        if not re.fullmatch(r"/[a-z0-9._/-]+\.(?:jpe?g|png|webp)",name,re.I) or size not in TMDB_SIZES or ".." in name.split("/"):
+            raise ValueError("TMDB 图片路径或尺寸无效。")
+        try:
+            with requests.get(f"https://image.tmdb.org/t/p/{size}{name}",timeout=(10,25),
+                              stream=True,allow_redirects=False) as upstream:
+                if not upstream.ok or upstream.is_redirect:
+                    return jsonify(error=f"TMDB 图片请求失败（HTTP {upstream.status_code}）。"),upstream.status_code if not upstream.is_redirect else 502
+                data = bytearray()
+                for chunk in upstream.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data)>25*1024*1024:
+                        raise ValueError("TMDB 图片超过 25 MiB。")
+                return Response(bytes(data),content_type=upstream.headers.get("Content-Type","application/octet-stream"),
+                                headers={"Cache-Control":"private, max-age=3600"})
+        except requests.RequestException:
+            return jsonify(error="TMDB 图片代理失败。"),502
+
+    def events(data):
+        source = data.get("sourceUrl")
+        validate_source(source)
+        entries = normalize_entries(data)
+        with import_lock:
+            yield from import_events(root,source,entries)
+
+    @app.post("/api/yuc/import-stream")
+    def import_stream():
+        data = body()
+        validate_source(data.get("sourceUrl"))
+        normalize_entries(data)
+        @stream_with_context
+        def generate():
+            try:
+                for event in events(data):
+                    yield json.dumps(event,ensure_ascii=False)+"\n"
+            except Exception as error:
+                yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"
+        return Response(generate(),mimetype="application/x-ndjson")
+
+    @app.post("/api/yuc/import")
+    def import_batch():
+        data = body()
+        try:
+            for event in events(data):
+                if event["type"] == "complete":
+                    return jsonify(event["result"])
+        except Exception as error:
+            return jsonify(error=str(error)),500
+        return jsonify(error="导入未完成。"),500
+
+    return app
+
+def main():
+    from waitress import create_server
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port",type=int,default=int(os.environ.get("BANGUMI_VOTE_PORT","4173")))
+    parser.add_argument("--root",type=pathlib.Path)
+    parser.add_argument("--no-browser",action="store_true")
+    args = parser.parse_args()
+    server = create_server(create_app(args.root),host="127.0.0.1",port=args.port,threads=4)
+    url = f"http://127.0.0.1:{server.effective_port}/"
+    print("番组投票台："+url,flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.run()
+    finally:
+        server.close()
+
+if __name__ == "__main__":
+    main()
