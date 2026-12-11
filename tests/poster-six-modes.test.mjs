@@ -10,7 +10,7 @@ import {
   posterDisplayRows,
   serializePosterProject,
   trendState,
-} from '../src/poster-model.js';
+} from '../web/src/poster-model.js';
 
 async function source(path) {
   return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -181,12 +181,12 @@ test('new mode defaults use the agreed headers', () => {
 
 test('all six built-in samples normalize to exactly ten display rows with the new threshold structure', async () => {
   const samples = [
-    ['tools/ranking-poster/sample.json', 'red'],
-    ['tools/ranking-poster/sample-black.json', 'black'],
-    ['tools/ranking-poster/sample-favorite.json', 'favorite'],
-    ['tools/ranking-poster/sample-controversy.json', 'controversy'],
-    ['tools/ranking-poster/sample-midseason-change.json', 'midseason-change'],
-    ['tools/ranking-poster/sample-bgm-deviation.json', 'bgm-deviation'],
+    ['web/samples/sample.json', 'red'],
+    ['web/samples/sample-black.json', 'black'],
+    ['web/samples/sample-favorite.json', 'favorite'],
+    ['web/samples/sample-controversy.json', 'controversy'],
+    ['web/samples/sample-midseason-change.json', 'midseason-change'],
+    ['web/samples/sample-bgm-deviation.json', 'bgm-deviation'],
   ];
   const thresholdKeys = [
     'controversyDown',
@@ -208,7 +208,7 @@ test('all six built-in samples normalize to exactly ten display rows with the ne
 });
 
 test('midseason sample keeps the survey-period voter count, not the finale voter count', async () => {
-  const raw = JSON.parse(await source('tools/ranking-poster/sample-midseason-change.json'));
+  const raw = JSON.parse(await source('web/samples/sample-midseason-change.json'));
   const project = normalizePosterProject(raw);
   const byTitle = new Map(project.items.map((item) => [item.title, item]));
   assert.equal(byTitle.get('BanG Dream! YUME∞MITA').midseasonVoters, 8);
@@ -218,10 +218,10 @@ test('midseason sample keeps the survey-period voter count, not the finale voter
 
 test('browser source exposes six modes, two new samples, editable thresholds and midseason fields', async () => {
   const [page, editor, renderer, server] = await Promise.all([
-    source('poster.html'),
-    source('src/poster-editor.js'),
-    source('src/poster-renderer.js'),
-    source('scripts/server.py'),
+    source('web/poster.html'),
+    source('web/src/poster-editor.js'),
+    source('web/src/poster-renderer.js'),
+    source('server/server.py'),
   ]);
   assert.match(page, /option value="midseason-change">中期 → 完结<\/option>/);
   assert.match(page, /option value="bgm-deviation">BGM 偏差<\/option>/);

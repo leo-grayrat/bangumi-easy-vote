@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openProjectStore } from '../src/project-store.js';
+import { openProjectStore } from '../web/src/project-store.js';
 
 test('idb opens an existing version-1 database and preserves projects and image blobs', async () => {
   const db = await new Promise((resolve,reject) => {

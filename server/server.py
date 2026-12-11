@@ -17,7 +17,7 @@ import tmdb_client as tmdb
 from yuc_importer import import_events, normalize_entries, validate_source
 
 PUBLIC_FILES = {"index.html","images.html","poster.html","bangumi-components.css","styles.css",
-                "poster.css","form-import-findings.md"}
+                "poster.css"}
 SAMPLE_FILES = {"sample.json","sample-black.json","sample-controversy.json","sample-favorite.json",
                 "sample-midseason-change.json","sample-bgm-deviation.json"}
 TMDB_SIZES = {"w185","w300","w500","w780","w1280","original"}
@@ -54,39 +54,39 @@ def create_app(root=None):
         return value
 
     def local_file(directory,name,cache=False):
-        mime = {".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
+        mime = {".js":"text/javascript",".mjs":"text/javascript",".css":"text/css"}.get(pathlib.Path(name).suffix.lower())
         response = send_from_directory(directory,name,conditional=False,mimetype=mime)
         response.headers["Cache-Control"] = "private, max-age=3600" if cache else "no-store"
         return response
 
     @app.get("/")
     def index():
-        return local_file(root,"index.html")
+        return local_file(root / "web","index.html")
 
     @app.get("/<name>")
     def public_file(name):
         if name not in PUBLIC_FILES:
             abort(404)
-        return local_file(root,name)
+        return local_file(root / "web",name)
 
     @app.get("/src/<name>")
     def frontend_module(name):
         if not re.fullmatch(r"[a-z0-9-]+\.js",name,re.I):
             abort(404)
-        return local_file(root / "src",name)
+        return local_file(root / "web" / "src",name)
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
         allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
         if not allowed:
             abort(404)
-        return local_file(root / "src" / "vendor" / package,name)
+        return local_file(root / "web" / "src" / "vendor" / package,name)
 
-    @app.get("/tools/ranking-poster/<name>")
+    @app.get("/samples/<name>")
     def sample(name):
         if name not in SAMPLE_FILES:
             abort(404)
-        return local_file(root / "tools" / "ranking-poster",name)
+        return local_file(root / "web" / "samples",name)
 
     @app.get("/exports/<season>/<path:name>")
     def export_file(season,name):

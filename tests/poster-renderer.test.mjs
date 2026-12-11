@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {POSTER_LAYOUT, rowAtCanvasPoint} from '../src/poster-renderer.js';
+import {POSTER_LAYOUT, rowAtCanvasPoint} from '../web/src/poster-renderer.js';
 
 test('renderer geometry matches calibrated reference layout', () => {
   assert.equal(POSTER_LAYOUT.width, 1200);

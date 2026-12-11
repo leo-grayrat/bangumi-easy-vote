@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as model from '../../../src/poster-model.js';
+import * as model from '../../../web/src/poster-model.js';
 import {build,compare,joinData} from '../scripts/rankings.mjs';
 
 const modern = model.POSTER_MODES?.includes('midseason-change') ?? false;

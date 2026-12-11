@@ -10,9 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APPLICATION = (
     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "Start.bat",
-    "package.json", "package-lock.json", "index.html", "images.html", "poster.html",
-    "styles.css", "poster.css", "bangumi-components.css", "form-import-findings.md",
-    "src", "scripts", "tools/ranking-poster", "skills",
+    "package.json", "web", "server", "skills", "docs",
 )
 
 
@@ -43,9 +41,8 @@ def main():
         runtime = stage / "runtime"
         source = work / "corresponding-source"
         archive = work / "application.zip"
-        optional = subprocess.check_output(["git", "ls-tree", "--name-only", "HEAD", "--", "docs/development.md"], cwd=ROOT, text=True).splitlines()
         subprocess.run(["git", "archive", "--format=zip", f"--output={archive}",
-                        "HEAD", "--", *APPLICATION, *optional], cwd=ROOT, check=True)
+                        "HEAD", "--", *APPLICATION], cwd=ROOT, check=True)
         with zipfile.ZipFile(archive) as application:
             application.extractall(stage)
         for script, extra in [
