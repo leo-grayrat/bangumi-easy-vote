@@ -22,21 +22,26 @@ if not exist "runtime\.easyvote-setup-approved" (
   type nul > "runtime\.easyvote-setup-approved"
 )
 set "UV=%CD%\runtime\tools\uv.exe"
-if exist "%UV%" goto run
-where uv.exe >nul 2>&1
-if not errorlevel 1 (
+call :usable_uv
+if not errorlevel 1 goto run
+if not defined REFRESH (
   set "UV=uv.exe"
-  goto run
+  call :usable_uv
+  if not errorlevel 1 goto run
 )
+set "UV=%CD%\runtime\tools\uv.exe"
+if exist "%UV%" del /q "%UV%"
 set "WORK=runtime\uv-bootstrap"
-if not exist "%WORK%" mkdir "%WORK%"
+if exist "%WORK%" rmdir /s /q "%WORK%"
+mkdir "%WORK%" || goto fail
 if not exist "runtime\tools" mkdir "runtime\tools"
 "%SystemRoot%\System32\curl.exe" -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip" -o "%WORK%\uv.zip" || goto fail
 "%SystemRoot%\System32\certutil.exe" -hashfile "%WORK%\uv.zip" SHA256 > "%WORK%\sha256.txt" || goto fail
 findstr /i /l /c:"b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a" "%WORK%\sha256.txt" >nul || goto fail
 "%SystemRoot%\System32\tar.exe" -xf "%WORK%\uv.zip" -C "%WORK%" || goto fail
 for /r "%WORK%" %%F in (uv.exe) do if exist "%%F" copy /y "%%F" "%UV%" >nul
-if not exist "%UV%" goto fail
+call :usable_uv
+if errorlevel 1 goto fail
 for /r "%WORK%" %%F in (LICENSE* COPYING* NOTICE*) do if exist "%%F" copy /y "%%F" "runtime\tools\" >nul
 rmdir /s /q "%WORK%"
 :run
@@ -65,6 +70,14 @@ if defined REFRESH set "ARGS=--check"
 "%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements scripts/yuc-renderer-requirements.lock --no-build %REFRESH% python -X utf8 scripts/server.py %ARGS%
 if errorlevel 1 goto fail
 exit /b 0
+:usable_uv
+rem Check the required uv run interface without installing anything.
+"%UV%" run --help 2>nul | findstr /l /c:"--isolated" >nul
+if errorlevel 1 exit /b 1
+"%UV%" run --help 2>nul | findstr /l /c:"--with-requirements" >nul
+if errorlevel 1 exit /b 1
+"%UV%" run --help 2>nul | findstr /l /c:"--no-project" >nul
+exit /b %errorlevel%
 :fail
 echo Startup or environment setup failed. Try Start.bat --repair.
 if not defined CI pause

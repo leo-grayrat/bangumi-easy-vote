@@ -19,7 +19,7 @@ from yuc_dependencies import stylesheet_urls, select_stylesheets, media_type
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 
-import fitz
+import pymupdf as fitz
 import requests
 from lxml import etree, html
 import http_client

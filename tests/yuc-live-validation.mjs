@@ -13,7 +13,13 @@ assert.ok(['all', 'sample'].includes(mode));
 const sourceUrl = 'https://yuc.wiki/' + season + '/';
 const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const source = spawnSync(python, ['-X','utf8','-c',
-  'import sys,json,requests; sys.path.insert(0,"scripts"); from yuc_renderer import parse_source,UA; u=sys.argv[1]; r=requests.get(u,headers={"User-Agent":UA},timeout=30); r.raise_for_status(); print(json.dumps([{"title":c.title} for c in parse_source(r.text,r.url)[1]],ensure_ascii=False))',
+  'import sys,json,contextlib,requests\n'
+  + 'sys.path.insert(0,"scripts")\n'
+  + 'with contextlib.redirect_stdout(sys.stderr):\n'
+  + ' from yuc_renderer import parse_source,UA\n'
+  + ' u=sys.argv[1]; r=requests.get(u,headers={"User-Agent":UA},timeout=30); r.raise_for_status()\n'
+  + ' catalog=[{"title":c.title} for c in parse_source(r.text,r.url)[1]]\n'
+  + 'print(json.dumps(catalog,ensure_ascii=False))',
   sourceUrl], {encoding:'utf8',timeout:45000});
 assert.equal(source.status,0,source.stderr || String(source.error || 'catalog read failed'));
 const catalog = JSON.parse(source.stdout);

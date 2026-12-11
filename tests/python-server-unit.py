@@ -28,7 +28,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(response.status_code,201)
         asset = response.json["asset"]
         asset_url = "/api/poster/assets/project-demo/"+asset["assetId"]
-        self.assertEqual(self.client.get(asset_url).data,b"1234")
+        with self.client.get(asset_url) as restored:
+            self.assertEqual(restored.data,b"1234")
         self.assertEqual(self.client.delete(asset_url).json,{"deleted":True})
         self.assertEqual(self.client.get(asset_url).status_code,404)
         for mode in ("red","black","controversy","favorite","midseason-change","bgm-deviation"):
@@ -68,7 +69,7 @@ class ServerTests(unittest.TestCase):
                           "<div><table width='500'><tr><td><p class='title_cn_r'>Card</p>"
                           "</td></tr></table></div></article></body></html>",encoding="utf-8")
         url = "https://yuc.wiki/202607/"
-        resource = Mock()
+        resource = Mock(profile={})
         resource.get.return_value = (source,"text/html",url)
         def render(doc,source_url,selected,resources):
             index, card = selected[0]
@@ -87,8 +88,10 @@ class ServerTests(unittest.TestCase):
             ["catalog","entry-start","entry-result","entry-start","entry-result","complete"])
         results = events[-1]["result"]["results"]
         self.assertEqual([r["status"] for r in results],["not-found","ok"])
-        self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
-        self.assertEqual(self.client.get(results[1]["visual"]["url"]).data,b"visual")
+        with self.client.get(results[1]["infoCard"]["url"]) as response:
+            self.assertEqual(response.data,b"card")
+        with self.client.get(results[1]["visual"]["url"]) as response:
+            self.assertEqual(response.data,b"visual")
         resource.get.assert_called_once_with(url,persistent=False)
         resource.close.assert_called_once()
 
@@ -198,6 +201,20 @@ class ServerTests(unittest.TestCase):
         response.iter_content.return_value = iter([b"123",b"456"])
         with self.assertRaises(ValueError):
             list(http_client.bounded_blocks(response,5))
+
+    def test_concurrent_import_is_rejected_without_blocking_and_lock_released(self):
+        data = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
+        expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
+        with patch("server.import_events",side_effect=lambda *args:iter(expected)):
+            with self.client.post("/api/yuc/import-stream",json=data,buffered=False) as active:
+                self.assertEqual(active.status_code,200)
+                self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,409)
+                self.assertEqual(self.client.post("/api/yuc/import-stream",json=data).status_code,409)
+            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,200)
+        with patch("server.import_events",side_effect=RuntimeError("failed")):
+            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,500)
+        with patch("server.import_events",side_effect=lambda *args:iter(expected)):
+            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,200)
 
     def test_stream_contract(self):
         request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}

@@ -139,7 +139,11 @@ for name in ('libpango-1.0-0.dll','libfontconfig-1.dll'):
     buffer = ctypes.create_unicode_buffer(32768)
     assert kernel.GetModuleFileNameW(handle, buffer, len(buffer))
     assert pathlib.Path(buffer.value).resolve().is_relative_to(root), buffer.value
-assert pathlib.Path(pymupdf.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())
+cache = pathlib.Path(os.environ['UV_CACHE_DIR']).resolve()
+assert sys.prefix != sys.base_prefix, "Expected an isolated Python environment"
+for module in (pymupdf, lxml, requests):
+    location = pathlib.Path(module.__file__).resolve()
+    assert location.is_relative_to(cache), location
 """)
         shutil.copytree(ROOT / "tests", root / "tests")
         uv_run(root,env,node,"--test","tests/poster-page.test.mjs","tests/poster-renderer.test.mjs",

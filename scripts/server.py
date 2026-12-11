@@ -151,36 +151,55 @@ def create_app(root=None):
         except requests.RequestException:
             return jsonify(error="TMDB 图片代理失败。"),502
 
-    def events(data):
+    def import_input():
+        data = body()
         source = data.get("sourceUrl")
         validate_source(source)
-        entries = normalize_entries(data)
-        with import_lock:
-            yield from import_events(root,source,entries)
+        return source, normalize_entries(data)
 
     @app.post("/api/yuc/import-stream")
     def import_stream():
-        data = body()
-        validate_source(data.get("sourceUrl"))
-        normalize_entries(data)
+        source, entries = import_input()
+        if not import_lock.acquire(blocking=False):
+            return jsonify(error="已有 YUC 导入正在进行，请稍后重试。"),409
+
+        released = False
+        def release():
+            nonlocal released
+            if not released:
+                released = True
+                import_lock.release()
+
         @stream_with_context
         def generate():
             try:
-                for event in events(data):
+                for event in import_events(root,source,entries):
                     yield json.dumps(event,ensure_ascii=False)+"\n"
             except Exception as error:
                 yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"
-        return Response(generate(),content_type="application/x-ndjson; charset=utf-8")
+            finally:
+                release()
+        try:
+            response = Response(generate(),content_type="application/x-ndjson; charset=utf-8")
+            response.call_on_close(release)
+            return response
+        except BaseException:
+            release()
+            raise
 
     @app.post("/api/yuc/import")
     def import_batch():
-        data = body()
+        source, entries = import_input()
+        if not import_lock.acquire(blocking=False):
+            return jsonify(error="已有 YUC 导入正在进行，请稍后重试。"),409
         try:
-            for event in events(data):
+            for event in import_events(root,source,entries):
                 if event["type"] == "complete":
                     return jsonify(event["result"])
         except Exception as error:
             return jsonify(error=str(error)),500
+        finally:
+            import_lock.release()
         return jsonify(error="导入未完成。"),500
 
     return app
