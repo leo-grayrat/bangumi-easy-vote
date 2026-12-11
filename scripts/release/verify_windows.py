@@ -151,8 +151,8 @@ for module in (pymupdf, lxml, requests):
     assert location.is_relative_to(cache), location
 """)
         shutil.copytree(ROOT / "tests", root / "tests")
-        uv_run(root,env,node,"--test","tests/unit/poster-page.test.mjs","tests/unit/poster-renderer.test.mjs",
-               "tests/unit/poster-six-modes.test.mjs")
+        uv_run(root,env,node,"--test","tests/unit/poster-model.test.mjs","tests/unit/poster-renderer.test.mjs",
+               "tests/unit/poster-samples.test.mjs")
         uv_run(root,env,"python","-X","utf8","tests/unit/test_yuc_renderer.py")
         uv_run(root,env,"python","-X","utf8","tests/integration/test_yuc_renderer.py")
         uv_run(root,env,"python","-X","utf8","tests/unit/test_server.py")
