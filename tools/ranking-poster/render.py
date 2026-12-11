@@ -7,6 +7,7 @@ import base64
 import json
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -250,10 +251,10 @@ def trend_state(score: float, bgm_score: float, mode: str, thresholds: dict | No
     if mode not in {"red", "black", "bgm-deviation"}:
         raise ValueError("trend_state supports red, black and bgm-deviation")
     down, up = _score_thresholds(thresholds, mode)
-    delta = float(score) - float(bgm_score)
-    if delta >= up:
+    delta = Decimal(str(score)) - Decimal(str(bgm_score))
+    if delta >= Decimal(str(up)):
         return "up"
-    if delta < down:
+    if delta < Decimal(str(down)):
         return "down"
     return "flat"
 
@@ -262,10 +263,10 @@ def controversy_trend_state(std_dev: float, bgm_std_dev: float, thresholds: dict
     thresholds = thresholds or {}
     down = _threshold(thresholds, "controversy_down", DEFAULT_THRESHOLDS["controversyDown"])
     up = _threshold(thresholds, "controversy_up", DEFAULT_THRESHOLDS["controversyUp"])
-    delta = float(std_dev) - float(bgm_std_dev)
-    if delta >= up:
+    delta = Decimal(str(std_dev)) - Decimal(str(bgm_std_dev))
+    if delta >= Decimal(str(up)):
         return "up"
-    if delta <= down:
+    if delta <= Decimal(str(down)):
         return "down"
     return "flat"
 
@@ -286,10 +287,10 @@ def midseason_trend_state(score: float, midseason_score: float, thresholds: dict
     thresholds = thresholds or {}
     down = _threshold(thresholds, "midseason_down", DEFAULT_THRESHOLDS["midseasonDown"])
     up = _threshold(thresholds, "midseason_up", DEFAULT_THRESHOLDS["midseasonUp"])
-    delta = float(score) - float(midseason_score)
-    if delta > up:
+    delta = Decimal(str(score)) - Decimal(str(midseason_score))
+    if delta > Decimal(str(up)):
         return "up"
-    if delta < down:
+    if delta < Decimal(str(down)):
         return "down"
     return "flat"
 

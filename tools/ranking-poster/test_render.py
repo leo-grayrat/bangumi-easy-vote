@@ -81,6 +81,20 @@ class RenderBehaviorTests(unittest.TestCase):
                 "flat",
             )
 
+    def test_decimal_threshold_boundaries(self):
+        thresholds = {"scoreBgmDown":0.4,"scoreBgmUp":0.7}
+        for mode in ("red","black","bgm-deviation"):
+            self.assertEqual(render.trend_state(8.2,7.8,mode,thresholds),"flat")
+            self.assertEqual(render.trend_state(8.199999,7.8,mode,thresholds),"down")
+            self.assertEqual(render.trend_state(8.5,7.8,mode,thresholds),"up")
+        sd = {"controversyDown":-0.4,"controversyUp":0.4}
+        self.assertEqual(render.controversy_trend_state(1.2,0.8,sd),"up")
+        self.assertEqual(render.controversy_trend_state(0.8,1.2,sd),"down")
+        self.assertEqual(render.controversy_trend_state(1.199999,0.8,sd),"flat")
+        mid = {"midseasonDown":-0.4,"midseasonUp":0.4}
+        self.assertEqual(render.midseason_trend_state(8.2,7.8,mid),"flat")
+        self.assertEqual(render.midseason_trend_state(8.200001,7.8,mid),"up")
+
     def test_legacy_red_black_thresholds_are_still_read_when_new_fields_are_absent(self):
         self.assertEqual(
             render.trend_state(8.8, 8.0, "red", {"redDown": 0.4, "redUp": 1.0}),

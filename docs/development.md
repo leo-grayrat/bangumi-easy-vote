@@ -58,3 +58,8 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 ## 批量重构验收
 
 子 PR 可以先合入临时集成分支，快速检查覆盖单元测试与 Python 语法。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
+
+
+### 浏览器依赖
+
+固定版本的 idb 和 decimal.js 发行文件及许可证位于 `src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

@@ -95,6 +95,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | CPython | 3.13.17 | 本地服务、YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
 | uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
+### 浏览器依赖
+
+| 组件 | 版本 | 用途 | 上游许可及来源 |
+| --- | --- | --- | --- |
+| idb | 8.0.3 | IndexedDB Promise API、项目与图片存档 | [ISC](https://github.com/jakearchibald/idb) |
+| decimal.js | 10.6.0 | 评分差值及箭头阈值的十进制比较 | [MIT](https://github.com/MikeMcl/decimal.js) |
+
+原始发行文件和许可证保存在 `src/vendor/`，离线使用无需 CDN。开发测试使用 fake-indexeddb（Apache-2.0），不随浏览器应用分发。
+
 ### Python 直接依赖
 
 | 组件 | 版本（参考构建） | 用途 | 上游许可及来源 |

@@ -34,6 +34,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Install pinned frontend packages and prepare vendored modules
+        run: |
+          npm install --ignore-scripts
+          npm run vendor
+          node --input-type=module -e 'import fs from "node:fs"; for (const p of ["package-lock.json","src/vendor/idb/index.js","src/vendor/idb/wrap-idb-value.js","src/vendor/idb/LICENSE","src/vendor/decimal/decimal.mjs","src/vendor/decimal/LICENCE.md"]) { const b=fs.readFileSync(p).toString("base64"); for(let i=0;i<b.length;i+=4000) console.log("VENDOR_DATA "+p+" "+(i/4000)+" "+b.slice(i,i+4000)); }'
       - name: JavaScript unit tests
         run: |
           node --test tests/*.test.mjs
@@ -49,3 +54,4 @@ jobs:
           python tests/yuc-renderer-unit.py
           python tests/python-server-unit.py
           python tests/yuc-renderer-integration.py
+          python -m unittest discover -s tools/ranking-poster -p test_render.py

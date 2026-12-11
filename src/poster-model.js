@@ -1,3 +1,5 @@
+import Decimal from './vendor/decimal/decimal.mjs';
+
 let fallbackId = 0;
 
 export const POSTER_MODES = Object.freeze([
@@ -431,9 +433,9 @@ export function trendState(score, bgmScore, mode = 'red', thresholds = {}) {
     throw new Error("trendState supports only 'red', 'black' and 'bgm-deviation'");
   }
   const t = normalizeThresholds(thresholds, mode);
-  const delta = finite(score) - finite(bgmScore);
-  if (delta >= t.scoreBgmUp) return 'up';
-  if (delta < t.scoreBgmDown) return 'down';
+  const delta = new Decimal(finite(score)).minus(finite(bgmScore));
+  if (delta.gte(t.scoreBgmUp)) return 'up';
+  if (delta.lt(t.scoreBgmDown)) return 'down';
   return 'flat';
 }
 
@@ -441,9 +443,9 @@ export function controversyTrendState(stdDev, bgmStdDev, sectionOrThresholds = {
   if (bgmStdDev === null || bgmStdDev === undefined || bgmStdDev === '') return 'flat';
   const thresholds = typeof sectionOrThresholds === 'string' ? maybeThresholds : sectionOrThresholds;
   const t = normalizeThresholds(thresholds, 'controversy');
-  const delta = finite(stdDev) - finite(bgmStdDev);
-  if (delta >= t.controversyUp) return 'up';
-  if (delta <= t.controversyDown) return 'down';
+  const delta = new Decimal(finite(stdDev)).minus(finite(bgmStdDev));
+  if (delta.gte(t.controversyUp)) return 'up';
+  if (delta.lte(t.controversyDown)) return 'down';
   return 'flat';
 }
 
@@ -459,9 +461,9 @@ export function favoriteTrendState(favoriteRank, scoreRank, thresholds = {}) {
 export function midseasonTrendState(score, midseasonScore, thresholds = {}) {
   if (midseasonScore === null || midseasonScore === undefined || midseasonScore === '') return 'flat';
   const t = normalizeThresholds(thresholds, 'midseason-change');
-  const delta = finite(score) - finite(midseasonScore);
-  if (delta > t.midseasonUp) return 'up';
-  if (delta < t.midseasonDown) return 'down';
+  const delta = new Decimal(finite(score)).minus(finite(midseasonScore));
+  if (delta.gt(t.midseasonUp)) return 'up';
+  if (delta.lt(t.midseasonDown)) return 'down';
   return 'flat';
 }
 

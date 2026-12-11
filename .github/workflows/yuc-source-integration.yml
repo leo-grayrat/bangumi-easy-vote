@@ -41,6 +41,7 @@ jobs:
       - name: Verify native rendering dependencies
         run: |
           & $env:BANGUMI_VOTE_PYTHON -m weasyprint --info
+      - run: npm ci --ignore-scripts
       - name: Frontend and Python backend tests
         run: |
           node --test
