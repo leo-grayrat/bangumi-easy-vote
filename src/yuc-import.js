@@ -1,4 +1,4 @@
-export async function readYucImportResponse(response) {
+async function throwImportError(response) {
   const text = await response.text();
   let payload;
 
@@ -6,21 +6,17 @@ export async function readYucImportResponse(response) {
     payload = JSON.parse(text);
   } catch {
     if (response.status === 404) {
-      throw new Error('本地服务尚未更新。请在运行 npm run dev 的终端按 Ctrl+C，再重新启动。');
+      throw new Error('本地服务尚未更新，请关闭工作台后重新启动 Start.bat。');
     }
     throw new Error(`本地服务返回了无法识别的内容（HTTP ${response.status}）。`);
   }
 
-  if (!response.ok) {
-    throw new Error(payload.error || `获取失败：HTTP ${response.status}`);
-  }
-  return payload;
+  throw new Error(payload?.error || `获取失败：HTTP ${response.status}`);
 }
 
 export async function readYucImportEvents(response, onEvent) {
   if (!response.ok) {
-    await readYucImportResponse(response);
-    return;
+    await throwImportError(response);
   }
   if (!response.body) {
     throw new Error('浏览器无法读取导出进度。');

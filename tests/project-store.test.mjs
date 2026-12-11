@@ -30,6 +30,7 @@ test('idb opens an existing version-1 database and preserves projects and image 
   await store.deleteAsset(id);
   assert.equal(await store.loadAsset(id),null);
   await store.saveProject({...project,id:'new-project'});
-  assert.deepEqual((await store.listProjects()).map(p=>p.id).sort(),['legacy-project','new-project']);
+  assert.equal((await store.loadProject('new-project')).id,'new-project');
+  assert.equal((await store.loadProject('legacy-project')).title,'旧问卷');
   assert.equal(await store.loadProject('missing'),null);
 });

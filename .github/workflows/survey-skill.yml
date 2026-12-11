@@ -4,11 +4,13 @@ on:
     paths:
       - 'skills/anime-survey/**'
       - 'src/poster-model.js'
+      - 'src/vendor/decimal/**'
       - '.github/workflows/survey-skill.yml'
   pull_request:
     paths:
       - 'skills/anime-survey/**'
       - 'src/poster-model.js'
+      - 'src/vendor/decimal/**'
       - '.github/workflows/survey-skill.yml'
 permissions:
   contents: read
@@ -29,13 +31,3 @@ jobs:
         run: python -m unittest discover -s skills/anime-survey/tests -p 'test_*.py' -v
       - name: Ranking model integration tests
         run: node --test skills/anime-survey/tests/rankings.test.mjs
-      - name: Six-mode integration before PR 9 is merged
-        shell: bash
-        run: |
-          if node --input-type=module -e "import * as m from './src/poster-model.js'; process.exit(m.POSTER_MODES?.includes('midseason-change') ? 0 : 1)"; then
-            echo 'Current checkout already has the six-mode model.'
-          else
-            git fetch --depth=1 origin f7d1295a3c4d1620e36ac06b856c9552bb01078c
-            git show FETCH_HEAD:src/poster-model.js > src/poster-model.js
-            node --test skills/anime-survey/tests/rankings.test.mjs
-          fi

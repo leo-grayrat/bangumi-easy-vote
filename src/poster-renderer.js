@@ -52,16 +52,6 @@ const SECTION_BADGES = Object.freeze({
   below: 'MOST BELOW BANGUMI',
 });
 
-export function measurePosterRows() {
-  return POSTER_LAYOUT.rowY.map((y, index) => ({
-    index,
-    x: POSTER_LAYOUT.left,
-    y,
-    width: POSTER_LAYOUT.right - POSTER_LAYOUT.left,
-    height: POSTER_LAYOUT.rowHeight,
-  }));
-}
-
 export function rowAtCanvasPoint(x, y) {
   if (x < POSTER_LAYOUT.left || x >= POSTER_LAYOUT.right) return null;
   for (let index = 0; index < POSTER_LAYOUT.rowY.length; index += 1) {

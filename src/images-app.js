@@ -1,6 +1,6 @@
 import { applyMatchedTitle, assignImageAsset, ensureDefaultImageSelection } from './model.js';
 import { selectedImageDownloadFilename } from './image-downloads.js';
-import { createProjectChannel, openProjectStore } from './project-store.js';
+import { openProjectStore } from './project-store.js';
 import { readYucImportEvents } from './yuc-import.js';
 
 const RECENT_PROJECT_KEY = 'bangumi-easy-vote:recent-project';
@@ -27,7 +27,6 @@ const elements = {
 
 let projectStore;
 let project;
-let projectChannel;
 const previewUrls = new Set();
 const importStatuses = new Map();
 
@@ -80,7 +79,6 @@ async function saveEntryTitle(entry, input) {
   input.value = title;
   importStatuses.delete(entry.id);
   await persistProject();
-  projectChannel?.post('project-saved');
   showImportStatus(entry.id, {
     type: title ? 'success' : 'error',
     message: title ? '名称已保存；获取成功后会自动补全为 YUC 完整标题' : '名称不能为空',
@@ -124,7 +122,6 @@ async function selectAsset(entry, kind) {
 
   assignImageAsset(entry, kind, assetId, { select: true });
   await persistProject();
-  projectChannel?.post('project-saved');
   const scrollTop = window.scrollY;
   await renderEntries();
   window.scrollTo({ top: scrollTop });
@@ -148,7 +145,6 @@ async function saveImage(entry, kind, file) {
     await projectStore.deleteAsset(oldAssetId);
   }
 
-  projectChannel?.post({ type: 'asset-saved', assetId });
   setStatus('已保存');
   await renderEntries();
 }
@@ -173,7 +169,6 @@ async function downloadSelectedImages() {
     const appliedDefaults = project.entries.map((entry) => ensureDefaultImageSelection(entry)).some(Boolean);
     if (appliedDefaults) {
       await persistProject();
-      projectChannel?.post('project-saved');
     }
     const selected = await Promise.all(project.entries.map(async (entry, index) => {
       if (!entry.selectedAssetId) return null;
@@ -224,7 +219,6 @@ async function importYucImages() {
 
   syncEntryTitlesFromInputs();
   await projectStore.saveProject(project);
-  projectChannel?.post('project-saved');
   elements.fetchYucImages.disabled = true;
   elements.yucSourceUrl.disabled = true;
   setEntryTitleInputsDisabled(true);
@@ -306,7 +300,6 @@ async function importYucImages() {
           } catch (error) {
             if (titleChanged) {
               await projectStore.saveProject(project);
-              projectChannel?.post('project-saved');
             }
             errorCount += 1;
             showImportStatus(entry.id, { type: 'error', message: `保存失败：${error.message}` });
@@ -326,7 +319,6 @@ async function importYucImages() {
     });
 
     if (!completeResult) throw new Error('导出连接提前结束。');
-    projectChannel?.post('project-saved');
     elements.yucFetchSummary.textContent = `完成：成功 ${successCount} 部，未匹配 ${notFoundCount} 部，失败 ${errorCount} 部。原图已保存到 exports/${completeResult.season}/。`;
     setStatus('已保存');
     await renderEntries();
@@ -500,11 +492,9 @@ async function initialize() {
     elements.yucSourceUrl.value = localStorage.getItem(YUC_SOURCE_KEY) || elements.yucSourceUrl.value;
     elements.fetchYucImages.addEventListener('click', () => void importYucImages());
     elements.downloadSelectedImages.addEventListener('click', () => void downloadSelectedImages());
-    projectChannel = createProjectChannel(project.id);
     const appliedDefaults = project.entries.map((entry) => ensureDefaultImageSelection(entry)).some(Boolean);
     if (appliedDefaults) {
       await persistProject();
-      projectChannel.post('project-saved');
     }
     await renderEntries();
     elements.workspace.hidden = false;
@@ -518,7 +508,6 @@ async function initialize() {
 
 window.addEventListener('beforeunload', () => {
   clearPreviewUrls();
-  projectChannel?.close();
 });
 
 void initialize();

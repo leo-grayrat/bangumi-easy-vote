@@ -6,20 +6,11 @@ import {
   assignImageAsset,
   createEntry,
   createQuestionTemplate,
-  deriveTitleFromFilename,
   ensureDefaultImageSelection,
-  interpolatePrompt,
   normalizeProjectRecord,
-  serializeProject,
   titlesFromText,
   validateProject,
 } from '../src/model.js';
-
-test('deriveTitleFromFilename removes only the final extension', () => {
-  assert.equal(deriveTitleFromFilename('世界舞动.visual.jpg'), '世界舞动.visual');
-  assert.equal(deriveTitleFromFilename('  相反的你和我.png  '), '相反的你和我');
-  assert.equal(deriveTitleFromFilename('.hidden'), '.hidden');
-});
 
 test('titlesFromText keeps non-empty trimmed lines in source order', () => {
   assert.deepEqual(
@@ -101,22 +92,6 @@ test('a successful YUC match replaces a short project title with the canonical t
   model.applyMatchedTitle(entry, '  Clevatess 第2期 魔兽之王与虚假的勇者传承  ');
 
   assert.equal(entry.title, 'Clevatess 第2期 魔兽之王与虚假的勇者传承');
-});
-
-test('question templates interpolate per-anime prompts and one-based indices', () => {
-  const template = createQuestionTemplate({
-    expansion: 'perAnime',
-    prompt: '你对《{title}》的期待度是？',
-    type: 'scale',
-    scale: { min: 1, max: 5, minLabel: '没兴趣', maxLabel: '很期待' },
-  });
-
-  assert.equal(template.type, 'scale');
-  assert.equal(
-    interpolatePrompt(template.prompt, { title: '世界舞动' }, 0),
-    '你对《世界舞动》的期待度是？',
-  );
-  assert.equal(interpolatePrompt('第 {index} 部：{title}', { title: '世界舞动' }, 1), '第 2 部：世界舞动');
 });
 
 test('normalizeProjectRecord migrates a legacy vote project to a version 2 question template', () => {
@@ -257,8 +232,8 @@ test('validateProject rejects empty and unmatched placeholder braces', () => {
   }
 });
 
-test('serializeProject emits the normalized version 2 project without temporary image fields', () => {
-  const serialized = serializeProject({
+test('normalizeProjectRecord strips temporary image fields while preserving stored image references', () => {
+  const project = normalizeProjectRecord({
     title: '七月新番投票',
     description: '请选择你最期待的作品',
     platform: 'tencent',
@@ -273,7 +248,6 @@ test('serializeProject emits the normalized version 2 project without temporary 
       },
     ],
   });
-  const project = JSON.parse(serialized);
 
   assert.equal(project.entries[0].imageUrl, undefined);
   assert.equal(project.entries[0].imageName, undefined);

@@ -224,13 +224,15 @@ class ServerTests(unittest.TestCase):
         with patch("server.import_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/yuc/import-stream",json=data,buffered=False) as active:
                 self.assertEqual(active.status_code,200)
-                self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,409)
                 self.assertEqual(self.client.post("/api/yuc/import-stream",json=data).status_code,409)
-            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,200)
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
         with patch("server.import_events",side_effect=RuntimeError("failed")):
-            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,500)
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual(json.loads(response.data),{"type":"error","message":"failed"})
         with patch("server.import_events",side_effect=lambda *args:iter(expected)):
-            self.assertEqual(self.client.post("/api/yuc/import",json=data).status_code,200)
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
 
     def test_stream_contract(self):
         request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
