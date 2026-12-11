@@ -20,7 +20,7 @@ test('poster page exposes controversy mode and built-in loader', async () => {
 });
 
 test('built-in controversy sample yields five controversial and five consistent rows', async () => {
-  const raw = JSON.parse(await source('tools/ranking-poster/sample-controversy.json'));
+  const raw = JSON.parse(await source('web/samples/sample-controversy.json'));
   const project = normalizePosterProject(raw);
   const rows = posterDisplayRows(project.items, project.mode);
   assert.equal(project.mode, 'controversy');

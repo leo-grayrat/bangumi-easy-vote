@@ -48,7 +48,7 @@ test('favorite rank difference keeps an explicit plus or minus sign beside the a
 });
 
 test('current favorite sample is the agreed finale Top10', async () => {
-  const sample = JSON.parse(await source('tools/ranking-poster/sample-favorite.json'));
+  const sample = JSON.parse(await source('web/samples/sample-favorite.json'));
   const project = normalizePosterProject(sample);
   const rows = posterDisplayRows(project.items, project.mode);
   assert.equal(rows.length, 10);
@@ -75,7 +75,7 @@ test('favorite mode is wired through page, editor, renderer and local server', a
     source('web/poster.html'),
     source('web/src/poster-editor.js'),
     source('web/src/poster-renderer.js'),
-    source('scripts/server.py'),
+    source('server/server.py'),
   ]);
   assert.match(page, /id="load-favorite-sample"/);
   assert.match(page, /option value="favorite">喜爱榜<\/option>/);

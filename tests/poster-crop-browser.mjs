@@ -12,9 +12,7 @@ const root = await mkdtemp(path.join(tmpdir(),'easy-vote-crop-'));
 const source = fileURLToPath(new URL('../',import.meta.url));
 let server, browser;
 try {
-  for (const name of ['web']) {
-    await cp(path.join(source,name),path.join(root,name),{recursive:true});
-  }
+  await cp(path.join(source,'web'),path.join(root,'web'),{recursive:true});
   server = spawn('python',['-X','utf8',path.join(source,'server/server.py'),'--root',root,'--port','0','--no-browser'],{stdio:['ignore','pipe','pipe']});
   const origin = await new Promise((resolve,reject) => {
     let output='';
