@@ -52,6 +52,8 @@ python tests/integration/test_yuc_renderer.py
 node tests/integration/yuc-live-validation.mjs 202607 sample
 ```
 
+浏览器场景验收：`node --test tests/integration/workspace-browser.mjs`（需要 Chrome；Linux 使用系统 DejaVu Sans，其他环境可通过 `BANGUMI_VOTE_TEST_FONT` 指定本地字体文件）。
+
 联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
 
 ## Windows 安装包

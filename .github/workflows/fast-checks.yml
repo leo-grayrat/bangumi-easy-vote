@@ -10,7 +10,7 @@ on:
       - 'package*.json'
       - '.github/workflows/fast-checks.yml'
   push:
-    branches: [cleanup/integration]
+    branches: [cleanup/integration, 'validate/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,4 +50,4 @@ jobs:
           python -m unittest discover -s tests/unit
           python tests/integration/test_yuc_renderer.py
       - name: Browser workspace and crop behavior
-        run: node tests/integration/poster-crop-browser.mjs
+        run: node --test tests/integration/workspace-browser.mjs
