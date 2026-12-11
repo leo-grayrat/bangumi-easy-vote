@@ -26,6 +26,7 @@ test('idb opens an existing version-1 database and preserves projects and image 
   assert.equal(await (await store.loadAsset('old-asset')).blob.text(),'image');
   const id = await store.saveAsset({...asset,id:'new-asset'});
   assert.equal(id,'new-asset');
+  assert.equal(await (await store.loadAsset(id)).blob.text(),'image');
   await store.deleteAsset(id);
   assert.equal(await store.loadAsset(id),null);
   await store.saveProject({...project,id:'new-project'});
