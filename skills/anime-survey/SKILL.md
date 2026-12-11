@@ -871,15 +871,15 @@ Windows 用户双击仓库根目录的 `Start.bat`，首次确认后自动安装
 
 | 仓库文件 | 用途 |
 |---|---|
-| [`src/poster-model.js`](../../src/poster-model.js) | 字段、排序、箭头和视觉方案匹配 |
-| [`src/poster-editor.js`](../../src/poster-editor.js) | 导入、编辑、恢复、导出 |
-| [`src/poster-renderer.js`](../../src/poster-renderer.js) | Canvas 绘制 |
+| [`web/src/poster-model.js`](../../web/src/poster-model.js) | 字段、排序、箭头和视觉方案匹配 |
+| [`web/src/poster-editor.js`](../../web/src/poster-editor.js) | 导入、编辑、恢复、导出 |
+| [`web/src/poster-renderer.js`](../../web/src/poster-renderer.js) | Canvas 绘制 |
 | [`docs/poster.md`](../../docs/poster.md) | 六种榜单数据示例与版式规则 |
 | [`README.md`](../../README.md) | 启动、图片、TMDB、持久化 |
 
 ### 10.2 榜单 JSON 契约
 
-每份榜单生成独立 JSON。可直接参考 [`examples/poster-red.json`](examples/poster-red.json) 的格式；仓库 `public/samples/sample*.json` 包含各模式示例（不要将演示数值当作本期数据）。
+每份榜单生成独立 JSON。可直接参考 [`examples/poster-red.json`](examples/poster-red.json) 的格式；仓库 `web/samples/sample*.json` 包含各模式示例（不要将演示数值当作本期数据）。
 
 **顶层字段**
 

@@ -38,7 +38,7 @@ EasyVote 最初是为动漫社季度新番调查开发的[问卷辅助工具](ht
 
 项目第一版使用 [Hallmark](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/.hallmark/log.json) 设计了一套独立的界面主题，包含[自定义配色、字体、设计变量和卡片样式](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/tokens.css)。
 
-后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../public/bangumi-components.css)。
+后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../web/bangumi-components.css)。
 
 这一选择既与项目的动漫调查用途相契合，也为界面提供了一套成熟、统一的视觉基础。相较于重新设计整套主题，直接复用现有控件能够让开发工作更多地集中在动画列表、批量编辑和工作区布局上。
 
@@ -48,7 +48,7 @@ EasyVote 并未完整移植 Bangumi 的页面结构。工作台具有自己的�
 
 排行榜海报工具起源于季度新番调查结果的展示需求。[Anime Corner](https://animecorner.me/) 的榜单长图为这一工作提供了现成的视觉参考：固定画布、醒目的排名色块、横向作品视觉图，以及集中排列的右侧数据区域。
 
-早期开发通过[测量参考图的尺寸、行间距和各区域比例](https://github.com/leo-grayrat/bangumi-easy-vote/commit/356f0e1bc22008337a11e12dc643faed8cc3fb08)，采样颜色，并[提取趋势箭头素材](https://github.com/leo-grayrat/bangumi-easy-vote/commit/4688c8e17647dc5de78abb0ed599798ae8fe8e0e)，建立了海报的基本视觉结构。
+早期开发通过[测量参考图的尺寸、行间距和各区域比例](https://github.com/leo-grayrat/bangumi-easy-vote/blob/60794e437072f61798ecdc260362d5231d563907/tools/ranking-poster/reference-calibration.md)，采样颜色，并[提取趋势箭头素材](https://github.com/leo-grayrat/bangumi-easy-vote/commit/4688c8e17647dc5de78abb0ed599798ae8fe8e0e)，建立了海报的基本视觉结构。
 
 不过，社内调查与 Anime Corner 原有榜单的统计方式并不相同。除了展示动画排名，还需要体现社内评分与 Bangumi 评分之间的关系。因此，[右侧数据区经过重新设计](https://github.com/leo-grayrat/bangumi-easy-vote/commit/31f2c2eb64c34f5cc68fcf90f0a4d7349c418f9c)，将社内平均分和评分差值作为主要信息，评分人数与 Bangumi 原始评分则放在辅助栏中。
 

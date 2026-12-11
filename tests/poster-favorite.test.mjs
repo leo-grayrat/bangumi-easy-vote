@@ -7,7 +7,7 @@ import {
   normalizePosterProject,
   posterDisplayRows,
   sortPosterItems,
-} from '../src/poster-model.js';
+} from '../web/src/poster-model.js';
 
 async function source(path) {
   return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -43,7 +43,7 @@ test('favorite arrows reserve up for large rises, flat for ordinary rises and do
 });
 
 test('favorite rank difference keeps an explicit plus or minus sign beside the arrow', async () => {
-  const renderer = await source('src/poster-renderer.js');
+  const renderer = await source('web/src/poster-renderer.js');
   assert.match(renderer, /function drawRankDifference[\s\S]*?const negative = delta < 0;[\s\S]*?const sign = negative \? '−' : '\+';[\s\S]*?Math\.abs\(Math\.round\(delta\)\)/);
 });
 
@@ -72,9 +72,9 @@ test('current favorite sample is the agreed finale Top10', async () => {
 
 test('favorite mode is wired through page, editor, renderer and local server', async () => {
   const [page, editor, renderer, server] = await Promise.all([
-    source('poster.html'),
-    source('src/poster-editor.js'),
-    source('src/poster-renderer.js'),
+    source('web/poster.html'),
+    source('web/src/poster-editor.js'),
+    source('web/src/poster-renderer.js'),
     source('scripts/server.py'),
   ]);
   assert.match(page, /id="load-favorite-sample"/);

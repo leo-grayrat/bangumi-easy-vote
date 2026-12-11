@@ -10,7 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APPLICATION = (
     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "Start.bat",
-    "package.json", "public", "src", "server", "skills", "docs",
+    "package.json", "web", "server", "skills", "docs",
 )
 
 

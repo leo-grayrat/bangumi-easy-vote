@@ -3,14 +3,14 @@ on:
   push:
     paths:
       - 'skills/anime-survey/**'
-      - 'src/poster-model.js'
-      - 'src/vendor/decimal/**'
+      - 'web/src/poster-model.js'
+      - 'web/src/vendor/decimal/**'
       - '.github/workflows/survey-skill.yml'
   pull_request:
     paths:
       - 'skills/anime-survey/**'
-      - 'src/poster-model.js'
-      - 'src/vendor/decimal/**'
+      - 'web/src/poster-model.js'
+      - 'web/src/vendor/decimal/**'
       - '.github/workflows/survey-skill.yml'
 permissions:
   contents: read

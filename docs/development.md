@@ -12,14 +12,14 @@ pacman -S --needed mingw-w64-ucrt-x86_64-pango
 
 ```bat
 set "WEASYPRINT_DLL_DIRECTORIES=C:\msys64\ucrt64\bin"
-uv run --no-project --python 3.13 --with-requirements server/yuc-renderer-requirements.lock python server/server.py
+uv run --no-project --python 3.13 --with-requirements server/requirements.lock python server/server.py
 ```
 
 默认地址为 <http://127.0.0.1:4173/>，修改端口可设置 BANGUMI_VOTE_PORT。无需安装 Node.js 即可运行正式服务。
 
 ## 目录与功能边界
 
-`public/` 为网页、样式与内置样例；`src/` 为浏览器端代码与固定版本的浏览器依赖；`server/` 为本地 HTTP 服务、素材存储、网络获取及 YUC 渲染；`scripts/` 为开发和发布工具；`skills/` 为调查辅助程序；`tests/` 为验收；`docs/` 为说明与实测记录。浏览器工作台访问路径、项目作用域和本地数据目录不因源码目录整理而改变。
+`web/` 包含网页、样式、内置样例及 `src/` 下的浏览器模块和固定版本依赖；`server/` 为本地 HTTP 服务、素材存储、网络获取及 YUC 渲染；`scripts/` 为开发和发布工具；`skills/` 为调查辅助程序；`tests/` 为验收；`docs/` 为说明与实测记录。
 
 ## YUC 资料卡渲染
 
@@ -66,4 +66,4 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 
 ### 浏览器依赖
 
-固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。
+固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `web/src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

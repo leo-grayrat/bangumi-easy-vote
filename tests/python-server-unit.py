@@ -49,9 +49,12 @@ class ServerTests(unittest.TestCase):
         self.assertNotEqual(self.client.get(url).status_code,200)
 
     def test_static_allowlist(self):
-        (self.root/"public").mkdir()
-        (self.root/"public/index.html").write_text("ok")
+        (self.root/"web").mkdir()
+        (self.root/"web/index.html").write_text("ok")
         (self.root/"secret.txt").write_text("secret")
+        (self.root/"docs").mkdir()
+        (self.root/"docs/form-import-findings.md").write_text("findings")
+        self.assertEqual(self.client.get("/form-import-findings.md").status_code,404)
         self.assertEqual(self.client.get("/").data,b"ok")
         self.assertEqual(self.client.get("/secret.txt").status_code,404)
         self.assertEqual(self.client.get("/.local/poster-projects/demo.json").status_code,404)
@@ -60,18 +63,18 @@ class ServerTests(unittest.TestCase):
 
     def test_vendor_modules_are_served_as_javascript(self):
         for name in ("idb/index.js","decimal/decimal.mjs"):
-            file = self.root/"src/vendor"/name
+            file = self.root/"web/src/vendor"/name
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_text("export {}",encoding="utf-8")
             with self.client.get("/src/vendor/"+name) as res:
                 self.assertEqual(res.status_code,200)
                 self.assertEqual(res.mimetype,"text/javascript")
-        (self.root/"src/vendor/cropper").mkdir(parents=True,exist_ok=True)
-        (self.root/"src/vendor/cropper/cropper.css").write_text("body {}",encoding="utf-8")
+        (self.root/"web/src/vendor/cropper").mkdir(parents=True,exist_ok=True)
+        (self.root/"web/src/vendor/cropper/cropper.css").write_text("body {}",encoding="utf-8")
         with self.client.get("/src/vendor/cropper/cropper.css") as res:
             self.assertEqual(res.status_code,200)
             self.assertEqual(res.mimetype,"text/css")
-        (self.root/"src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
+        (self.root/"web/src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
         self.assertEqual(self.client.get("/src/vendor/idb/package.json").status_code,404)
 
     def test_catalog_match(self):
@@ -129,15 +132,15 @@ class ServerTests(unittest.TestCase):
         path.write_text('{"mode":"black","title":"Legacy black"}',encoding="utf-8")
         self.assertEqual(poster_store.load_state(self.root,"project-demo","black")["title"],"Legacy black")
         self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
-        for name,mime in (("src/app.js","text/javascript"),("form-import-findings.md","text/markdown"),
+        for name,mime in (("src/app.js","text/javascript"),
                           ("exports/202607/01-动画.png","image/png")):
-            file = self.root/("docs/"+name if name=="form-import-findings.md" else name)
+            file = self.root/("web/"+name if name.startswith("src/") else name)
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_bytes(b"data")
             with self.client.get("/"+name) as res:
                 self.assertEqual(res.status_code,200)
                 self.assertEqual(res.mimetype,mime)
-        samples = self.root/"public/samples"
+        samples = self.root/"web/samples"
         samples.mkdir(parents=True)
         for name in ("sample","sample-black","sample-controversy","sample-favorite","sample-midseason-change","sample-bgm-deviation"):
             (samples/(name+".json")).write_text("{}",encoding="utf-8")

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 
-import {normalizePosterProject, posterDisplayRows} from '../src/poster-model.js';
+import {normalizePosterProject, posterDisplayRows} from '../web/src/poster-model.js';
 
 
 async function source(relativePath) {
@@ -10,8 +10,8 @@ async function source(relativePath) {
 }
 
 test('poster page exposes controversy mode and built-in loader', async () => {
-  const html = await source('poster.html');
-  const editor = await source('src/poster-editor.js');
+  const html = await source('web/poster.html');
+  const editor = await source('web/src/poster-editor.js');
   assert.match(html, /id="load-controversy-sample"/);
   assert.match(html, /option value="controversy">争议 \/ 一致榜<\/option>/);
   assert.match(editor, /sample-controversy\.json/);

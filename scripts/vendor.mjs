@@ -1,7 +1,7 @@
 // Copy the pinned upstream browser modules and their license notices.
 import { copyFile, mkdir, readdir } from 'node:fs/promises';
 const root = new URL('../node_modules/',import.meta.url);
-const vendor = new URL('../src/vendor/',import.meta.url);
+const vendor = new URL('../web/src/vendor/',import.meta.url);
 for (const [name,dir,source] of [['idb','idb','build/'],['decimal.js','decimal',''],['cropperjs','cropper','dist/']]) {
   const pkg = new URL(name+'/',root);
   const dest = new URL(dir+'/',vendor);

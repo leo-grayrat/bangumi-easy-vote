@@ -3,11 +3,10 @@ on:
   pull_request:
     branches: [master, refactor/integration, cleanup/integration]
     paths:
-      - 'src/**'
       - 'scripts/**'
       - 'tests/**'
       - 'server/**'
-      - 'public/**'
+      - 'web/**'
       - 'package*.json'
       - '.github/workflows/fast-checks.yml'
   push:
@@ -34,8 +33,8 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run vendor
-          git status --short --untracked-files=all -- src/vendor
-          test -z "$(git status --porcelain --untracked-files=all -- src/vendor)"
+          git status --short --untracked-files=all -- web/src/vendor
+          test -z "$(git status --porcelain --untracked-files=all -- web/src/vendor)"
       - name: JavaScript unit tests
         run: |
           node --test tests/*.test.mjs
@@ -47,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0
-          python -m pip install -r server/yuc-renderer-requirements.txt
+          python -m pip install -r server/requirements.txt
           python tests/yuc-renderer-unit.py
           python tests/python-server-unit.py
           python tests/yuc-renderer-integration.py

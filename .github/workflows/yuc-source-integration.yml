@@ -37,7 +37,7 @@ jobs:
           "BANGUMI_VOTE_PYTHON=$python" >> $env:GITHUB_ENV
           if (!(Test-Path $python)) { throw "Native Python not found: $python" }
       - run: |
-          & $env:BANGUMI_VOTE_PYTHON -m pip install -r server/yuc-renderer-requirements.txt
+          & $env:BANGUMI_VOTE_PYTHON -m pip install -r server/requirements.txt
       - name: Verify native rendering dependencies
         run: |
           & $env:BANGUMI_VOTE_PYTHON -m weasyprint --info

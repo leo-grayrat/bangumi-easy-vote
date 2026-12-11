@@ -6,13 +6,13 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
-import {cropTransform} from '../src/poster-model.js';
+import {cropTransform} from '../web/src/poster-model.js';
 
 const root = await mkdtemp(path.join(tmpdir(),'easy-vote-crop-'));
 const source = fileURLToPath(new URL('../',import.meta.url));
 let server, browser;
 try {
-  for (const name of ['public','src']) {
+  for (const name of ['web']) {
     await cp(path.join(source,name),path.join(root,name),{recursive:true});
   }
   server = spawn('python',['-X','utf8',path.join(source,'server/server.py'),'--root',root,'--port','0','--no-browser'],{stdio:['ignore','pipe','pipe']});

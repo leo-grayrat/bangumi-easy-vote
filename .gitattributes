@@ -1,2 +1,2 @@
 # Keep upstream browser distribution files byte-for-byte on every OS.
-src/vendor/** -text
+web/src/vendor/** -text

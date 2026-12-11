@@ -48,7 +48,7 @@ def uv_command(directory, env, *args):
                PATH=os.pathsep.join([str(dll),env["PATH"]]))
     command = [str(uv),"run","--no-config","--no-project","--isolated",
                "--python","cpython-3.13-windows-x86_64-none","--with-requirements",
-               "server/yuc-renderer-requirements.lock","--no-build",*map(str,args)]
+               "server/requirements.lock","--no-build",*map(str,args)]
     return command,env
 
 def uv_run(directory,env,*args,**kwargs):

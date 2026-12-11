@@ -1,11 +1,9 @@
 # 排行榜长图
 
-六种榜单的数据样例位于 [`public/samples/`](../public/samples/)，参考图实测记录位于 [`poster-reference/`](poster-reference/)。海报统一通过 EasyVote 工作台的“排行榜海报”页面（`poster.html`）编辑与导出。
+六种榜单的数据样例位于 [`web/samples/`](../web/samples/)。海报统一通过 EasyVote 工作台的“排行榜海报”页面（`poster.html`）编辑与导出。
 
 当前包含：
 
-- [`layout-calibrated.json`](poster-reference/layout-calibrated.json)：机器可读的实测版式参数；
-- [`reference-calibration.md`](poster-reference/reference-calibration.md)：参考图测量记录；
 - `sample.json`：完结评分红榜；
 - `sample-black.json`：完结评分黑榜；
 - `sample-favorite.json`：完结喜爱度榜；
