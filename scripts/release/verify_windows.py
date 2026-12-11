@@ -150,10 +150,12 @@ for module in (pymupdf, lxml, requests):
     location = pathlib.Path(module.__file__).resolve()
     assert location.is_relative_to(cache), location
 """)
-        shutil.copytree(ROOT / "tests", root / "tests")
-        uv_run(root,env,node,"--test","tests/unit/poster-model.test.mjs","tests/unit/poster-renderer.test.mjs",
-               "tests/unit/poster-samples.test.mjs")
-        uv_run(root,env,"python","-X","utf8","tests/unit/test_yuc_renderer.py")
+        # Exercise the packaged native renderer and server, not the full source unit suite.
+        for relative in ("tests/integration/test_yuc_renderer.py",
+                         "tests/integration/yuc-live-validation.mjs", "tests/unit/test_server.py"):
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, destination)
         uv_run(root,env,"python","-X","utf8","tests/integration/test_yuc_renderer.py")
         uv_run(root,env,"python","-X","utf8","tests/unit/test_server.py")
         uv_run(root,env,node,"tests/integration/yuc-live-validation.mjs","202607","sample")
