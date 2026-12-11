@@ -157,7 +157,7 @@ try {
   assert.equal(pngBytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
   assert.equal(pngBytes.readUInt32BE(16),1200);
   assert.equal(pngBytes.readUInt32BE(20),1800);
-  assert.equal(await canvas.evaluate(e=>e.getContext('2d').getImageData(0,0,1,1).data[3]),0);
+  assert.equal(await canvas.evaluate(e=>e.getContext('2d').getImageData(0,1799,1,1).data[3]),0);
   const [json]=await Promise.all([page.waitForEvent('download'),page.locator('#download-poster-project').click()]);
   const exported=JSON.parse(await readFile(await json.path(),'utf8'));
   assert.equal(exported.items[0].id,'crop-test');
