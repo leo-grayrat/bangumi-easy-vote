@@ -4,7 +4,6 @@ import {
   POSTER_DEFAULTS,
   controversyTrendState,
   midseasonTrendState,
-  createPosterProject,
   normalizePosterProject,
   normalizePosterVisual,
   posterDisplayRows,
@@ -13,7 +12,7 @@ import {
   trendState,
   serializePosterProject,
   cropTransform,
-} from '../web/src/poster-model.js';
+} from '../web/src/poster/model.js';
 
 test('red and black sorting break score ties by more voters', () => {
   const items = [
@@ -52,11 +51,10 @@ test('controversy mode selects highest five and lowest five standard deviations 
 });
 
 test('controversy mode uses one VS Bangumi threshold pair for both sections', () => {
-  for (const section of ['controversial', 'consistent']) {
-    assert.equal(controversyTrendState(1.6, 1.0, section), 'up');
-    assert.equal(controversyTrendState(1.1, 1.0, section), 'flat');
-    assert.equal(controversyTrendState(0.4, 1.0, section), 'down');
-  }
+  assert.equal(controversyTrendState(1.6, 1.0), 'up');
+  assert.equal(controversyTrendState(1.1, 1.0), 'flat');
+  assert.equal(controversyTrendState(0.4, 1.0), 'down');
+
 });
 
 test('project normalization supplies stable crop, style, provider and cached image defaults', () => {
@@ -146,7 +144,7 @@ test('poster latin presets use Century Gothic instead of Arial', () => {
 });
 
 test('poster serialization strips binary/session urls but keeps provider ids and persistent image references', () => {
-  const project = createPosterProject({
+  const project = normalizePosterProject({
     style: {
       fontFamilies: {anime: 'LocalAnime'},
       fontSources: {

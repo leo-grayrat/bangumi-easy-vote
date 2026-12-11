@@ -132,9 +132,9 @@ class ServerTests(unittest.TestCase):
         path.write_text('{"mode":"black","title":"Legacy black"}',encoding="utf-8")
         self.assertEqual(poster_store.load_state(self.root,"project-demo","black")["title"],"Legacy black")
         self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
-        for name,mime in (("src/app.js","text/javascript"),
+        for name,mime in (("src/questionnaire/editor.js","text/javascript"),("css/common.css","text/css"),
                           ("exports/202607/01-动画.png","image/png")):
-            file = self.root/("web/"+name if name.startswith("src/") else name)
+            file = self.root/("web/"+name if name.startswith(("src/","css/")) else name)
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_bytes(b"data")
             with self.client.get("/"+name) as res:

@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { readYucImportEvents } from '../web/src/yuc-import.js';
+import { readYucImportEvents } from '../web/src/images/yuc-stream.js';
 
 const [season = '202607', mode = 'all'] = process.argv.slice(2);
 assert.match(season, /^20\d{4}$/);

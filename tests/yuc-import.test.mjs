@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {readYucImportEvents} from '../web/src/yuc-import.js';
+import {readYucImportEvents} from '../web/src/images/yuc-stream.js';
 
 test('a plain-text 404 explains that the local service must be restarted', async () => {
   await assert.rejects(

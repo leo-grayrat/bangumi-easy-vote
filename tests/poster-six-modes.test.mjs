@@ -10,7 +10,7 @@ import {
   posterDisplayRows,
   serializePosterProject,
   trendState,
-} from '../web/src/poster-model.js';
+} from '../web/src/poster/model.js';
 
 async function source(path) {
   return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -128,13 +128,12 @@ test('score-vs-Bangumi arrows share one adjustable threshold pair in red black a
 });
 
 test('controversy arrows use one adjustable delta-SD threshold pair regardless of section', () => {
-  for (const section of ['controversial', 'consistent']) {
-    assert.equal(controversyTrendState(1.50, 1.00, section), 'up');
-    assert.equal(controversyTrendState(0.50, 1.00, section), 'down');
-    assert.equal(controversyTrendState(1.10, 1.00, section), 'flat');
-  }
+  assert.equal(controversyTrendState(1.50, 1.00), 'up');
+  assert.equal(controversyTrendState(0.50, 1.00), 'down');
+  assert.equal(controversyTrendState(1.10, 1.00), 'flat');
+
   assert.equal(
-    controversyTrendState(1.25, 1.00, 'controversial', {controversyDown: -0.2, controversyUp: 0.2}),
+    controversyTrendState(1.25, 1.00, {controversyDown: -0.2, controversyUp: 0.2}),
     'up',
   );
 });
@@ -219,8 +218,8 @@ test('midseason sample keeps the survey-period voter count, not the finale voter
 test('browser source exposes six modes, two new samples, editable thresholds and midseason fields', async () => {
   const [page, editor, renderer, server] = await Promise.all([
     source('web/poster.html'),
-    source('web/src/poster-editor.js'),
-    source('web/src/poster-renderer.js'),
+    source('web/src/poster/editor.js'),
+    source('web/src/poster/renderer.js'),
     source('server/server.py'),
   ]);
   assert.match(page, /option value="midseason-change">中期 → 完结<\/option>/);

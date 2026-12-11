@@ -1,5 +1,5 @@
 import { openDB } from './vendor/idb/index.js';
-import { normalizeProjectRecord } from './model.js';
+import { normalizeProjectRecord } from './questionnaire/model.js';
 
 const DATABASE_NAME = 'bangumi-easy-vote';
 const DATABASE_VERSION = 1;

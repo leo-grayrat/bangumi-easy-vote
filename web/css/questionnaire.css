@@ -1,0 +1,131 @@
+#add-titles {
+  width: fit-content;
+  margin-top: 10px;
+}
+
+.entry-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.entry-row {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e8e3e3;
+  border-radius: 12px;
+}
+
+.entry-row__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.entry-row__index {
+  flex: 0 0 28px;
+  color: #9f9b9b;
+  font-size: 13px;
+  text-align: right;
+}
+
+.entry-row__title .bgm-input__wrapper {
+  flex: 1;
+}
+
+.entry-row__actions,
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.entry-row__actions {
+  padding-left: 38px;
+}
+
+.entry-row__actions .bgm-button {
+  --height: 30px;
+  padding: 0 13px;
+}
+
+.question-preview {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 24px;
+}
+
+.question-preview:empty::before {
+  content: "暂无可预览的题目";
+  color: #9f9b9b;
+  font-size: 14px;
+}
+
+.question-preview__item {
+  padding: 10px 12px;
+  border: 1px solid #e8e3e3;
+  border-radius: 12px;
+  color: #595555;
+  font-size: 14px;
+}
+
+.question-preview__item p {
+  overflow-wrap: anywhere;
+}
+
+.question-preview__meta {
+  margin-top: 4px;
+  color: #9f9b9b;
+  font-size: 12px;
+}
+
+.output-note {
+  margin-top: 4px;
+  color: #595555;
+  font-size: 13px;
+}
+
+.generated-editor {
+  min-height: 320px;
+}
+
+#generated-text {
+  min-height: 300px;
+  white-space: pre;
+}
+
+.export-actions {
+  margin-top: 12px;
+}
+
+@media (min-width: 680px) {
+  .entry-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .entry-row__actions {
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 980px) {
+  .editor-layout {
+    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr);
+  }
+
+  .output-column {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .export-actions .bgm-button {
+    width: 100%;
+  }
+}
