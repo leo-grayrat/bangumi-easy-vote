@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {test, before, after} from 'node:test';
+import {execFileSync} from 'node:child_process';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, cp, rm, readFile} from 'node:fs/promises';
@@ -8,13 +10,14 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
 import {cropTransform} from '../../web/src/poster/model.js';
 
-const root = await mkdtemp(path.join(tmpdir(),'easy-vote-crop-'));
-const source = fileURLToPath(new URL('../../',import.meta.url));
-let server, browser;
-try {
+const root=await mkdtemp(path.join(tmpdir(),'easy-vote-browser-'));
+const source=fileURLToPath(new URL('../../',import.meta.url));
+let server,browser,origin;
+
+before(async()=>{
   await cp(path.join(source,'web'),path.join(root,'web'),{recursive:true});
   server = spawn('python',['-X','utf8',path.join(source,'server/app.py'),'--root',root,'--port','0','--no-browser'],{stdio:['ignore','pipe','pipe']});
-  const origin = await new Promise((resolve,reject) => {
+  origin = await new Promise((resolve,reject) => {
     let output='';
     const timeout=setTimeout(()=>reject(new Error('Server startup timeout: '+output)),30000);
     const append=chunk=>{
@@ -28,12 +31,36 @@ try {
     server.once('exit',code=>{clearTimeout(timeout);reject(new Error('Server exited '+code+': '+output));});
   });
   browser = await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
-  const page = await browser.newPage({viewport:{width:1440,height:1000}});
-  const errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(origin+'/poster.html');
+});
+
+after(async()=>{
+  await browser?.close();
+  if(server?.pid && server.exitCode===null && server.signalCode===null){const done=once(server,'exit');server.kill();await done;}
+  await rm(root,{recursive:true,force:true});
+});
+
+function scenario(name,run){
+  test(name,async()=>{
+    const context=await browser.newContext({viewport:{width:1440,height:1000}});
+    const page=await context.newPage();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    try{
+      await run(page);
+      assert.deepEqual(errors,[]);
+    }finally{
+      await context.close();
+    }
+  });
+}
+
+async function openPoster(page,scope=''){
+  await page.goto(origin+'/poster.html'+(scope?'?project='+scope:''));
   await page.locator('#poster-workspace').waitFor({state:'visible'});
-  // Exercise visible mode switches and persistence, not the names of event handlers.
+}
+
+scenario("six ranking modes preserve independent saved titles and thresholds",async page=>{
+  await openPoster(page,"browser-modes");
   const modeSelect=page.locator('#poster-mode');
   const title=page.locator('#poster-title');
   await title.fill('Saved red title');
@@ -65,35 +92,63 @@ try {
   await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='favorite'&&!document.querySelector('#poster-mode').disabled);
   await modeSelect.selectOption('red');
   await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='red'&&!document.querySelector('#poster-mode').disabled);
+});
 
-  // Verify actual canvas output, including metric labels and signed rank changes.
+scenario("renderer places rank differences and matching arrows in their own rows",async page=>{
+  await openPoster(page,"browser-render");
   const drawn=await page.evaluate(async()=>{
-    const {renderPoster}=await import('/src/poster/renderer.js');
+    const {renderPoster,POSTER_LAYOUT}=await import('/src/poster/renderer.js');
+    const {loadTrendIcons}=await import('/src/poster/assets.js');
+    const icons=await loadTrendIcons();
     const {normalizePosterProject}=await import('/src/poster/model.js');
     const canvas=document.createElement('canvas');
     canvas.width=1200;canvas.height=1800;
     const ctx=canvas.getContext('2d');
-    let texts=[];
+    let texts=[], marks=[];
+    const drawImage=ctx.drawImage.bind(ctx);
+    ctx.drawImage=(image,...args)=>{
+      const state=Object.keys(icons).find(key=>icons[key]===image);
+      if(state) marks.push({state,x:args[0],y:args[1]});
+      drawImage(image,...args);
+    };
     const draw=ctx.fillText.bind(ctx);
-    ctx.fillText=(text,...args)=>{texts.push(String(text));draw(text,...args);};
+    ctx.fillText=(text,...args)=>{texts.push({text:String(text),x:args[0],y:args[1]});draw(text,...args);};
     const out={};
     for(const mode of ['favorite','midseason-change','bgm-deviation']){
       texts=[];
+      marks=[];
       const raw=await (await fetch('/samples/sample-'+mode+'.json')).json();
       if(mode==='favorite'){
         raw.items=[{title:'A',favoritePoints:20,top5Count:4,scoreRank:8},{title:'B',favoritePoints:10,top5Count:2,scoreRank:1}];
       }
-      renderPoster(canvas,normalizePosterProject(raw));
-      out[mode]=texts;
+      renderPoster(canvas,normalizePosterProject(raw),{trendIcons:icons});
+      out[mode]={texts,marks};
     }
-    return out;
+    return {out,layout:POSTER_LAYOUT};
   });
-  for(const value of ['FAVORITE PTS','TOP5 4','SCORE #8','+','−','7','1']) assert.ok(drawn.favorite.includes(value),value);
-  for(const value of ['MOST IMPROVED','MOST DECLINED']) assert.ok(drawn['midseason-change'].includes(value),value);
-  assert.ok(drawn['midseason-change'].some(t=>t.startsWith('MID N')));
-  for(const value of ['MOST ABOVE BANGUMI','MOST BELOW BANGUMI']) assert.ok(drawn['bgm-deviation'].includes(value),value);
+  const {out,layout:geometry}=drawn;
+  const textOf=mode=>out[mode].texts.map(v=>v.text);
+  for(const value of ['FAVORITE PTS','TOP5 4','SCORE #8','TOP5 2','SCORE #1']) assert.ok(textOf('favorite').includes(value),value);
+  for(const [index,sign,magnitude,state] of [[0,'+','7','up'],[1,'−','1','down']]){
+    const y=geometry.rowY[index];
+    const inside=v=>v.y>=y&&v.y<y+geometry.rowHeight;
+    const delta=out.favorite.texts.filter(v=>inside(v)&&v.x>geometry.statsX+geometry.statsSplit+79);
+    const signed=delta.find(v=>v.text===sign);
+    const number=delta.find(v=>v.text===magnitude);
+    const arrow=out.favorite.marks.find(inside);
+    assert.ok(signed&&number,JSON.stringify(delta));
+    assert.ok(arrow&&arrow.state===state,JSON.stringify(arrow));
+    assert.ok(arrow.x<signed.x&&signed.x<number.x,'arrow, sign and magnitude must appear in order');
+    assert.ok(Math.abs(signed.y-number.y)<20,'sign and magnitude must share the same line');
+  }
+  for(const value of ['MOST IMPROVED','MOST DECLINED']) assert.ok(textOf('midseason-change').includes(value),value);
+  assert.ok(textOf('midseason-change').some(t=>t.startsWith('MID N')));
+  for(const value of ['MOST ABOVE BANGUMI','MOST BELOW BANGUMI']) assert.ok(textOf('bgm-deviation').includes(value),value);
 
-  // Verify the complete sticky preview in the viewport and narrow-screen flow.
+});
+
+scenario("desktop preview fits the viewport and narrow preview returns to document flow",async page=>{
+  await openPoster(page,"browser-layout");
   await page.evaluate(()=>window.scrollTo(0,600));
   const panel=page.locator('.poster-preview-panel');
   const canvas=page.locator('#poster-canvas');
@@ -106,6 +161,10 @@ try {
   assert.equal(await page.locator('.poster-preview-column').evaluate(e=>getComputedStyle(e).position),'static');
   await page.setViewportSize({width:1440,height:1000});
   await page.evaluate(()=>window.scrollTo(0,0));
+});
+
+scenario("crop geometry, visual library and exported PNG/JSON survive reload",async page=>{
+  await openPoster(page,"");
   const project={mode:'red',title:'Crop regression',items:[{id:'crop-test',title:'Crop test',score:8,voters:5,bgmScore:7}]};
   await page.locator('#poster-project-file').setInputFiles({name:'project.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))});
   const card=page.locator('[data-item-id="crop-test"]');
@@ -124,6 +183,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
   const frame=page.locator('.poster-crop-viewport');
   const bounds=await frame.boundingBox();
+  assert.ok(Math.abs(bounds.width/bounds.height-699/136)<0.02, JSON.stringify(bounds));
   const slider=page.locator('#crop-zoom');
   await slider.evaluate(e=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
@@ -150,30 +210,60 @@ try {
   await page.locator('#poster-visual-dialog').waitFor({state:'visible'});
   assert.equal(await page.locator('#poster-visual-grid .poster-visual-item').count(),1);
   await page.locator('#poster-visual-close').click();
-
-  // Download the actual output rather than asserting that a particular API is called.
   const [png]=await Promise.all([page.waitForEvent('download'),page.locator('#download-poster').click()]);
   const pngBytes=await readFile(await png.path());
   assert.equal(pngBytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
-  assert.equal(pngBytes.readUInt32BE(16),1200);
-  assert.equal(pngBytes.readUInt32BE(20),1800);
-  assert.equal(await canvas.evaluate(e=>e.getContext('2d').getImageData(0,1799,1,1).data[3]),0);
+  const decoded=await page.evaluate(async base64=>{
+    const bitmap=await createImageBitmap(await (await fetch('data:image/png;base64,'+base64)).blob());
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(bitmap,0,0);
+    return {width:bitmap.width,height:bitmap.height,blank:ctx.getImageData(0,1799,1,1).data[3],header:ctx.getImageData(10,10,1,1).data[3]};
+  },pngBytes.toString('base64'));
+  assert.deepEqual(decoded,{width:1200,height:1800,blank:0,header:255});
   const [json]=await Promise.all([page.waitForEvent('download'),page.locator('#download-poster-project').click()]);
   const exported=JSON.parse(await readFile(await json.path(),'utf8'));
   assert.equal(exported.items[0].id,'crop-test');
   assert.ok(exported.items[0].imageAsset?.assetId);
+});
 
-  // Navigation is checked in real pages instead of matching HTML source.
-  for(const route of ['index.html','images.html','poster.html']){
-    await page.goto(origin+'/'+route+'?project=browser-regression');
-    const links=page.getByRole('navigation',{name:'工作区'}).getByRole('link');
-    assert.deepEqual(await links.allTextContents(),['题目','图片','排行榜海报']);
-    assert.equal(await page.locator('.app-tabs .bgm-tab__item--active').getAttribute('data-project-link'),route);
+scenario("local font upload loads a real font and exports its filename",async page=>{
+  await openPoster(page,"browser-font");
+  const fontPath=process.env.BANGUMI_VOTE_TEST_FONT || execFileSync('fc-match',['-f','%{file}','DejaVu Sans'],{encoding:'utf8'}).trim();
+  const filename=path.basename(fontPath);
+  const role=page.locator('.poster-style-row').filter({has:page.getByText('主标题',{exact:true})});
+  await role.locator('input[type=file]').setInputFiles(fontPath);
+  await role.getByText('已载入：'+filename,{exact:true}).waitFor();
+  const family=await role.locator('input[type=text]').inputValue();
+  const loaded=await page.evaluate(family=>[...document.fonts].some(face=>face.status==='loaded'&&family.includes(face.family)),family);
+  assert.ok(loaded,'uploaded font must be loaded by the browser');
+  const [json]=await Promise.all([page.waitForEvent('download'),page.locator('#download-poster-project').click()]);
+  const exported=JSON.parse(await readFile(await json.path(),'utf8'));
+  assert.equal(exported.style.fontFamilies.headerTitle,family);
+  assert.deepEqual(exported.style.fontSources.headerTitle,{filename});
+});
+
+scenario("workspace navigation preserves project identity",async page=>{
+  await page.goto(origin+'/index.html?project=browser-navigation');
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  const title=await page.locator('#project-title').inputValue();
+  for(const [current,next,label,workspace] of [
+    ['index.html','images.html','图片','#image-workspace'],
+    ['images.html','poster.html','排行榜海报','#poster-workspace'],
+    ['poster.html','index.html','题目','#editor-workspace'],
+  ]){
+    const tabs=page.getByRole('navigation',{name:'工作区'});
+    assert.deepEqual(await tabs.getByRole('link').allTextContents(),['题目','图片','排行榜海报']);
+    assert.equal(await page.locator('.app-tabs .bgm-tab__item--active').getAttribute('data-project-link'),current);
+    await tabs.getByRole('link',{name:label,exact:true}).click();
+    await page.locator(workspace).waitFor({state:'visible'});
+    const url=new URL(page.url());
+    assert.equal(url.pathname,'/'+next);
+    assert.equal(url.searchParams.get('project'),'browser-navigation');
+    if(next==='images.html') assert.equal(await page.locator('#project-name').textContent(),title||'未命名问卷');
+    if(next==='poster.html') assert.ok((await page.locator('#source-project-name').textContent()).includes('当前问卷项目：'+title));
+    if(next==='index.html') assert.equal(await page.locator('#project-title').inputValue(),title);
   }
-  assert.deepEqual(errors,[]);
-  console.log('Browser: six modes, saved state, canvas labels, preview layout, crop, visual library, downloads and navigation passed');
-} finally {
-  await browser?.close();
-  if(server?.pid && server.exitCode===null && server.signalCode===null){const done=once(server,'exit');server.kill();await done;}
-  await rm(root,{recursive:true,force:true});
-}
+});
+
