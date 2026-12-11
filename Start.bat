@@ -22,13 +22,18 @@ if not exist "runtime\.easyvote-setup-approved" (
   type nul > "runtime\.easyvote-setup-approved"
 )
 set "UV=%CD%\runtime\tools\uv.exe"
-call :usable_uv
-if not errorlevel 1 goto run
-if not defined REFRESH (
-  set "UV=uv.exe"
-  call :usable_uv
+if defined REFRESH goto bootstrap
+if exist "%UV%" (
+  "%UV%" run --help >nul 2>&1
   if not errorlevel 1 goto run
 )
+where uv.exe >nul 2>&1
+if errorlevel 1 goto bootstrap
+uv.exe run --help >nul 2>&1
+if errorlevel 1 goto bootstrap
+set "UV=uv.exe"
+goto run
+:bootstrap
 set "UV=%CD%\runtime\tools\uv.exe"
 if exist "%UV%" del /q "%UV%"
 set "WORK=runtime\uv-bootstrap"
@@ -40,8 +45,7 @@ if not exist "runtime\tools" mkdir "runtime\tools"
 findstr /i /l /c:"b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a" "%WORK%\sha256.txt" >nul || goto fail
 "%SystemRoot%\System32\tar.exe" -xf "%WORK%\uv.zip" -C "%WORK%" || goto fail
 for /r "%WORK%" %%F in (uv.exe) do if exist "%%F" copy /y "%%F" "%UV%" >nul
-call :usable_uv
-if errorlevel 1 goto fail
+if not exist "%UV%" goto fail
 for /r "%WORK%" %%F in (LICENSE* COPYING* NOTICE*) do if exist "%%F" copy /y "%%F" "runtime\tools\" >nul
 rmdir /s /q "%WORK%"
 :run
@@ -70,15 +74,7 @@ if defined REFRESH set "ARGS=--check"
 "%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements scripts/yuc-renderer-requirements.lock --no-build %REFRESH% python -X utf8 scripts/server.py %ARGS%
 if errorlevel 1 goto fail
 exit /b 0
-:usable_uv
-rem Check the required uv run interface without installing anything.
-"%UV%" run --help 2>nul | findstr /l /c:"--isolated" >nul
-if errorlevel 1 exit /b 1
-"%UV%" run --help 2>nul | findstr /l /c:"--with-requirements" >nul
-if errorlevel 1 exit /b 1
-"%UV%" run --help 2>nul | findstr /l /c:"--no-project" >nul
-exit /b %errorlevel%
 :fail
-echo Startup or environment setup failed. Try Start.bat --repair.
+echo Startup or environment setup failed. Run Start.bat --repair to reinstall the fixed uv version.
 if not defined CI pause
 exit /b 1
