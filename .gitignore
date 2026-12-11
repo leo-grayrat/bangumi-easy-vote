@@ -5,3 +5,7 @@ exports/
 .venv/
 runtime/
 dist/
+node_modules/
+validation-results/
+__pycache__/
+*.pyc

@@ -65,17 +65,6 @@ export function createQuestionTemplate(overrides = {}) {
   };
 }
 
-export function deriveTitleFromFilename(filename) {
-  const trimmed = String(filename ?? '').trim();
-  const finalDot = trimmed.lastIndexOf('.');
-
-  if (finalDot <= 0) {
-    return trimmed;
-  }
-
-  return trimmed.slice(0, finalDot).trim();
-}
-
 export function titlesFromText(text) {
   return String(text ?? '')
     .replace(/\r\n?/g, '\n')
@@ -152,12 +141,6 @@ export function ensureDefaultImageSelection(entry) {
 
   entry.selectedAssetId = defaultAssetId;
   return true;
-}
-
-export function interpolatePrompt(prompt, entry, index) {
-  return String(prompt ?? '')
-    .replaceAll('{title}', String(entry?.title ?? ''))
-    .replaceAll('{index}', String(Number(index) + 1));
 }
 
 function normalizeEntry(entry, index) {
@@ -329,8 +312,4 @@ export function validateProject(project) {
   }
 
   return { errors, warnings };
-}
-
-export function serializeProject(project) {
-  return JSON.stringify(normalizeProjectRecord(project), null, 2);
 }

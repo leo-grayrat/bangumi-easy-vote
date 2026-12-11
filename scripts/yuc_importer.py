@@ -122,16 +122,3 @@ def import_events(root, source_url, entries):
                         print("YUC_PROFILE "+json.dumps(resources.profile,ensure_ascii=False),file=sys.stderr)
             yield {"type":"complete","result":{"catalogSize":len(catalog),
                    "outputDirectory":str(output),"results":results,"season":season}}
-
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description="Export YUC visual images and cards")
-    parser.add_argument("source_url")
-    parser.add_argument("titles",nargs="+")
-    args = parser.parse_args()
-    entries = [{"entryId":f"cli-{i+1}","title":title} for i,title in enumerate(args.titles)]
-    for event in import_events(pathlib.Path.cwd(),args.source_url,entries):
-        if event["type"]=="complete":
-            result = event["result"]
-            print(json.dumps(result,ensure_ascii=False,indent=2))
-            sys.exit(int(any(row["status"]!="ok" for row in result["results"])))

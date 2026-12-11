@@ -79,12 +79,6 @@ export class ProjectStore {
     return record === undefined ? null : normalizeProjectRecord(record);
   }
 
-  async listProjects() {
-    const records = await this.#db.getAll(PROJECTS_STORE);
-
-    return records.map((record) => normalizeProjectRecord(record));
-  }
-
   async saveAsset(asset) {
     const record = normalizeAssetDraft(asset);
     await this.#db.put(ASSETS_STORE, record);
@@ -118,89 +112,4 @@ export async function openProjectStore() {
     },
   });
   return new ProjectStore(db);
-}
-
-function normalizeChannelMessage(type, projectId) {
-  const descriptor = typeof type === 'string' ? { type } : type;
-  if (!descriptor || typeof descriptor !== 'object') {
-    throw new TypeError('channel message type must be a string or message descriptor.');
-  }
-
-  if (descriptor.type === 'project-saved') {
-    return { type: 'project-saved', projectId };
-  }
-  if (descriptor.type === 'asset-saved') {
-    return {
-      type: 'asset-saved',
-      projectId,
-      assetId: requireNonEmptyString(descriptor.assetId, 'assetId'),
-    };
-  }
-
-  throw new TypeError('channel message type must be "project-saved" or "asset-saved".');
-}
-
-function isProjectMessage(message, projectId) {
-  if (!message || typeof message !== 'object' || message.projectId !== projectId) {
-    return false;
-  }
-
-  if (message.type === 'project-saved') {
-    return Object.keys(message).length === 2;
-  }
-
-  return (
-    message.type === 'asset-saved' &&
-    typeof message.assetId === 'string' &&
-    message.assetId.trim() !== '' &&
-    Object.keys(message).length === 3
-  );
-}
-
-export function createProjectChannel(projectId) {
-  const normalizedProjectId = requireNonEmptyString(projectId, 'projectId');
-  if (typeof globalThis.BroadcastChannel !== 'function') {
-    throw new Error('BroadcastChannel is unavailable in this browser.');
-  }
-
-  const channel = new globalThis.BroadcastChannel(`bangumi-easy-vote:${normalizedProjectId}`);
-  const listeners = new Set();
-  let closed = false;
-
-  channel.addEventListener('message', (event) => {
-    if (!isProjectMessage(event.data, normalizedProjectId)) {
-      return;
-    }
-
-    for (const listener of listeners) {
-      listener(event.data);
-    }
-  });
-
-  return {
-    post(type) {
-      if (closed) {
-        throw new Error('The project channel is closed.');
-      }
-      channel.postMessage(normalizeChannelMessage(type, normalizedProjectId));
-    },
-    close() {
-      if (!closed) {
-        closed = true;
-        listeners.clear();
-        channel.close();
-      }
-    },
-    subscribe(listener) {
-      if (closed) {
-        throw new Error('The project channel is closed.');
-      }
-      if (typeof listener !== 'function') {
-        throw new TypeError('listener must be a function.');
-      }
-
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
 }

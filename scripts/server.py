@@ -194,21 +194,6 @@ def create_app(root=None):
             release()
             raise
 
-    @app.post("/api/yuc/import")
-    def import_batch():
-        source, entries = import_input()
-        if not import_lock.acquire(blocking=False):
-            return jsonify(error="已有 YUC 导入正在进行，请稍后重试。"),409
-        try:
-            for event in import_events(root,source,entries):
-                if event["type"] == "complete":
-                    return jsonify(event["result"])
-        except Exception as error:
-            return jsonify(error=str(error)),500
-        finally:
-            import_lock.release()
-        return jsonify(error="导入未完成。"),500
-
     return app
 
 def main():
