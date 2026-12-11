@@ -104,7 +104,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | MuPDF | 1.28.2 | PyMuPDF 底层 PDF 引擎 | [AGPL-3.0](https://mupdf.com/) |
 | lxml | 6.2.1 | 解析 YUC 原站 HTML | [BSD-3-Clause](https://pypi.org/project/lxml/) |
 | Requests | 2.34.2 | HTTP 资源获取 | [Apache-2.0](https://pypi.org/project/requests/) |
-| Tenacity | 9.2.1（待 CI 验证） | HTTP 请求重试策略 | [Apache-2.0](https://pypi.org/project/tenacity/9.2.1/) |
+| Tenacity | 9.2.1 | HTTP 请求重试策略 | [Apache-2.0](https://pypi.org/project/tenacity/9.2.1/) |
+| DiskCache | 5.6.3 | 公共 CSS/字体磁盘缓存及淘汰 | [Apache-2.0](https://pypi.org/project/diskcache/) |
+| Flask | 3.1.3 | 本地 HTTP API | [BSD-3-Clause](https://pypi.org/project/Flask/) |
+| Waitress | 3.0.2 | 本地 WSGI 服务 | [ZPL-2.1](https://pypi.org/project/waitress/) |
 
 ### Python 间接依赖
 
@@ -126,6 +129,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | certifi | 2026.11.20 | CA 证书集合 | [certifi](https://pypi.org/project/certifi/) |
 | charset-normalizer | 3.5.3 | 文本编码识别 | [charset-normalizer](https://pypi.org/project/charset-normalizer/) |
 | idna | 3.21 | 国际化域名处理 | [idna](https://pypi.org/project/idna/) |
+| Werkzeug | 3.1.9 | HTTP 请求及响应工具 | [Werkzeug](https://pypi.org/project/Werkzeug/) |
+| Jinja2 | 3.1.6 | Flask 模板依赖 | [Jinja2](https://pypi.org/project/Jinja2/) |
+| MarkupSafe | 3.0.4 | HTML 转义 | [MarkupSafe](https://pypi.org/project/MarkupSafe/) |
+| click | 8.5.1 | Flask 命令行工具 | [click](https://pypi.org/project/click/) |
+| blinker | 1.9.0 | Flask 信号 | [blinker](https://pypi.org/project/blinker/) |
+| itsdangerous | 2.2.0 | Flask 签名工具 | [itsdangerous](https://pypi.org/project/itsdangerous/) |
+| colorama | 0.4.6 | Windows 控制台兼容 | [colorama](https://pypi.org/project/colorama/) |
 
 以上间接依赖的确切许可证表达式及附属组件声明见安装后的 Python 发行包许可文件；例如字典、证书和原生扩展可能另附许可。
 

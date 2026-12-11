@@ -20,8 +20,8 @@ import socket
 import logging
 from contextlib import contextmanager, closing
 from typing import NamedTuple
-from requests.structures import CaseInsensitiveDict
-from yuc_public_cache import PublicCache
+from diskcache import Cache, Timeout as CacheTimeout
+from werkzeug.http import parse_cache_control_header
 from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
 import unicodedata
 from urllib.parse import urljoin, urlsplit
@@ -69,10 +69,13 @@ class Resources(URLFetcher):
         self.local = threading.local()
         self.sessions = []
         self.profile = {"requests": [], "phases": {}}
-        try:
-            self.public = PublicCache(public_directory)
-        except (OSError, sqlite3.Error):
-            self.public = PublicCache(None)
+        self.public = None
+        if public_directory:
+            try:
+                self.public = Cache(pathlib.Path(public_directory) / "resources-v3",
+                                    size_limit=64*1024*1024, eviction_policy="least-recently-used")
+            except (OSError, sqlite3.Error, CacheTimeout):
+                pass
 
     def mark_public(self, urls):
         with self.lock:
@@ -108,25 +111,18 @@ class Resources(URLFetcher):
             self.checked_hosts.add(key)
 
     @contextmanager
-    def response(self,url,cached):
+    def response(self,url):
         """Follow redirects without Requests' automatic intermediate-body read."""
         session = self.session()
         current = url
         for hop in range(6):
             self.check_target(current)
-            headers = {}
-            if cached and current == cached[2]:
-                previous = CaseInsensitiveDict(cached[3])
-                if previous.get("ETag"):
-                    headers["If-None-Match"] = previous["ETag"]
-                if previous.get("Last-Modified"):
-                    headers["If-Modified-Since"] = previous["Last-Modified"]
-            response = http_client.send(session,current,headers=headers,retry_resource=True)
+            response = http_client.send(session,current,retry_resource=True)
             with response:
                 if response.is_redirect:
                     current = urljoin(current,response.headers["Location"])
                     continue
-                if response.status_code == 304 and (not cached or response.url != cached[2] or not headers):
+                if response.status_code == 304:
                     raise ValueError("资源返回了无效的 304 响应")
                 yield response
                 return
@@ -135,6 +131,8 @@ class Resources(URLFetcher):
     def close(self):
         for session in self.sessions:
             session.close()
+        if self.public is not None:
+            self.public.close()
 
     def timing(self, name, started):
         with self.lock:
@@ -175,52 +173,40 @@ class Resources(URLFetcher):
                 raise ValueError("资源内容为空")
         try:
             self.check_target(url)
-            public = (urlsplit(url).scheme == "https" and url in self.public_urls
-                      and url not in self.visual_urls)
+            public = (self.public is not None and urlsplit(url).scheme == "https"
+                      and url in self.public_urls and url not in self.visual_urls)
             cached = None
             if public:
                 try:
                     cached = self.public.get(url)
-                except (OSError, sqlite3.Error):
+                except (OSError, sqlite3.Error, CacheTimeout):
                     pass
-            # Cache only direct, anonymous CSS/font responses. Older redirected
-            # cache rows cannot be reused under this policy.
-            if cached and (cached[2] != url or not self.cacheable_type(cached[1])):
-                cached = None
-            if cached and cached[4] > time.time():
-                body, mime, final, _, _ = cached
+            if cached is not None:
+                body, mime = cached
+                final = url
                 save_blocks((body,))
                 origin = "fresh-cache"
             else:
-                request_started = time.monotonic()
-                with self.response(url,cached) as response:
-                    response_time = time.time()
-                    response_delay = time.monotonic() - request_started
-                    if response.status_code == 304 and cached:
-                        body, mime, final, old_headers, _ = cached
-                        merged = CaseInsensitiveDict(old_headers)
-                        merged.update(response.headers)
-                        save_blocks((body,))
-                        origin = "revalidated-cache"
-                        store_headers = merged
-                    else:
-                        response.raise_for_status()
-                        mime = response.headers.get("Content-Type","")
-                        final = response.url
-                        save_blocks(response.iter_content(chunk_size=65536))
-                        store_headers = response.headers
-                    if public:
-                        try:
-                            if (final != url or not self.cacheable_type(mime)
-                                or response.request.headers.get("Authorization")
-                                or response.request.headers.get("Cookie")
-                                or response.headers.get("Set-Cookie")):
-                                self.public.delete(url)
-                            else:
-                                self.public.put(url, filename.read_bytes(), mime, final, store_headers,
-                                                response_time=response_time, response_delay=response_delay)
-                        except (OSError, sqlite3.Error):
-                            pass
+                with self.response(url) as response:
+                    response.raise_for_status()
+                    mime = response.headers.get("Content-Type","")
+                    final = response.url
+                    save_blocks(response.iter_content(chunk_size=65536))
+                    if public and final == url and self.cacheable_type(mime):
+                        # Application cache: store only anonymous completed resources.
+                        # Respect opt-outs, but leave expiry/eviction/storage to DiskCache.
+                        control = parse_cache_control_header(response.headers.get("Cache-Control"))
+                        vary = {name.strip().lower() for name in response.headers.get("Vary","").split(",") if name.strip()}
+                        ttl = min(86400,control.max_age) if control.max_age is not None else 86400
+                        if (ttl > 0 and not (control.private or control.no_store or control.no_cache)
+                                and not vary - {"user-agent","accept-encoding","accept"}
+                                and "Set-Cookie" not in response.headers
+                                and not response.request.headers.get("Authorization")
+                                and not response.request.headers.get("Cookie")):
+                            try:
+                                self.public.set(url,(filename.read_bytes(),mime),expire=ttl)
+                            except (OSError, sqlite3.Error, CacheTimeout):
+                                pass
             result = (filename, mime, final)
             future.set_result(result)
             return result

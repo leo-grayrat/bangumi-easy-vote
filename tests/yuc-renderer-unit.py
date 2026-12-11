@@ -8,7 +8,6 @@ from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
-from yuc_public_cache import PublicCache, expiry
 import yuc_renderer as renderer
 import http_client
 
@@ -107,9 +106,10 @@ class RendererTests(unittest.TestCase):
         first, last = response(500), response(503)
         adapter = Mock()
         adapter.send.side_effect = [first, last]
-        self.assertIs(http_client.send_resource_request(adapter, "request"), last)
+        with self.assertRaises(http_client.RetryableStatus):
+            http_client.send_resource_request(adapter, "request")
         first.close.assert_called_once_with()
-        last.close.assert_not_called()
+        last.close.assert_called_once_with()
         self.assertEqual(adapter.send.call_count, 2)
 
         adapter = Mock()
@@ -125,20 +125,36 @@ class RendererTests(unittest.TestCase):
         self.assertIs(caught.exception, error)
         self.assertEqual(adapter.send.call_count, 2)
 
-    def test_cache_age_and_https(self):
-        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},100,100,10),105)
-        self.assertEqual(expiry({"Cache-Control":"max-age=60","Age":"45"},104,100,10),105)
+    def test_public_assets_reused_across_imports(self):
+        from contextlib import nullcontext
         with tempfile.TemporaryDirectory() as tmp:
-            cache=PublicCache(tmp)
-            headers={"Cache-Control":"max-age=3600"}
-            for scheme in ("http","https"):
-                url=scheme+"://example.com/main.css"
-                cache.put(url,b"p{color:red}","text/css",url,headers)
-                row=cache.get(url)
-                if scheme=="https":
-                    self.assertEqual(row[0],b"p{color:red}")
-                else:
-                    self.assertIsNone(row)
+            root = pathlib.Path(tmp)
+            stylesheet = "https://example.com/main.css"
+            visual = "https://example.com/visual.png"
+            for index in range(2):
+                resources = renderer.Resources(root / str(index),root / "cache")
+                resources.mark_public([stylesheet,visual])
+                resources.visual_urls.add(visual)
+                def response(url):
+                    res = renderer.requests.Response()
+                    res.status_code = 200
+                    res.url = url
+                    res.request = renderer.requests.Request("GET",url).prepare()
+                    res.headers["Content-Type"] = "text/css" if url == stylesheet else "image/png"
+                    res.headers["Cache-Control"] = "max-age=3600"
+                    res._content = b"resource"
+                    res._content_consumed = True
+                    return nullcontext(res)
+                try:
+                    with patch.object(resources,"check_target"), patch.object(resources,"response",side_effect=response) as fetch:
+                        self.assertEqual(resources.get(stylesheet)[0].read_bytes(),b"resource")
+                        self.assertEqual(resources.get(visual)[0].read_bytes(),b"resource")
+                        self.assertEqual(fetch.call_count,2 if index == 0 else 1)
+                        if index:
+                            fetch.assert_called_once_with(visual)
+                finally:
+                    resources.close()
+
     def test_cleanup_failure_settles_download(self):
         with tempfile.TemporaryDirectory() as tmp:
             resources=renderer.Resources(pathlib.Path(tmp)/"resources")

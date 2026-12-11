@@ -2,7 +2,7 @@
 import os
 
 import requests
-from tenacity import retry, retry_if_exception_type, retry_if_result, stop_after_attempt
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 TIMEOUT = (10, 25)
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36"
@@ -34,18 +34,17 @@ def send(client, url, *, headers=None, params=None, retry_resource=False):
         return sender(adapter, prepared, **options(prepared.url))
     return sender(prepared, **options(prepared.url))
 
-# urllib3's status retries consume the failed response before retrying.
-# Keep the proven retry policy while evaluating the cache adapter as a whole.
-@retry(
-    stop=stop_after_attempt(2),
-    retry=(retry_if_exception_type((requests.ConnectionError, requests.Timeout))
-           | retry_if_result(lambda response: response.status_code in RETRYABLE_STATUS)),
-    wait=lambda state: 0 if state.outcome.failed else .25,
-    before_sleep=lambda state: None if state.outcome.failed else state.outcome.result().close(),
-    retry_error_callback=lambda state: state.outcome.result(),
-)
+class RetryableStatus(requests.HTTPError):
+    """A transient upstream status; its response is already closed."""
+
+@retry(stop=stop_after_attempt(2), wait=wait_fixed(.25), reraise=True,
+       retry=retry_if_exception_type((requests.ConnectionError, requests.Timeout, RetryableStatus)))
 def send_resource_request(adapter, request, **kwargs):
-    return adapter.send(request, **kwargs)
+    response = adapter.send(request, **kwargs)
+    if response.status_code in RETRYABLE_STATUS:
+        response.close()
+        raise RetryableStatus(f"HTTP {response.status_code}",response=response)
+    return response
 
 def bounded_blocks(response, limit):
     """Enforce the decoded-byte limit while reading, not after buffering."""

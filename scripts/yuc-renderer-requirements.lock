@@ -1,4 +1,4 @@
-# Windows x64, CPython 3.13; versions verified in build 48406725238.
+# Windows x64, CPython 3.13; original lock plus backend dependencies (Windows verification pending).
 brotli==1.2.1
 certifi==2026.11.20
 cffi==2.1.1
@@ -20,3 +20,13 @@ urllib3==2.8.0
 weasyprint==70.0
 webencodings==0.6.1
 zopfli==0.4.3
+blinker==1.9.0
+click==8.5.1
+colorama==0.4.6
+diskcache==5.6.3
+Flask==3.1.3
+itsdangerous==2.2.0
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+waitress==3.0.2
+Werkzeug==3.1.9

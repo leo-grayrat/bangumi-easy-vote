@@ -50,7 +50,7 @@ npm run dev
 
 资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。
 
-公共样式和所需字体通过 HTTP 缓存策略复用，保存在 `.local/yuc-public-resources/`（仅缓存直接通过 HTTPS 返回的公开 CSS/字体响应），最长缓存 24 小时后检查更新，缓存内容上限 64 MiB；视觉图与季度 HTML 不做跨次缓存。
+公共 CSS 和字体通过 DiskCache 跨次复用，目标容量 64 MiB，有效期最长 24 小时；仅缓存成功下载的匿名 HTTPS 静态资源，尊重禁止缓存的响应。旧缓存文件不再读取，无需手动迁移。
 
 已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。
 
@@ -69,7 +69,7 @@ node --test tests/yuc-source-renderer.integration.mjs
 node tests/yuc-live-validation.mjs 202607 sample
 ```
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc-renderer.py 和 scripts/yuc_public_cache.py。
+联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc-renderer.py 和 scripts/http_client.py。
 
 ## Windows 安装包
 
