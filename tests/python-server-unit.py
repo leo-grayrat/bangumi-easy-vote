@@ -117,6 +117,12 @@ class ServerTests(unittest.TestCase):
             with self.client.get("/"+name) as res:
                 self.assertEqual(res.status_code,200)
                 self.assertEqual(res.mimetype,mime)
+        samples = self.root/"tools/ranking-poster"
+        samples.mkdir(parents=True)
+        for name in ("sample","sample-black","sample-controversy","sample-favorite","sample-midseason-change","sample-bgm-deviation"):
+            (samples/(name+".json")).write_text("{}",encoding="utf-8")
+            with self.client.get("/tools/ranking-poster/"+name+".json") as res:
+                self.assertEqual(res.status_code,200)
         self.assertEqual(self.client.get("/exports/202607/../private.txt").status_code,404)
         with self.assertRaises(ValueError):
             poster_store.asset_path(self.root,"safe","../a.png")
