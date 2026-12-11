@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   POSTER_DEFAULTS,
   controversyTrendState,
+  midseasonTrendState,
   createPosterProject,
   normalizePosterProject,
   normalizePosterVisual,
@@ -189,4 +190,20 @@ test('cropTransform clamps zoom and offsets inside source image', () => {
   const clampedZoom = cropTransform(1600, 900, 699, 136, {zoom:0.1, offsetX:0, offsetY:0});
   const base = cropTransform(1600, 900, 699, 136, {zoom:1, offsetX:0, offsetY:0});
   assert.deepEqual(clampedZoom, base);
+});
+
+
+test('decimal trend thresholds preserve exact boundaries without rounding input', () => {
+  const thresholds = {scoreBgmDown:0.4,scoreBgmUp:0.7};
+  for (const mode of ['red','black','bgm-deviation']) {
+    assert.equal(trendState(8.2,7.8,mode,thresholds),'flat');
+    assert.equal(trendState(8.199999,7.8,mode,thresholds),'down');
+    assert.equal(trendState(8.5,7.8,mode,thresholds),'up');
+  }
+  const sd = {controversyDown:-0.4,controversyUp:0.4};
+  assert.equal(controversyTrendState(1.2,0.8,sd),'up');
+  assert.equal(controversyTrendState(0.8,1.2,sd),'down');
+  assert.equal(controversyTrendState(1.199999,0.8,sd),'flat');
+  assert.equal(midseasonTrendState(8.2,7.8,{midseasonDown:-0.4,midseasonUp:0.4}),'flat');
+  assert.equal(midseasonTrendState(8.200001,7.8,{midseasonDown:-0.4,midseasonUp:0.4}),'up');
 });

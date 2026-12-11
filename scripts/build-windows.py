@@ -10,7 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APPLICATION = (
     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "Start.bat",
-    "package.json", "index.html", "images.html", "poster.html",
+    "package.json", "package-lock.json", "index.html", "images.html", "poster.html",
     "styles.css", "poster.css", "bangumi-components.css", "form-import-findings.md",
     "src", "scripts", "tools/ranking-poster", "skills",
 )

@@ -57,6 +57,17 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/poster/assets?scope=..&filename=a.png",
                          data=b"123",content_type="image/png").status_code,400)
 
+    def test_vendor_modules_are_served_as_javascript(self):
+        for name in ("idb/index.js","decimal/decimal.mjs"):
+            file = self.root/"src/vendor"/name
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_text("export {}",encoding="utf-8")
+            with self.client.get("/src/vendor/"+name) as res:
+                self.assertEqual(res.status_code,200)
+                self.assertEqual(res.mimetype,"text/javascript")
+        (self.root/"src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
+        self.assertEqual(self.client.get("/src/vendor/idb/package.json").status_code,404)
+
     def test_catalog_match(self):
         source = "<html><body><article><div><img src='/a.png' width='180'></div><div><table width='500'><tr><td><p class='title_cn_r'>A &amp; B<br>第二季</p></td></tr></table></div></article></body></html>"
         _,catalog = parse_source(source,"https://yuc.wiki/202607/")

@@ -1,3 +1,4 @@
+import { openDB } from './vendor/idb/index.js';
 import { normalizeProjectRecord } from './model.js';
 
 const DATABASE_NAME = 'bangumi-easy-vote';
@@ -16,11 +17,6 @@ function requireNonEmptyString(value, fieldName) {
   return value;
 }
 
-function operationError(action, error) {
-  const detail = error?.message ? ` ${error.message}` : '';
-  return new Error(`${action} failed.${detail}`, { cause: error });
-}
-
 function createAssetId() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
@@ -28,46 +24,6 @@ function createAssetId() {
 
   fallbackAssetId += 1;
   return `asset-${Date.now().toString(36)}-${fallbackAssetId.toString(36)}`;
-}
-
-function runRequest(db, storeName, mode, action, makeRequest) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let result;
-    let transaction;
-
-    const fail = (error) => {
-      if (!settled) {
-        settled = true;
-        reject(operationError(action, error));
-      }
-    };
-
-    try {
-      transaction = db.transaction(storeName, mode);
-      const request = makeRequest(transaction.objectStore(storeName));
-
-      request.onsuccess = () => {
-        result = request.result;
-      };
-      request.onerror = () => fail(request.error);
-      transaction.oncomplete = () => {
-        if (!settled) {
-          settled = true;
-          resolve(result);
-        }
-      };
-      transaction.onerror = () => fail(transaction.error);
-      transaction.onabort = () => fail(transaction.error ?? new Error('The transaction was aborted.'));
-    } catch (error) {
-      try {
-        transaction?.abort();
-      } catch {
-        // The transaction may already be inactive after a synchronous request error.
-      }
-      fail(error);
-    }
-  });
 }
 
 function normalizeAssetDraft(asset) {
@@ -113,100 +69,55 @@ export class ProjectStore {
 
     const record = normalizeProjectRecord(project);
     requireNonEmptyString(record.id, 'project.id');
-    await runRequest(this.#db, PROJECTS_STORE, 'readwrite', 'Saving the project', (store) =>
-      store.put(record),
-    );
+    await this.#db.put(PROJECTS_STORE, record);
   }
 
   async loadProject(id) {
     const projectId = requireNonEmptyString(id, 'project id');
-    const record = await runRequest(this.#db, PROJECTS_STORE, 'readonly', 'Loading the project', (store) =>
-      store.get(projectId),
-    );
+    const record = await this.#db.get(PROJECTS_STORE, projectId);
 
     return record === undefined ? null : normalizeProjectRecord(record);
   }
 
   async listProjects() {
-    const records = await runRequest(this.#db, PROJECTS_STORE, 'readonly', 'Listing projects', (store) =>
-      store.getAll(),
-    );
+    const records = await this.#db.getAll(PROJECTS_STORE);
 
     return records.map((record) => normalizeProjectRecord(record));
   }
 
   async saveAsset(asset) {
     const record = normalizeAssetDraft(asset);
-    await runRequest(this.#db, ASSETS_STORE, 'readwrite', 'Saving the asset', (store) =>
-      store.put(record),
-    );
+    await this.#db.put(ASSETS_STORE, record);
     return record.id;
   }
 
   async loadAsset(id) {
     const assetId = requireNonEmptyString(id, 'asset id');
-    const record = await runRequest(this.#db, ASSETS_STORE, 'readonly', 'Loading the asset', (store) =>
-      store.get(assetId),
-    );
+    const record = await this.#db.get(ASSETS_STORE, assetId);
 
     return record === undefined ? null : record;
   }
 
   async deleteAsset(id) {
     const assetId = requireNonEmptyString(id, 'asset id');
-    await runRequest(this.#db, ASSETS_STORE, 'readwrite', 'Deleting the asset', (store) =>
-      store.delete(assetId),
-    );
+    await this.#db.delete(ASSETS_STORE, assetId);
   }
 }
 
-export function openProjectStore(indexedDBFactory = globalThis.indexedDB) {
-  if (!indexedDBFactory || typeof indexedDBFactory.open !== 'function') {
-    return Promise.reject(new Error('IndexedDB is unavailable in this browser.'));
+export async function openProjectStore() {
+  if (!globalThis.indexedDB) {
+    throw new Error('IndexedDB is unavailable in this browser.');
   }
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let request;
-
-    const fail = (error) => {
-      if (!settled) {
-        settled = true;
-        reject(operationError('Opening the project database', error));
-      }
-    };
-
-    try {
-      request = indexedDBFactory.open(DATABASE_NAME, DATABASE_VERSION);
-    } catch (error) {
-      fail(error);
-      return;
-    }
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
-        db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(ASSETS_STORE)) {
-        db.createObjectStore(ASSETS_STORE, { keyPath: 'id' });
-      }
-    };
-    request.onerror = () => fail(request.error);
-    request.onblocked = () =>
-      fail(new Error('Another page is blocking the project database upgrade.'));
-    request.onsuccess = () => {
-      if (settled) {
-        request.result.close();
-        return;
-      }
-
-      settled = true;
-      const db = request.result;
-      db.onversionchange = () => db.close();
-      resolve(new ProjectStore(db));
-    };
+  const db = await openDB(DATABASE_NAME, DATABASE_VERSION, {
+    upgrade(db) {
+      db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });
+      db.createObjectStore(ASSETS_STORE, { keyPath: 'id' });
+    },
+    blocking() {
+      db.close();
+    },
   });
+  return new ProjectStore(db);
 }
 
 function normalizeChannelMessage(type, projectId) {

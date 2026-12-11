@@ -54,7 +54,7 @@ def create_app(root=None):
         return value
 
     def local_file(directory,name,cache=False):
-        mime = {".js":"text/javascript",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
+        mime = {".js":"text/javascript",".mjs":"text/javascript",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
         response = send_from_directory(directory,name,conditional=False,mimetype=mime)
         response.headers["Cache-Control"] = "private, max-age=3600" if cache else "no-store"
         return response
@@ -74,6 +74,13 @@ def create_app(root=None):
         if not re.fullmatch(r"[a-z0-9-]+\.js",name,re.I):
             abort(404)
         return local_file(root / "src",name)
+
+    @app.get("/src/vendor/<package>/<name>")
+    def vendor_module(package,name):
+        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs")}
+        if not allowed:
+            abort(404)
+        return local_file(root / "src" / "vendor" / package,name)
 
     @app.get("/tools/ranking-poster/<name>")
     def sample(name):

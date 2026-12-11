@@ -5,7 +5,15 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "dev": "python scripts/server.py"
+    "dev": "python scripts/server.py",
+    "vendor": "node scripts/vendor.mjs"
   },
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "idb": "8.0.3",
+    "decimal.js": "10.6.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.4"
+  }
 }
