@@ -1,4 +1,4 @@
-import Decimal from './vendor/decimal/decimal.mjs';
+import Decimal from '../vendor/decimal/decimal.mjs';
 
 let fallbackId = 0;
 
@@ -320,10 +320,6 @@ export function normalizePosterProject(input = {}) {
   };
 }
 
-export function createPosterProject(input = {}) {
-  return normalizePosterProject(input);
-}
-
 function nullableDifference(left, right) {
   if (right === null || right === undefined || right === '') return null;
   return finite(left) - finite(right);
@@ -439,9 +435,8 @@ export function trendState(score, bgmScore, mode = 'red', thresholds = {}) {
   return 'flat';
 }
 
-export function controversyTrendState(stdDev, bgmStdDev, sectionOrThresholds = {}, maybeThresholds = {}) {
+export function controversyTrendState(stdDev, bgmStdDev, thresholds = {}) {
   if (bgmStdDev === null || bgmStdDev === undefined || bgmStdDev === '') return 'flat';
-  const thresholds = typeof sectionOrThresholds === 'string' ? maybeThresholds : sectionOrThresholds;
   const t = normalizeThresholds(thresholds, 'controversy');
   const delta = new Decimal(finite(stdDev)).minus(finite(bgmStdDev));
   if (delta.gte(t.controversyUp)) return 'up';

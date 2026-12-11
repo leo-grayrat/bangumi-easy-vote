@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { expandQuestions, generateImportText, sanitizeImportText } from '../web/src/generators.js';
+import { expandQuestions, generateImportText, sanitizeImportText } from '../web/src/questionnaire/generators.js';
 
 const entries = [
   { id: 'one', title: '世界舞动', selectedAssetId: 'asset-one' },

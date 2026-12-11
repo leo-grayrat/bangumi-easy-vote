@@ -1,17 +1,18 @@
+import {recentProjectId, updateProjectLinks} from '../project-context.js';
 import {
   POSTER_DEFAULTS,
+  POSTER_MODES,
   cropTransform,
-  createPosterProject,
   normalizePosterProject,
   normalizePosterVisual,
   posterDisplayRows,
   posterVisualMatchesItem,
   serializePosterProject,
-} from './poster-model.js';
-import {mountPosterCrop} from './poster-crop.js';
-import {loadTrendIcons} from './poster-assets.js';
-import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './poster-renderer.js';
-import {openProjectStore} from './project-store.js';
+} from './model.js';
+import {mountPosterCrop} from './crop.js';
+import {loadTrendIcons} from './assets.js';
+import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './renderer.js';
+import {openProjectStore} from '../project-store.js';
 import {createTmdbPicker} from './tmdb-picker.js';
 import {
   cachePosterImage,
@@ -22,11 +23,9 @@ import {
   posterScopeForProjectId,
   savePosterVisuals,
   savePosterWorkspace,
-} from './poster-persistence.js';
+} from './persistence.js';
 
-const RECENT_PROJECT_KEY = 'bangumi-easy-vote:recent-project';
 const LAST_MODE_KEY_PREFIX = 'bangumi-easy-vote:poster-mode:';
-const POSTER_MODES = ['red', 'black', 'controversy', 'favorite', 'midseason-change', 'bgm-deviation'];
 const DUAL_SECTION_MODES = new Set(['controversy', 'midseason-change', 'bgm-deviation']);
 const SAMPLE_PATHS = {
   red: 'samples/sample.json',
@@ -140,7 +139,7 @@ const resources = {
   trendIcons: {},
 };
 
-let project = createPosterProject();
+let project = normalizePosterProject();
 let visualPlans = [];
 let selectedItemId = '';
 let cropItemId = '';
@@ -182,14 +181,6 @@ function setMessage(element, message, warning = false) {
   element.classList.toggle('field-message--warning', warning);
 }
 
-function recentProjectId() {
-  try {
-    return localStorage.getItem(RECENT_PROJECT_KEY)?.trim() || '';
-  } catch {
-    return '';
-  }
-}
-
 function lastModeKey() {
   return `${LAST_MODE_KEY_PREFIX}${posterScope}`;
 }
@@ -208,14 +199,6 @@ function rememberMode(mode) {
   } catch {
     // Local mode preference is optional; mode state itself still lives on disk.
   }
-}
-
-function updateProjectLinks(projectId) {
-  document.querySelectorAll('[data-project-link]').forEach((link) => {
-    const target = new URL(link.dataset.projectLink, window.location.href);
-    if (projectId) target.searchParams.set('project', projectId);
-    link.href = target.href;
-  });
 }
 
 async function loadSourceProjectContext() {

@@ -1,6 +1,6 @@
-import Cropper from './vendor/cropper/cropper.esm.js';
-import {cropTransform} from './poster-model.js';
-import {POSTER_LAYOUT} from './poster-renderer.js';
+import Cropper from '../vendor/cropper/cropper.esm.js';
+import {cropTransform} from './model.js';
+import {POSTER_LAYOUT} from './renderer.js';
 
 const width = POSTER_LAYOUT.visualWidth;
 const height = POSTER_LAYOUT.rowHeight;

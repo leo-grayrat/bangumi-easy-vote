@@ -28,7 +28,7 @@ test('poster page keeps the fixed export and crop dimensions', async () => {
   const poster = await source('web/poster.html');
   assert.match(poster, /id="poster-canvas" width="1200" height="1800"/);
   assert.match(poster, /id="poster-crop-image"/);
-  const css = await source('web/poster.css');
+  const css = await source('web/css/poster.css');
   assert.match(css, /\.poster-crop-viewport\s*\{[^}]*aspect-ratio:\s*699\s*\/\s*136/);
   assert.match(poster, /id="download-poster"/);
   assert.match(poster, /id="download-poster-project"/);
@@ -36,8 +36,8 @@ test('poster page keeps the fixed export and crop dimensions', async () => {
 
 test('poster editor persists image files through the local server while keeping font and PNG browser APIs', async () => {
   const [editor, persistence] = await Promise.all([
-    source('web/src/poster-editor.js'),
-    source('web/src/poster-persistence.js'),
+    source('web/src/poster/editor.js'),
+    source('web/src/poster/persistence.js'),
   ]);
   assert.match(editor, /cachePosterImage\(/);
   assert.match(editor, /loadPosterWorkspace\(/);
@@ -50,14 +50,14 @@ test('poster editor persists image files through the local server while keeping 
 });
 
 test('desktop poster preview sticks as the grid item while narrow layouts return it to document flow', async () => {
-  const css = await source('web/poster.css');
+  const css = await source('web/css/poster.css');
   assert.match(css, /\.poster-preview-column\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?top:\s*16px;/);
   assert.doesNotMatch(css, /\.poster-preview-panel\s*\{\s*position:\s*sticky;/);
   assert.match(css, /@media \(max-width:\s*980px\)[\s\S]*?\.poster-preview-column\s*\{[\s\S]*?position:\s*static;/);
 });
 
 test('desktop sticky preview fits the complete poster and controls inside the viewport', async () => {
-  const css = await source('web/poster.css');
+  const css = await source('web/css/poster.css');
   assert.match(css, /\.poster-preview-panel\s*\{[\s\S]*?height:\s*calc\(100vh\s*-\s*32px\);[\s\S]*?grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)\s+auto\s+auto;/);
   assert.match(css, /\.poster-canvas-frame\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?display:\s*flex;[\s\S]*?justify-content:\s*center;/);
   assert.match(css, /#poster-canvas\s*\{[\s\S]*?width:\s*auto;[\s\S]*?height:\s*auto;[\s\S]*?max-width:\s*100%;[\s\S]*?max-height:\s*100%;/);
@@ -67,7 +67,7 @@ test('desktop sticky preview fits the complete poster and controls inside the vi
 test('poster page exposes a reusable visual-plan picker', async () => {
   const [poster, editor] = await Promise.all([
     source('web/poster.html'),
-    source('web/src/poster-editor.js'),
+    source('web/src/poster/editor.js'),
   ]);
   assert.match(poster, /id="poster-visual-dialog"/);
   assert.match(poster, /id="poster-visual-grid"/);
@@ -79,7 +79,7 @@ test('poster page exposes a reusable visual-plan picker', async () => {
 test('ranking toolbar switches to saved mode slots instead of resetting them on every click', async () => {
   const [poster, editor] = await Promise.all([
     source('web/poster.html'),
-    source('web/src/poster-editor.js'),
+    source('web/src/poster/editor.js'),
   ]);
   assert.match(poster, />切换红榜<\/button>/);
   assert.match(poster, />切换喜爱榜<\/button>/);

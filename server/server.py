@@ -16,8 +16,8 @@ import poster_store as store
 import tmdb_client as tmdb
 from yuc_importer import import_events, normalize_entries, validate_source
 
-PUBLIC_FILES = {"index.html","images.html","poster.html","bangumi-components.css","styles.css",
-                "poster.css"}
+PUBLIC_FILES = {"index.html","images.html","poster.html"}
+CSS_FILES = {"bangumi-components.css","common.css","questionnaire.css","images.css","poster.css"}
 SAMPLE_FILES = {"sample.json","sample-black.json","sample-controversy.json","sample-favorite.json",
                 "sample-midseason-change.json","sample-bgm-deviation.json"}
 TMDB_SIZES = {"w185","w300","w500","w780","w1280","original"}
@@ -74,6 +74,18 @@ def create_app(root=None):
         if not re.fullmatch(r"[a-z0-9-]+\.js",name,re.I):
             abort(404)
         return local_file(root / "web" / "src",name)
+
+    @app.get("/css/<name>")
+    def stylesheet(name):
+        if name not in CSS_FILES:
+            abort(404)
+        return local_file(root / "web" / "css",name)
+
+    @app.get("/src/<workspace>/<name>")
+    def workspace_module(workspace,name):
+        if workspace not in {"questionnaire","images","poster"} or not re.fullmatch(r"[a-z0-9-]+\.js",name,re.I):
+            abort(404)
+        return local_file(root / "web" / "src" / workspace,name)
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):

@@ -1,3 +1,4 @@
+import {recentProjectId, rememberProjectId, ensureProjectInUrl} from '../project-context.js';
 import {
   createEntry,
   createQuestionTemplate,
@@ -5,9 +6,8 @@ import {
   validateProject,
 } from './model.js';
 import { expandQuestions, generateImportText } from './generators.js';
-import { openProjectStore } from './project-store.js';
+import { openProjectStore } from '../project-store.js';
 
-const RECENT_PROJECT_KEY = 'bangumi-easy-vote:recent-project';
 const SAVE_DELAY_MS = 250;
 
 const elements = {
@@ -90,36 +90,6 @@ function createFreshProject(id) {
     questionTemplate: createQuestionTemplate(),
     entries: [],
   };
-}
-
-function recentProjectId() {
-  try {
-    return localStorage.getItem(RECENT_PROJECT_KEY)?.trim() || '';
-  } catch {
-    return '';
-  }
-}
-
-function rememberProjectId(id) {
-  try {
-    localStorage.setItem(RECENT_PROJECT_KEY, id);
-  } catch {
-    // IndexedDB remains the source of truth when localStorage is unavailable.
-  }
-}
-
-function ensureProjectInUrl(id) {
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('project') !== id) {
-    url.searchParams.set('project', id);
-    window.history.replaceState(null, '', url);
-  }
-
-  document.querySelectorAll('[data-project-link]').forEach((link) => {
-    const target = new URL(link.dataset.projectLink, window.location.href);
-    target.searchParams.set('project', id);
-    link.href = target.href;
-  });
 }
 
 function selectedLabel(select) {

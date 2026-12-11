@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tmdbImageUrl, searchTmdb, loadTmdbAssets, readTmdbCredential, saveTmdbCredential } from '../web/src/tmdb-poster.js';
+import { tmdbImageUrl, searchTmdb, loadTmdbAssets, readTmdbCredential, saveTmdbCredential } from '../web/src/poster/tmdb-client.js';
 
 test('TMDB proxy URLs encode file paths and reject unsupported sizes', () => {
   assert.equal(tmdbImageUrl('/abc.jpg', 'w300'), '/api/tmdb/image?path=%2Fabc.jpg&size=w300');

@@ -5,7 +5,7 @@ import {
   midseasonTrendState,
   posterDisplayRows,
   trendState,
-} from './poster-model.js';
+} from './model.js';
 
 export const POSTER_LAYOUT = Object.freeze({
   width: 1200,
@@ -321,7 +321,7 @@ function drawRow(ctx, project, rowInfo, rankIndex, resources) {
         : item.bgmScore;
   const hasComparison = comparisonValue !== null && comparisonValue !== undefined && comparisonValue !== '';
   const state = controversy
-    ? controversyTrendState(item.stdDev, item.bgmStdDev, section, project.thresholds)
+    ? controversyTrendState(item.stdDev, item.bgmStdDev, project.thresholds)
     : favorite
       ? favoriteTrendState(displayRank, item.scoreRank, project.thresholds)
       : midseason

@@ -1,5 +1,5 @@
 // Rank and preview with the SAME model used by the checked-out EasyVote editor.
-import * as model from '../../../web/src/poster-model.js';
+import * as model from '../../../web/src/poster/model.js';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -98,7 +98,7 @@ function decorate(row, mode, thresholds) {
   } else if (mode === 'controversy') {
     if (numeric(w.bgmStdDev)) {
       delta = w.stdDev - w.bgmStdDev;
-      trend = model.controversyTrendState(w.stdDev, w.bgmStdDev, row.section, thresholds);
+      trend = model.controversyTrendState(w.stdDev, w.bgmStdDev, thresholds);
     }
   } else if (mode === 'midseason-change') {
     delta = w.score - w.midseasonScore;

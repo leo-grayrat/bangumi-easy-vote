@@ -1,9 +1,9 @@
-import { applyMatchedTitle, assignImageAsset, ensureDefaultImageSelection } from './model.js';
-import { selectedImageDownloadFilename } from './image-downloads.js';
-import { openProjectStore } from './project-store.js';
-import { readYucImportEvents } from './yuc-import.js';
+import {recentProjectId, updateProjectLinks} from '../project-context.js';
+import { applyMatchedTitle, assignImageAsset, ensureDefaultImageSelection } from '../questionnaire/model.js';
+import { selectedImageDownloadFilename } from './downloads.js';
+import { openProjectStore } from '../project-store.js';
+import { readYucImportEvents } from './yuc-stream.js';
 
-const RECENT_PROJECT_KEY = 'bangumi-easy-vote:recent-project';
 const YUC_SOURCE_KEY = 'bangumi-easy-vote:yuc-source-url';
 const SLOT_LABELS = {
   visual: '视觉图',
@@ -38,22 +38,6 @@ function showImportStatus(entryId, status) {
   statusLine.className = `image-entry-card__status image-entry-card__status--${status.type}`;
   statusLine.textContent = status.message;
   statusLine.hidden = false;
-}
-
-function recentProjectId() {
-  try {
-    return localStorage.getItem(RECENT_PROJECT_KEY)?.trim() || '';
-  } catch {
-    return '';
-  }
-}
-
-function updateProjectLinks(projectId) {
-  document.querySelectorAll('[data-project-link]').forEach((link) => {
-    const target = new URL(link.dataset.projectLink, window.location.href);
-    target.searchParams.set('project', projectId);
-    link.href = target.href;
-  });
 }
 
 function setStatus(message) {

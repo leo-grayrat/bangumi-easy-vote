@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
-import {cropTransform} from '../web/src/poster-model.js';
+import {cropTransform} from '../web/src/poster/model.js';
 
 const root = await mkdtemp(path.join(tmpdir(),'easy-vote-crop-'));
 const source = fileURLToPath(new URL('../',import.meta.url));
@@ -66,7 +66,7 @@ try {
   await page.locator('#poster-workspace').waitFor({state:'visible'});
   await edit.click();
   await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
-  const restored=await page.evaluate(async()=>{const {cropFromRectangle}=await import('/src/poster-crop.js');const data=document.querySelector('#poster-crop-image').cropper.getData();return cropFromRectangle(1600,900,data);});
+  const restored=await page.evaluate(async()=>{const {cropFromRectangle}=await import('/src/poster/crop.js');const data=document.querySelector('#poster-crop-image').cropper.getData();return cropFromRectangle(1600,900,data);});
   const after=cropTransform(1600,900,699,136,restored);
   for (const key of ['sx','sy','sw','sh']) assert.ok(Math.abs(before[key]-after[key])<2, key+' '+before[key]+' '+after[key]);
   await page.locator('#reset-crop').click();
