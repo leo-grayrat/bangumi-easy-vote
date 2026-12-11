@@ -60,7 +60,7 @@ node tests/integration/yuc-live-validation.mjs 202607 sample
 
 Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并检查排版环境。
 
-Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时保留 .local、exports 和 runtime 中的运行环境。
+Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时保留 .local 和 runtime 中的运行环境。
 
 ## 批量重构验收
 

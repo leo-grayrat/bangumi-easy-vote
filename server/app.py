@@ -102,13 +102,6 @@ def create_app(root=None):
             abort(404)
         return local_file(root / "web" / "samples",name)
 
-    @app.get("/exports/<season>/<path:name>")
-    def export_file(season,name):
-        if (not re.fullmatch(r"(?:20\d{4}|yuc-export)",season) or "\\" in name
-                or pathlib.PurePosixPath(name).suffix.lower() not in store.EXTENSIONS):
-            abort(404)
-        return local_file(root / "exports" / season,name)
-
     @app.route("/api/questionnaire/projects/<project_id>",methods=["GET","PUT"])
     def questionnaire_project(project_id):
         if request.method == "GET":
