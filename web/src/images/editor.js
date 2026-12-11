@@ -122,13 +122,14 @@ async function downloadSelectedImages() {
 
     for (const item of ready) {
       const link = document.createElement('a');
-      link.href = questionnaireAssetUrl(project.id,item.entry.selectedAssetId);
-      link.download = selectedImageDownloadFilename({
+      const filename = selectedImageDownloadFilename({
         index: item.index,
         total: project.entries.length,
         title: item.entry.title,
         sourceFilename: item.entry.selectedAssetId,
       });
+      link.href = questionnaireAssetUrl(project.id,item.entry.selectedAssetId)+'?'+new URLSearchParams({download:filename});
+      link.download = filename;
       link.hidden = true;
       document.body.append(link);
       link.click();
@@ -431,9 +432,5 @@ async function initialize() {
     setStatus('载入失败');
   }
 }
-
-window.addEventListener('beforeunload', () => {
-  clearPreviewUrls();
-});
 
 void initialize();

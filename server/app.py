@@ -127,6 +127,11 @@ def create_app(root=None):
     @app.get("/api/questionnaire/projects/<project_id>/assets/<asset_id>")
     def questionnaire_image(project_id,asset_id):
         path = questionnaire.asset_path(root,project_id,asset_id)
+        filename = request.args.get("download")
+        if filename is not None:
+            if not filename or len(filename)>160 or re.search(r'[\\/\x00-\x1f]',filename) or pathlib.Path(filename).suffix.lower()!=path.suffix:
+                raise ValueError("下载文件名无效。")
+            return send_from_directory(path.parent,path.name,as_attachment=True,download_name=filename)
         return local_file(path.parent,path.name,cache=True)
 
     @app.post("/api/poster/assets")

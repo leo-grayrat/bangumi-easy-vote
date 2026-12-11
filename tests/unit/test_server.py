@@ -35,6 +35,9 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(len(list((self.root/".local/questionnaire-assets/survey").iterdir())),2)
         with self.client.get(a["url"]) as image:
             self.assertEqual(image.data,b"visual")
+        with self.client.get(a["url"]+"?download=01-test.png") as download:
+            self.assertIn("filename=01-test.png",download.headers["Content-Disposition"])
+            self.assertEqual(download.data,b"visual")
         self.assertEqual(self.client.get(a["url"].replace("/survey/","/another/")).status_code,404)
         project["entries"].pop(0)
         self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
