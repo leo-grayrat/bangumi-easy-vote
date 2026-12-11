@@ -48,6 +48,10 @@ function scenario(name,run){
     try{
       await run(page);
       assert.deepEqual(errors,[]);
+    }catch(error){
+      const detail=await page.locator('#load-error').textContent().catch(()=>null);
+      if(detail) error.message+='\nWorkspace: '+detail;
+      throw error;
     }finally{
       await context.close();
     }

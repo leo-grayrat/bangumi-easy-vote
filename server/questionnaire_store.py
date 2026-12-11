@@ -3,7 +3,7 @@ import hashlib
 import re
 from local_store import safe_name, read_json, write_json, write_bytes
 
-IMAGE_TYPES = {"image/png":".png","image/jpeg":".jpg","image/webp":".webp",
+IMAGE_TYPES = {"image/png":".png","image/jpeg":".jpg","image/jpg":".jpg","image/webp":".webp",
                "image/gif":".gif","image/avif":".avif","image/bmp":".bmp",
                "image/x-icon":".ico","image/vnd.microsoft.icon":".ico"}
 EXTENSIONS = set(IMAGE_TYPES.values())
@@ -14,11 +14,18 @@ def project_path(root,project_id):
 def asset_path(root,project_id,asset_id):
     if not re.fullmatch(r"[a-f0-9]{64}\.[a-z]+",asset_id) or "."+asset_id.rsplit(".",1)[1] not in EXTENSIONS:
         raise ValueError("图片标识无效。")
-    return root / ".local" / "questionnaire-assets" / safe_name(project_id) / asset_id
+    base = root / ".local" / "questionnaire-assets" / safe_name(project_id)
+    path = base / asset_id
+    if not path.resolve().is_relative_to(base.resolve()):
+        raise ValueError("图片路径无效。")
+    return path
 
 def load_project(root,project_id):
-    value = read_json(project_path(root,project_id))
-    if value is not None and (not isinstance(value,dict) or value.get("id") != project_id or not isinstance(value.get("entries"),list)):
+    path = project_path(root,project_id)
+    if not path.exists():
+        return None
+    value = read_json(path)
+    if not isinstance(value,dict) or value.get("id") != project_id or not isinstance(value.get("entries"),list):
         raise ValueError("问卷存档格式无效。")
     return value
 

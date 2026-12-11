@@ -12,7 +12,7 @@ export const questionnaireAssetUrl = (projectId, assetId) =>
 
 export class ProjectStore {
   #pending = Promise.resolve();
-  constructor(fetchImpl = globalThis.fetch) { this.fetch = fetchImpl; }
+  constructor(fetchImpl = globalThis.fetch) { this.fetch = (...args) => fetchImpl(...args); }
 
   async loadProject(id) {
     const {project} = await json(await this.fetch(projectUrl(id), {cache:'no-store'}));
