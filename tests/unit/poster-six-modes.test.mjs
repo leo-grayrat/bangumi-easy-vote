@@ -10,10 +10,10 @@ import {
   posterDisplayRows,
   serializePosterProject,
   trendState,
-} from '../web/src/poster/model.js';
+} from '../../web/src/poster/model.js';
 
 async function source(path) {
-  return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  return readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 }
 
 function itemsFromDeltas(field, values) {
@@ -220,7 +220,7 @@ test('browser source exposes six modes, two new samples, editable thresholds and
     source('web/poster.html'),
     source('web/src/poster/editor.js'),
     source('web/src/poster/renderer.js'),
-    source('server/server.py'),
+    source('server/app.py'),
   ]);
   assert.match(page, /option value="midseason-change">中期 → 完结<\/option>/);
   assert.match(page, /option value="bgm-deviation">BGM 偏差<\/option>/);

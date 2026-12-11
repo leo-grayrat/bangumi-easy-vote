@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {normalizePosterProject} from '../web/src/poster/model.js';
+import {normalizePosterProject} from '../../web/src/poster/model.js';
 
 test('finale poster modes use finale copy when a project omits title metadata', () => {
   const red = normalizePosterProject({mode: 'red'});

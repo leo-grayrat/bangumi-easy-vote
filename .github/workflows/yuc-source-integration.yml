@@ -46,21 +46,19 @@ jobs:
         run: |
           node --test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/yuc-renderer-unit.py
+          python -m unittest discover -s tests/unit
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/python-server-unit.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/yuc-renderer-integration.py
+          python tests/integration/test_yuc_renderer.py
       - name: Live import on Windows (July)
         if: ${{ !cancelled() }}
-        run: node tests/yuc-live-validation.mjs 202607 all
+        run: node tests/integration/yuc-live-validation.mjs 202607 all
       - name: Live import on Windows (October)
         if: ${{ !cancelled() }}
-        run: node tests/yuc-live-validation.mjs 202610 all
+        run: node tests/integration/yuc-live-validation.mjs 202610 all
       - name: Check images and prepare contact sheets
         if: ${{ !cancelled() }}
         run: |
-          & $env:BANGUMI_VOTE_PYTHON tests/yuc-check-exports.py
+          & $env:BANGUMI_VOTE_PYTHON tests/integration/yuc-check-exports.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

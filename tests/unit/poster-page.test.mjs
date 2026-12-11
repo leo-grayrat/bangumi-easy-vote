@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 async function source(path) {
-  return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  return readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 }
 
 test('question, image and poster pages expose the same three workspace tabs', async () => {

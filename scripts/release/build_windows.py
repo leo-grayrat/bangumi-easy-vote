@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 APPLICATION = (
     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "Start.bat",
     "package.json", "web", "server", "skills", "docs",
@@ -46,10 +46,10 @@ def main():
         with zipfile.ZipFile(archive) as application:
             application.extractall(stage)
         for script, extra in [
-            ("stage-pango.py", []),
-            ("collect-release-sources.py", ["--output", str(source)]),
+            ("stage_pango.py", []),
+            ("collect_sources.py", ["--output", str(source)]),
         ]:
-            subprocess.run([sys.executable, str(ROOT / "scripts" / script),
+            subprocess.run([sys.executable, str(ROOT / "scripts" / "release" / script),
                             "--msys-root", str(msys),
                             "--runtime", str(runtime), *extra], cwd=ROOT, check=True)
         write_zip(source, output / "Bangumi-Easy-Vote-corresponding-source.zip")

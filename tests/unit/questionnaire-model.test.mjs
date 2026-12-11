@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as model from '../web/src/questionnaire/model.js';
+import * as model from '../../web/src/questionnaire/model.js';
 
 import {
   assignImageAsset,
@@ -10,7 +10,7 @@ import {
   normalizeProjectRecord,
   titlesFromText,
   validateProject,
-} from '../web/src/questionnaire/model.js';
+} from '../../web/src/questionnaire/model.js';
 
 test('titlesFromText keeps non-empty trimmed lines in source order', () => {
   assert.deepEqual(

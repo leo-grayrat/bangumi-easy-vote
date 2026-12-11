@@ -6,9 +6,9 @@ import tempfile
 from unittest.mock import Mock, patch
 from lxml import html
 
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"server"))
-from yuc_dependencies import select_stylesheets, stylesheet_urls
-import yuc_renderer as renderer
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"server"))
+from yuc.stylesheets import select_stylesheets, stylesheet_urls
+from yuc import renderer
 import http_client
 
 class RendererTests(unittest.TestCase):

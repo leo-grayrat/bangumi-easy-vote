@@ -7,10 +7,10 @@ import {
   normalizePosterProject,
   posterDisplayRows,
   sortPosterItems,
-} from '../web/src/poster/model.js';
+} from '../../web/src/poster/model.js';
 
 async function source(path) {
-  return readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  return readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 }
 
 test('favorite mode sorts by points and breaks ties by more Top5 appearances', () => {
@@ -75,7 +75,7 @@ test('favorite mode is wired through page, editor, renderer and local server', a
     source('web/poster.html'),
     source('web/src/poster/editor.js'),
     source('web/src/poster/renderer.js'),
-    source('server/server.py'),
+    source('server/app.py'),
   ]);
   assert.match(page, /id="load-favorite-sample"/);
   assert.match(page, /option value="favorite">喜爱榜<\/option>/);

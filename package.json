@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "dev": "python server/server.py",
+    "dev": "python server/app.py",
     "vendor": "node scripts/vendor.mjs"
   },
   "license": "AGPL-3.0-only",

@@ -15,7 +15,7 @@ from typing import NamedTuple
 from diskcache import Cache, Timeout as CacheTimeout
 from werkzeug.http import parse_cache_control_header
 from werkzeug.datastructures import ResponseCacheControl
-from yuc_dependencies import stylesheet_urls, select_stylesheets, media_type
+from .stylesheets import stylesheet_urls, select_stylesheets, media_type
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 

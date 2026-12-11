@@ -9,9 +9,9 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = Path(os.environ["SystemRoot"])
-SMOKE = ROOT / "tests/portable-launcher-smoke.mjs"
+SMOKE = ROOT / "tests/release/portable-launcher-smoke.mjs"
 
 
 def run(*args, cwd, env, **kwargs):
@@ -146,12 +146,12 @@ for module in (pymupdf, lxml, requests):
     assert location.is_relative_to(cache), location
 """)
         shutil.copytree(ROOT / "tests", root / "tests")
-        uv_run(root,env,node,"--test","tests/poster-page.test.mjs","tests/poster-renderer.test.mjs",
-               "tests/poster-six-modes.test.mjs")
-        uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-unit.py")
-        uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-integration.py")
-        uv_run(root,env,"python","-X","utf8","tests/python-server-unit.py")
-        uv_run(root,env,node,"tests/yuc-live-validation.mjs","202607","sample")
+        uv_run(root,env,node,"--test","tests/unit/poster-page.test.mjs","tests/unit/poster-renderer.test.mjs",
+               "tests/unit/poster-six-modes.test.mjs")
+        uv_run(root,env,"python","-X","utf8","tests/unit/test_yuc_renderer.py")
+        uv_run(root,env,"python","-X","utf8","tests/integration/test_yuc_renderer.py")
+        uv_run(root,env,"python","-X","utf8","tests/unit/test_server.py")
+        uv_run(root,env,node,"tests/integration/yuc-live-validation.mjs","202607","sample")
 
 
 if __name__ == "__main__":

@@ -12,14 +12,14 @@ pacman -S --needed mingw-w64-ucrt-x86_64-pango
 
 ```bat
 set "WEASYPRINT_DLL_DIRECTORIES=C:\msys64\ucrt64\bin"
-uv run --no-project --python 3.13 --with-requirements server/requirements.lock python server/server.py
+uv run --no-project --python 3.13 --with-requirements server/requirements.lock python server/app.py
 ```
 
 默认地址为 <http://127.0.0.1:4173/>，修改端口可设置 BANGUMI_VOTE_PORT。无需安装 Node.js 即可运行正式服务。
 
 ## 目录与功能边界
 
-`web/` 包含网页、样式、内置样例及 `src/` 下的浏览器模块和固定版本依赖；`server/` 为本地 HTTP 服务、素材存储、网络获取及 YUC 渲染；`scripts/` 为开发和发布工具；`skills/` 为调查辅助程序；`tests/` 为验收；`docs/` 为说明与实测记录。
+`web/` 包含网页、`css/` 样式、内置榜单样例，以及按题目、图片、海报工作台组织的 `src/` 模块。`server/` 为本地 HTTP 服务，YUC 导入与渲染位于 `server/yuc/`。开发与发行工具位于 `scripts/`，调查辅助程序位于 `skills/`；测试按 `tests/unit/`、`tests/integration/` 和 `tests/release/` 分组。
 
 ## YUC 资料卡渲染
 
@@ -45,13 +45,12 @@ uv run --no-project --python 3.13 --with-requirements server/requirements.lock p
 
 ```bat
 npm test
-python tests/yuc-renderer-unit.py
-python tests/python-server-unit.py
-python tests/yuc-renderer-integration.py
-node tests/yuc-live-validation.mjs 202607 sample
+python -m unittest discover -s tests/unit
+python tests/integration/test_yuc_renderer.py
+node tests/integration/yuc-live-validation.mjs 202607 sample
 ```
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc_renderer.py 和 server/http_client.py。
+联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
 
 ## Windows 安装包
 

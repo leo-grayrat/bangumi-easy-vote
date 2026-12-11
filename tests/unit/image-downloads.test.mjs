@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { selectedImageDownloadFilename } from '../web/src/images/downloads.js';
+import { selectedImageDownloadFilename } from '../../web/src/images/downloads.js';
 
 test('names selected image downloads by question order and title', () => {
   assert.equal(
