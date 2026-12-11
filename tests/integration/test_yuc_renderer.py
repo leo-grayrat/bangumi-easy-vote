@@ -11,8 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"server"))
-from yuc_renderer import Resources,parse_source,render_results
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"server"))
+from yuc.renderer import Resources,parse_source,render_results
 
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 CSS = (b"table{border-collapse:collapse} td{vertical-align:middle}"

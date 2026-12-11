@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
-    "release_sources", Path(__file__).resolve().parents[1] / "scripts/collect-release-sources.py"
+    "release_sources", Path(__file__).resolve().parents[2] / "scripts/release/collect_sources.py"
 )
 sources = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sources)

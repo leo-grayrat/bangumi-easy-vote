@@ -37,7 +37,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all -- web/src/vendor)"
       - name: JavaScript unit tests
         run: |
-          node --test tests/*.test.mjs
+          node --test tests/unit/*.test.mjs
       - name: Python syntax
         if: ${{ !cancelled() }}
         run: python -m compileall -q server scripts tests skills/anime-survey/scripts
@@ -47,8 +47,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0
           python -m pip install -r server/requirements.txt
-          python tests/yuc-renderer-unit.py
-          python tests/python-server-unit.py
-          python tests/yuc-renderer-integration.py
+          python -m unittest discover -s tests/unit
+          python tests/integration/test_yuc_renderer.py
       - name: Browser crop interaction
-        run: node tests/poster-crop-browser.mjs
+        run: node tests/integration/poster-crop-browser.mjs

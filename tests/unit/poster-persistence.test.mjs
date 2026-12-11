@@ -8,7 +8,7 @@ import {
   posterScopeForProjectId,
   savePosterVisuals,
   savePosterWorkspace,
-} from '../web/src/poster/persistence.js';
+} from '../../web/src/poster/persistence.js';
 
 test('poster scope is stable and filesystem-safe', () => {
   assert.equal(posterScopeForProjectId('abc-123'), 'project-abc-123');

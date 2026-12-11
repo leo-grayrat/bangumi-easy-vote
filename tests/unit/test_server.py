@@ -6,14 +6,14 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"server"))
-from server import create_app
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"server"))
+from app import create_app
 import http_client
 import requests
-from yuc_importer import match_title,import_events,basename
+from yuc.importer import match_title,import_events,basename
 import poster_store
 import tmdb_client
-from yuc_renderer import parse_source
+from yuc.renderer import parse_source
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
@@ -100,8 +100,8 @@ class ServerTests(unittest.TestCase):
             visual.write_bytes(b"visual")
             yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png",
                    "visual_path":visual,"png":b"card"}
-        with patch("yuc_importer.Resources",return_value=resource), \
-             patch("yuc_importer.render_results",side_effect=render):
+        with patch("yuc.importer.Resources",return_value=resource), \
+             patch("yuc.importer.render_results",side_effect=render):
             events = list(import_events(self.root,url,[{"entryId":"missing","title":"Absent"},
                                                        {"entryId":"a","title":"Card"}]))
         self.assertEqual([e["type"] for e in events],
@@ -150,8 +150,8 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             poster_store.asset_path(self.root,"safe","../a.png")
     def test_tmdb_routes(self):
-        with patch("server.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
-             patch("server.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:
+        with patch("app.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
+             patch("app.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:
             self.assertEqual(self.client.post("/api/tmdb/search",json={"query":"作品","credential":"secret"}).json,
                              {"results":[{"id":42,"name":"作品"}]})
             self.assertEqual(self.client.post("/api/tmdb/assets",json={"seriesId":42,"credential":"secret"}).json["series"]["id"],42)
@@ -163,7 +163,7 @@ class ServerTests(unittest.TestCase):
         res.headers["Content-Type"] = "image/jpeg"
         res._content = b"123"
         res._content_consumed = True
-        with patch("server.http_client.send",return_value=nullcontext(res)) as send:
+        with patch("app.http_client.send",return_value=nullcontext(res)) as send:
             result = self.client.get("/api/tmdb/image?path=/abc.jpg&size=w780")
             self.assertEqual(result.data,b"123")
             self.assertEqual(result.mimetype,"image/jpeg")
@@ -225,23 +225,23 @@ class ServerTests(unittest.TestCase):
     def test_concurrent_import_is_rejected_without_blocking_and_lock_released(self):
         data = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
         expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
-        with patch("server.import_events",side_effect=lambda *args:iter(expected)):
+        with patch("app.import_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/yuc/import-stream",json=data,buffered=False) as active:
                 self.assertEqual(active.status_code,200)
                 self.assertEqual(self.client.post("/api/yuc/import-stream",json=data).status_code,409)
             with self.client.post("/api/yuc/import-stream",json=data) as response:
                 self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
-        with patch("server.import_events",side_effect=RuntimeError("failed")):
+        with patch("app.import_events",side_effect=RuntimeError("failed")):
             with self.client.post("/api/yuc/import-stream",json=data) as response:
                 self.assertEqual(json.loads(response.data),{"type":"error","message":"failed"})
-        with patch("server.import_events",side_effect=lambda *args:iter(expected)):
+        with patch("app.import_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/yuc/import-stream",json=data) as response:
                 self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
 
     def test_stream_contract(self):
         request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
         expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
-        with patch("server.import_events",return_value=iter(expected)):
+        with patch("app.import_events",return_value=iter(expected)):
             response = self.client.post("/api/yuc/import-stream",json=request)
             self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
 

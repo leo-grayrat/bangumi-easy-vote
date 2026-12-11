@@ -14,7 +14,7 @@ import http_client
 
 import poster_store as store
 import tmdb_client as tmdb
-from yuc_importer import import_events, normalize_entries, validate_source
+from yuc.importer import import_events, normalize_entries, validate_source
 
 PUBLIC_FILES = {"index.html","images.html","poster.html"}
 CSS_FILES = {"bangumi-components.css","common.css","questionnaire.css","images.css","poster.css"}

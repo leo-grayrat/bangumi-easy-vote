@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 
-import {normalizePosterProject, posterDisplayRows} from '../web/src/poster/model.js';
+import {normalizePosterProject, posterDisplayRows} from '../../web/src/poster/model.js';
 
 
 async function source(relativePath) {
-  return readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
+  return readFile(new URL(`../../${relativePath}`, import.meta.url), 'utf8');
 }
 
 test('poster page exposes controversy mode and built-in loader', async () => {

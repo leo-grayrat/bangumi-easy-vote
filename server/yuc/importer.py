@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import time
-from yuc_renderer import Resources, normalize_title, parse_source, render_results
+from .renderer import Resources, normalize_title, parse_source, render_results
 
 def validate_source(value):
     try:
