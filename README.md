@@ -74,7 +74,7 @@ YUC 原图还会同时保存到仓库的 `exports/季度/` 文件夹，方便随
 
 可以把 TMDB 的 API Read Access Token 或 v3 API Key 直接填进选图弹窗。点击“保存到本机”后只写入当前浏览器的 `localStorage`，也可以不保存，每次临时填写。
 
-箭头默认阈值及判断规则、本地存储结构、版式和榜单数据示例见 [排行榜海报文档](tools/ranking-poster/README.md)。
+箭头默认阈值及判断规则、本地存储结构、版式和榜单数据示例见 [排行榜海报文档](docs/poster.md)。
 
 ## 本地数据与更新
 

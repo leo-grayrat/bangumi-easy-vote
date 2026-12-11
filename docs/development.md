@@ -12,10 +12,16 @@ pacman -S --needed mingw-w64-ucrt-x86_64-pango
 
 ```bat
 set "WEASYPRINT_DLL_DIRECTORIES=C:\msys64\ucrt64\bin"
-uv run --no-project --python 3.13 --with-requirements scripts/yuc-renderer-requirements.lock python scripts/server.py
+uv run --no-project --python 3.13 --with-requirements server/yuc-renderer-requirements.lock python server/server.py
 ```
 
 默认地址为 <http://127.0.0.1:4173/>，修改端口可设置 BANGUMI_VOTE_PORT。无需安装 Node.js 即可运行正式服务。
+
+## 目录与功能边界
+
+`public/` 为网页、样式与内置样例；`src/` 为浏览器端代码与固定版本的浏览器依赖；`server/` 为本地 HTTP 服务、素材存储、网络获取及 YUC 渲染；`scripts/` 为开发和发布工具；`skills/` 为调查辅助程序；`tests/` 为验收；`docs/` 为说明与实测记录。浏览器工作台访问路径、项目作用域和本地数据目录不因源码目录整理而改变。
+
+题目文本生成以[平台实测记录](form-import-findings.md)为准，题目级图片与文本导入是两个阶段。需要为每部动画单独配图时不使用矩阵题；未经真实平台编辑器验证，不新增自动上传入口或无人消费的任务清单。海报仅消费整理后的榜单数据，原始问卷不进入仓库；海报的六种模式、视觉方案与现有版式见[海报文档](poster.md)。
 
 ## YUC 资料卡渲染
 
@@ -47,7 +53,7 @@ python tests/yuc-renderer-integration.py
 node tests/yuc-live-validation.mjs 202607 sample
 ```
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc_renderer.py 和 scripts/http_client.py。
+联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc_renderer.py 和 server/http_client.py。
 
 ## Windows 安装包
 

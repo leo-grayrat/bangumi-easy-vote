@@ -1,13 +1,11 @@
 # 排行榜长图
 
-这一目录保存排行榜海报的六种榜单数据样例与版式测量记录。海报统一通过 EasyVote 工作台的“排行榜海报”页面（`poster.html`）编辑与导出。
+六种榜单的数据样例位于 [`public/samples/`](../public/samples/)，参考图实测记录位于 [`poster-reference/`](poster-reference/)。海报统一通过 EasyVote 工作台的“排行榜海报”页面（`poster.html`）编辑与导出。
 
 当前包含：
 
-- `layout.css`：历史版式参考参数；
-- `template.svg`：SVG 骨架；
-- `layout-calibrated.json`：机器可读的实测版式参数；
-- `reference-calibration.md`：参考图测量记录；
+- [`layout-calibrated.json`](poster-reference/layout-calibrated.json)：机器可读的实测版式参数；
+- [`reference-calibration.md`](poster-reference/reference-calibration.md)：参考图测量记录；
 - `sample.json`：完结评分红榜；
 - `sample-black.json`：完结评分黑榜；
 - `sample-favorite.json`：完结喜爱度榜；
@@ -32,7 +30,7 @@
 
 ## 浏览器编辑器
 
-Windows 用户双击仓库根目录的 `Start.bat`，源码运行方式见[开发文档](../../docs/development.md)。然后从顶部进入 **“排行榜海报”**。工作台可以：
+Windows 用户双击仓库根目录的 `Start.bat`，源码运行方式见[开发文档](development.md)。然后从顶部进入 **“排行榜海报”**。工作台可以：
 
 - 在六种榜单之间切换，每种模式保存自己的本地编辑状态；
 - 载入六份内置榜单或整理后的项目 JSON；

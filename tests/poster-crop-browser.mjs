@@ -12,10 +12,10 @@ const root = await mkdtemp(path.join(tmpdir(),'easy-vote-crop-'));
 const source = fileURLToPath(new URL('../',import.meta.url));
 let server, browser;
 try {
-  for (const name of ['poster.html','index.html','images.html','poster.css','styles.css','bangumi-components.css','src','tools/ranking-poster']) {
+  for (const name of ['public','src']) {
     await cp(path.join(source,name),path.join(root,name),{recursive:true});
   }
-  server = spawn('python',['-X','utf8',path.join(source,'scripts/server.py'),'--root',root,'--port','0','--no-browser'],{stdio:['ignore','pipe','pipe']});
+  server = spawn('python',['-X','utf8',path.join(source,'server/server.py'),'--root',root,'--port','0','--no-browser'],{stdio:['ignore','pipe','pipe']});
   const origin = await new Promise((resolve,reject) => {
     let output='';
     const timeout=setTimeout(()=>reject(new Error('Server startup timeout: '+output)),30000);

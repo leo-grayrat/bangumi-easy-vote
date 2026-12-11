@@ -17,7 +17,7 @@ import tmdb_client as tmdb
 from yuc_importer import import_events, normalize_entries, validate_source
 
 PUBLIC_FILES = {"index.html","images.html","poster.html","bangumi-components.css","styles.css",
-                "poster.css","form-import-findings.md"}
+                "poster.css"}
 SAMPLE_FILES = {"sample.json","sample-black.json","sample-controversy.json","sample-favorite.json",
                 "sample-midseason-change.json","sample-bgm-deviation.json"}
 TMDB_SIZES = {"w185","w300","w500","w780","w1280","original"}
@@ -61,13 +61,17 @@ def create_app(root=None):
 
     @app.get("/")
     def index():
-        return local_file(root,"index.html")
+        return local_file(root / "public","index.html")
 
     @app.get("/<name>")
     def public_file(name):
         if name not in PUBLIC_FILES:
             abort(404)
-        return local_file(root,name)
+        return local_file(root / "public",name)
+
+    @app.get("/form-import-findings.md")
+    def form_findings():
+        return local_file(root / "docs","form-import-findings.md")
 
     @app.get("/src/<name>")
     def frontend_module(name):
@@ -82,11 +86,11 @@ def create_app(root=None):
             abort(404)
         return local_file(root / "src" / "vendor" / package,name)
 
-    @app.get("/tools/ranking-poster/<name>")
+    @app.get("/samples/<name>")
     def sample(name):
         if name not in SAMPLE_FILES:
             abort(404)
-        return local_file(root / "tools" / "ranking-poster",name)
+        return local_file(root / "public" / "samples",name)
 
     @app.get("/exports/<season>/<path:name>")
     def export_file(season,name):

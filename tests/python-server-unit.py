@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"server"))
 from server import create_app
 import http_client
 import requests
@@ -49,7 +49,8 @@ class ServerTests(unittest.TestCase):
         self.assertNotEqual(self.client.get(url).status_code,200)
 
     def test_static_allowlist(self):
-        (self.root/"index.html").write_text("ok")
+        (self.root/"public").mkdir()
+        (self.root/"public/index.html").write_text("ok")
         (self.root/"secret.txt").write_text("secret")
         self.assertEqual(self.client.get("/").data,b"ok")
         self.assertEqual(self.client.get("/secret.txt").status_code,404)
@@ -130,17 +131,17 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
         for name,mime in (("src/app.js","text/javascript"),("form-import-findings.md","text/markdown"),
                           ("exports/202607/01-动画.png","image/png")):
-            file = self.root/name
+            file = self.root/("docs/"+name if name=="form-import-findings.md" else name)
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_bytes(b"data")
             with self.client.get("/"+name) as res:
                 self.assertEqual(res.status_code,200)
                 self.assertEqual(res.mimetype,mime)
-        samples = self.root/"tools/ranking-poster"
+        samples = self.root/"public/samples"
         samples.mkdir(parents=True)
         for name in ("sample","sample-black","sample-controversy","sample-favorite","sample-midseason-change","sample-bgm-deviation"):
             (samples/(name+".json")).write_text("{}",encoding="utf-8")
-            with self.client.get("/tools/ranking-poster/"+name+".json") as res:
+            with self.client.get("/samples/"+name+".json") as res:
                 self.assertEqual(res.status_code,200)
         self.assertEqual(self.client.get("/exports/202607/../private.txt").status_code,404)
         with self.assertRaises(ValueError):

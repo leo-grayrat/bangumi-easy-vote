@@ -71,7 +71,7 @@ set "FONTCONFIG_PATH=runtime/pango/etc/fonts"
 set "FONTCONFIG_FILE=fonts.conf"
 set "PATH=%WEASYPRINT_DLL_DIRECTORIES%;%PATH%"
 if defined REFRESH set "ARGS=--check"
-"%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements scripts/yuc-renderer-requirements.lock --no-build %REFRESH% python -X utf8 scripts/server.py %ARGS%
+"%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements server/yuc-renderer-requirements.lock --no-build %REFRESH% python -X utf8 server/server.py %ARGS%
 if errorlevel 1 goto fail
 exit /b 0
 :fail

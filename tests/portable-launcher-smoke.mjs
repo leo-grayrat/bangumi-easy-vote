@@ -31,7 +31,7 @@ try {
   });
   for (const route of ['/','/images.html','/poster.html','/src/poster-editor.js','/src/vendor/idb/index.js','/src/vendor/decimal/decimal.mjs','/src/vendor/cropper/cropper.esm.js','/src/vendor/cropper/cropper.css',
     ...['sample','sample-black','sample-controversy','sample-favorite','sample-midseason-change','sample-bgm-deviation']
-      .map(name=>'/tools/ranking-poster/'+name+'.json')]) {
+      .map(name=>'/samples/'+name+'.json')]) {
     const response = await fetch(origin+route,{signal:AbortSignal.timeout(10000)});
     assert.ok(response.ok, route+' HTTP '+response.status);
     if (route.endsWith('.css')) assert.match(response.headers.get('content-type') || '', /^text\/css\b/i);
