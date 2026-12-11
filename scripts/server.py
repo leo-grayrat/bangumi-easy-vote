@@ -189,7 +189,13 @@ def main():
     parser.add_argument("--port",type=int,default=int(os.environ.get("BANGUMI_VOTE_PORT","4173")))
     parser.add_argument("--root",type=pathlib.Path)
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--check",action="store_true",help="Verify installed rendering dependencies and exit")
     args = parser.parse_args()
+    if args.check:
+        from weasyprint import HTML
+        HTML(string="<p>Easy Vote 中文</p>").write_pdf()
+        print("环境配置完成。",flush=True)
+        return
     server = create_server(create_app(args.root),host="127.0.0.1",port=args.port,threads=4)
     url = f"http://127.0.0.1:{server.effective_port}/"
     print("番组投票台："+url,flush=True)

@@ -22,6 +22,7 @@ from contextlib import contextmanager, closing
 from typing import NamedTuple
 from diskcache import Cache, Timeout as CacheTimeout
 from werkzeug.http import parse_cache_control_header
+from werkzeug.datastructures import ResponseCacheControl
 from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
 import unicodedata
 from urllib.parse import urljoin, urlsplit
@@ -195,7 +196,7 @@ class Resources(URLFetcher):
                     if public and final == url and self.cacheable_type(mime):
                         # Application cache: store only anonymous completed resources.
                         # Respect opt-outs, but leave expiry/eviction/storage to DiskCache.
-                        control = parse_cache_control_header(response.headers.get("Cache-Control"))
+                        control = parse_cache_control_header(response.headers.get("Cache-Control"),cls=ResponseCacheControl)
                         vary = {name.strip().lower() for name in response.headers.get("Vary","").split(",") if name.strip()}
                         ttl = min(86400,control.max_age) if control.max_age is not None else 86400
                         if (ttl > 0 and not (control.private or control.no_store or control.no_cache)

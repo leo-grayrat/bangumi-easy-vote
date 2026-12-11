@@ -1,35 +1,48 @@
 // Live end-to-end validation, deliberately separate from offline unit tests.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { startServer } from '../scripts/serve.mjs';
-import { parseYucCatalog } from '../scripts/yuc-exporter.mjs';
 import { readYucImportEvents } from '../src/yuc-import.js';
 
 const [season = '202607', mode = 'all'] = process.argv.slice(2);
 assert.match(season, /^20\d{4}$/);
 assert.ok(['all', 'sample'].includes(mode));
 const sourceUrl = 'https://yuc.wiki/' + season + '/';
-const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(30000) });
-assert.ok(response.ok, 'Live YUC catalog HTTP ' + response.status);
-const catalog = parseYucCatalog(await response.text());
+const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const source = spawnSync(python, ['-X','utf8','-c',
+  'import sys,json,requests; sys.path.insert(0,"scripts"); from yuc_renderer import parse_source,UA; u=sys.argv[1]; r=requests.get(u,headers={"User-Agent":UA},timeout=30); r.raise_for_status(); print(json.dumps([{"title":c.title} for c in parse_source(r.text,r.url)[1]],ensure_ascii=False))',
+  sourceUrl], {encoding:'utf8',timeout:45000});
+assert.equal(source.status,0,source.stderr || String(source.error || 'catalog read failed'));
+const catalog = JSON.parse(source.stdout);
 assert.ok(catalog.length > 0, 'empty live catalog');
 const picks = mode === 'all' ? catalog : catalog.filter((_, i) => [0, 3, 12, 19, 39, 61].includes(i));
 const entries = picks.map(({title}, i) => ({entryId: 'validation-' + i, title}));
 const missing = {entryId: 'validation-missing', title: 'UNMATCHABLE-YUC-VALIDATION-7A9E'};
 const requested = [...entries, missing];
 const rootDirectory = process.cwd();
-const server = startServer({rootDirectory, port: 0});
+const server = spawn(python,['-X','utf8','scripts/server.py','--no-browser','--port','0'],
+  {cwd:rootDirectory,stdio:['ignore','pipe','inherit']});
+const originReady = new Promise((resolve,reject) => {
+  let output = '';
+  const timer = setTimeout(()=>reject(new Error('Python server did not start')),30000);
+  server.stdout.on('data',chunk=>{
+    output += chunk.toString('utf8');
+    const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+    if(match){clearTimeout(timer);resolve(match[0]);}
+  });
+  server.once('error',error=>{clearTimeout(timer);reject(error);});
+  server.once('exit',code=>{clearTimeout(timer);reject(new Error('Python server exited '+code));});
+});
 const events = [];
 let firstResultMs = null;
 let completed;
 const start = performance.now();
 const report = {season, mode, platform: process.platform, requested: entries.length, catalogSize: catalog.length};
 try {
-  if (!server.listening) await once(server, 'listening');
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  const origin = await originReady;
   const res = await fetch(origin + '/api/yuc/import-stream', {
     method: 'POST', headers: {'content-type':'application/json'},
     body: JSON.stringify({sourceUrl, entries: requested}), signal: AbortSignal.timeout(360000),
@@ -79,5 +92,5 @@ try {
   await mkdir('validation-results',{recursive:true});
   await writeFile(path.join('validation-results',season+'.json'),JSON.stringify(report,null,2));
   console.log('VALIDATION',JSON.stringify({...report,results:undefined}));
-  await new Promise(resolve=>server.close(resolve));
+  if(server.exitCode===null && server.pid){const done=once(server,'exit');server.kill();await done;}
 }

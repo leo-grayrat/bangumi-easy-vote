@@ -91,8 +91,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 | 组件 | 版本（参考构建） | 用途 | 许可及来源 |
 | --- | --- | --- | --- |
-| Node.js | 24.24.0 | 本地 HTTP 服务 | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
-| CPython | 3.13.17 | YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
+| Node.js | 24.24.0 | 仅前端开发及测试（非用户运行依赖） | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
+| CPython | 3.13.17 | 本地服务、YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
 | uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
 ### Python 直接依赖
@@ -156,7 +156,7 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | `runtime/node/LICENSE` | 由安装脚本下载 Node.js 时保留的官方许可 |
 | `runtime/tools/` | 安装脚本下载 uv 时保留的随附许可文件（如需下载） |
 | `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
-| `.venv/Lib/site-packages/*.dist-info/` | 安装后的 Python 发行包许可文件和元数据 |
+| `runtime/uv-cache/` 内的 `*.dist-info/` | uv 缓存的 Python 发行包许可文件和元数据 |
 | `runtime/pango/share/licenses/` | MSYS2 软件包随附许可文件 |
 | `runtime/DEPENDENCY-LICENSES.md` | 构建时生成的随包原生库版本、许可及来源索引 |
 | `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |
