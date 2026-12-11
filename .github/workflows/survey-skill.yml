@@ -1,6 +1,7 @@
 name: Survey skill tests
 on:
   push:
+    branches: [master, cleanup/integration, 'validate/**']
     paths:
       - 'skills/anime-survey/**'
       - 'web/src/poster/model.js'
@@ -12,6 +13,10 @@ on:
       - 'web/src/poster/model.js'
       - 'web/src/vendor/decimal/**'
       - '.github/workflows/survey-skill.yml'
+  workflow_dispatch:
+concurrency:
+  group: survey-skill-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

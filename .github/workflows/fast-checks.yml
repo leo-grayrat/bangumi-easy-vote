@@ -1,7 +1,7 @@
 name: Fast checks
 on:
   pull_request:
-    branches: [master, refactor/integration, cleanup/integration]
+    branches: [master, cleanup/integration]
     paths:
       - 'scripts/**'
       - 'tests/**'
@@ -10,7 +10,7 @@ on:
       - 'package*.json'
       - '.github/workflows/fast-checks.yml'
   push:
-    branches: [refactor/integration, cleanup/integration]
+    branches: [cleanup/integration]
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,11 +37,11 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all -- web/src/vendor)"
       - name: JavaScript unit tests
         run: |
-          node --test tests/unit/*.test.mjs
+          npm test
       - name: Python syntax
         if: ${{ !cancelled() }}
         run: python -m compileall -q server scripts tests skills/anime-survey/scripts
-      - name: Python renderer unit tests
+      - name: Python unit tests and local renderer integration
         if: ${{ !cancelled() }}
         run: |
           sudo apt-get update -qq
@@ -49,5 +49,5 @@ jobs:
           python -m pip install -r server/requirements.txt
           python -m unittest discover -s tests/unit
           python tests/integration/test_yuc_renderer.py
-      - name: Browser crop interaction
+      - name: Browser workspace and crop behavior
         run: node tests/integration/poster-crop-browser.mjs

@@ -62,7 +62,7 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 
 ## 批量重构验收
 
-子 PR 可以先合入临时集成分支，快速检查覆盖单元测试与 Python 语法。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
+子 PR 可以先合入临时集成分支。快速检查在 Linux 上运行工作台单元测试、Python 语法、本地模拟 YUC 渲染和真实浏览器交互；调查 Skill 的统计测试单独运行。Windows YUC 联网验收负责两个真实季度的完整导入和图片检查，不重复运行通用单元测试。Windows 发行验收负责原生库及对应源码、首次安装、离线重启、安装目录内的后端存储与渲染，以及从解压包进行一次小规模真实导入。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
 
 
 ### 浏览器依赖
