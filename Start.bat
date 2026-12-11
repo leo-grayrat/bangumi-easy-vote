@@ -1,47 +1,80 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "NODE=node.exe"
-node.exe -e "process.exit(process.arch==='x64' && parseInt(process.versions.node)>=20 ? 0 : 1)" >nul 2>&1
-if not errorlevel 1 goto launch
-set "NODE=%~dp0runtime\node\node.exe"
-"%NODE%" -e "process.exit(process.arch==='x64' && parseInt(process.versions.node)>=20 ? 0 : 1)" >nul 2>&1
-if not errorlevel 1 goto launch
-if /i "%~1"=="--yes" goto bootstrap
-echo Node.js is missing or incompatible. Install missing dependencies locally?
-choice /c YN /n /m "[Y/N] "
-if errorlevel 2 exit /b 0
+if not exist "runtime\pango\bin\libpango-1.0-0.dll" (
+  echo Missing Pango. Extract the complete installation package.
+  goto fail
+)
+set "APPROVED="
+set "ARGS="
+set "REFRESH="
+for %%A in (%*) do (
+  if /i "%%~A"=="--yes" set "APPROVED=1"
+  if /i "%%~A"=="--no-browser" set "ARGS=--no-browser"
+  if /i "%%~A"=="--repair" set "REFRESH=--refresh"
+)
+if not exist "runtime\.easyvote-setup-approved" (
+  if not defined APPROVED (
+    echo Install missing Python dependencies locally? No global packages or PATH changes.
+    choice /c YN /n /m "[Y/N] "
+    if errorlevel 2 exit /b 0
+  )
+  type nul > "runtime\.easyvote-setup-approved"
+)
+set "UV=%CD%\runtime\tools\uv.exe"
+if defined REFRESH goto bootstrap
+if exist "%UV%" (
+  "%UV%" run --help >nul 2>&1
+  if not errorlevel 1 goto run
+)
+where uv.exe >nul 2>&1
+if errorlevel 1 goto bootstrap
+uv.exe run --help >nul 2>&1
+if errorlevel 1 goto bootstrap
+set "UV=uv.exe"
+goto run
 :bootstrap
-set "DIST=https://nodejs.org/dist/v24.24.0"
-set "ARCHIVE=node-v24.24.0-win-x64"
-set "WORK=runtime\node-bootstrap"
-if not exist "%WORK%" mkdir "%WORK%"
-curl.exe -fLsS --retry 2 "%DIST%/SHASUMS256.txt" -o "%WORK%\sums.txt" || goto fail
-curl.exe -fL --retry 2 "%DIST%/%ARCHIVE%.zip" -o "%WORK%\node.zip" || goto fail
-findstr /l /c:"%ARCHIVE%.zip" "%WORK%\sums.txt" > "%WORK%\expected.txt" || goto fail_checksum
-set "HASH="
-for /f "usebackq tokens=1" %%H in ("%WORK%\expected.txt") do set "HASH=%%H"
-if not defined HASH goto fail_checksum
-certutil.exe -hashfile "%WORK%\node.zip" SHA256 > "%WORK%\actual.txt" || goto fail_checksum
-findstr /i /l /c:"%HASH%" "%WORK%\actual.txt" >nul || goto fail_checksum
-tar.exe -xf "%WORK%\node.zip" -C "%WORK%" "%ARCHIVE%/node.exe" "%ARCHIVE%/LICENSE" || goto fail
-if not exist "runtime\node" mkdir "runtime\node"
-move /y "%WORK%\%ARCHIVE%\LICENSE" "runtime\node\LICENSE" >nul || goto fail
-move /y "%WORK%\%ARCHIVE%\node.exe" "%NODE%" >nul || goto fail
+set "UV=%CD%\runtime\tools\uv.exe"
+if exist "%UV%" del /q "%UV%"
+set "WORK=runtime\uv-bootstrap"
+if exist "%WORK%" rmdir /s /q "%WORK%"
+mkdir "%WORK%" || goto fail
+if not exist "runtime\tools" mkdir "runtime\tools"
+"%SystemRoot%\System32\curl.exe" -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip" -o "%WORK%\uv.zip" || goto fail
+"%SystemRoot%\System32\certutil.exe" -hashfile "%WORK%\uv.zip" SHA256 > "%WORK%\sha256.txt" || goto fail
+findstr /i /l /c:"b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a" "%WORK%\sha256.txt" >nul || goto fail
+"%SystemRoot%\System32\tar.exe" -xf "%WORK%\uv.zip" -C "%WORK%" || goto fail
+for /r "%WORK%" %%F in (uv.exe) do if exist "%%F" copy /y "%%F" "%UV%" >nul
+if not exist "%UV%" goto fail
+for /r "%WORK%" %%F in (LICENSE* COPYING* NOTICE*) do if exist "%%F" copy /y "%%F" "runtime\tools\" >nul
 rmdir /s /q "%WORK%"
-"%NODE%" scripts\launch.mjs --yes %*
-goto result
-:launch
-"%NODE%" scripts\launch.mjs %*
-:result
-set "RC=%errorlevel%"
-if not "%RC%"=="0" if not defined CI pause
-exit /b %RC%
-:fail_checksum
-echo Node.js SHA256 verification failed.
-if exist "%WORK%\expected.txt" type "%WORK%\expected.txt"
-if exist "%WORK%\actual.txt" type "%WORK%\actual.txt"
+:run
+set "PYTHONHOME="
+set "PYTHONPATH="
+set "VIRTUAL_ENV="
+set "CONDA_PREFIX="
+set "UV_PYTHON="
+set "UV_PROJECT_ENVIRONMENT="
+set "UV_SYSTEM_PYTHON="
+set "UV_TARGET="
+set "UV_PREFIX="
+set "UV_CACHE_DIR=%CD%\runtime\uv-cache"
+set "UV_PYTHON_INSTALL_DIR=%CD%\runtime\managed-python"
+set "UV_PYTHON_BIN_DIR=%CD%\runtime\tools"
+set "UV_NO_MODIFY_PATH=1"
+set "UV_PYTHON_INSTALL_REGISTRY=0"
+set "UV_PYTHON_INSTALL_BIN=0"
+set "UV_PYTHON_PREFERENCE=system"
+set "UV_PYTHON_DOWNLOADS=automatic"
+set "WEASYPRINT_DLL_DIRECTORIES=%CD%\runtime\pango\bin"
+set "FONTCONFIG_PATH=runtime/pango/etc/fonts"
+set "FONTCONFIG_FILE=fonts.conf"
+set "PATH=%WEASYPRINT_DLL_DIRECTORIES%;%PATH%"
+if defined REFRESH set "ARGS=--check"
+"%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements scripts/yuc-renderer-requirements.lock --no-build %REFRESH% python -X utf8 scripts/server.py %ARGS%
+if errorlevel 1 goto fail
+exit /b 0
 :fail
-echo Node.js download or verification failed. Run Start.bat again.
+echo Startup or environment setup failed. Run Start.bat --repair to reinstall the fixed uv version.
 if not defined CI pause
 exit /b 1

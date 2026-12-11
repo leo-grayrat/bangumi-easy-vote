@@ -21,7 +21,7 @@
 
 Windows x64 用户可在 [Releases](https://github.com/leo-grayrat/bangumi-easy-vote/releases) 下载安装包，解压后双击 `Start.bat`，工作台会在默认浏览器中打开。首次启动会检查运行环境，确认后自动安装缺失的依赖并继续启动。
 
-安装包附带原生排版库；安装脚本会复用兼容的 Node.js、Python 和 uv，缺少的环境自动下载到项目目录，Python 依赖安装到独立虚拟环境。首次安装需要联网。使用期间请保留启动窗口；关闭窗口或按 Ctrl+C 即可退出。默认地址为 <http://127.0.0.1:4173/>。
+安装包附带原生排版库；安装脚本会复用本机 uv 和 Python，缺少的环境由 uv 下载到项目目录，Python 依赖由 uv 管理隔离环境；不需要 Node.js。首次安装需要联网。使用期间请保留启动窗口；关闭窗口或按 Ctrl+C 即可退出。默认地址为 <http://127.0.0.1:4173/>。
 
 从源码运行、修改端口或构建安装包，请参考 [开发文档](docs/development.md)。
 

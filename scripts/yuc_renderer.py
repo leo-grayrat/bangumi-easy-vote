@@ -1,39 +1,33 @@
-"""Render selected YUC cards with the source HTML/CSS, without a browser.
-
-Protocol: one JSON request on stdin; one atomically published JSON result per entry in the output directory.
-Only the two outer layout compatibility changes are applied to source cards.
-"""
+"""Render selected YUC cards in process, using original HTML/CSS."""
 import concurrent.futures
 import copy
-import json
 import pathlib
 import re
-import sys
 import hashlib
-import shutil
 import threading
 import time
 import sqlite3
-import os
 import ipaddress
 import socket
 import logging
 from contextlib import contextmanager
-from requests.structures import CaseInsensitiveDict
-from yuc_public_cache import PublicCache
-from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
+from typing import NamedTuple
+from diskcache import Cache, Timeout as CacheTimeout
+from werkzeug.http import parse_cache_control_header
+from werkzeug.datastructures import ResponseCacheControl
+from yuc_dependencies import stylesheet_urls, select_stylesheets, media_type
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 
-import fitz
+import pymupdf as fitz
 import requests
 from lxml import etree, html
-from tenacity import retry, retry_if_exception_type, retry_if_result, stop_after_attempt
+import http_client
+from http_client import USER_AGENT as UA
 from weasyprint import CSS, HTML
 from weasyprint.urls import URLFetcher, URLFetcherResponse
 from weasyprint.text.fonts import FontConfiguration
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36"
 SCALE = 10 / 3
 FIRST_CHUNK_SIZE = 6
 CHUNK_SIZE = 24
@@ -52,20 +46,6 @@ def pixel_width(value):
         raise ValueError(f"不支持的原站宽度：{value}")
     return float(match.group(1))
 
-# urllib3's automatic status retries drain the previous response body.
-# Retry the adapter call instead, closing retryable responses without reading them.
-@retry(
-    stop=stop_after_attempt(2),
-    retry=(retry_if_exception_type((requests.ConnectionError, requests.Timeout))
-           | retry_if_result(lambda response: response.status_code in (429, 500, 502, 503, 504))),
-    wait=lambda state: 0 if state.outcome.failed else .25,
-    before_sleep=lambda state: None if state.outcome.failed else state.outcome.result().close(),
-    retry_error_callback=lambda state: state.outcome.result(),
-)
-def send_resource_request(adapter, request, **kwargs):
-    return adapter.send(request, **kwargs)
-
-
 class Resources(URLFetcher):
     """Bounded, deduplicated per-import cache and reusable HTTP connections."""
     def __init__(self, directory, public_directory=None, source_url=None):
@@ -75,29 +55,23 @@ class Resources(URLFetcher):
         self.inflight = {}
         self.lock = threading.Lock()
         self.total_bytes = 0
-        self.public_urls = set()
         self.visual_urls = set()
         self.source_url = source_url
         self.checked_hosts = set()
         self.local = threading.local()
         self.sessions = []
         self.profile = {"requests": [], "phases": {}}
-        try:
-            self.public = PublicCache(public_directory)
-        except (OSError, sqlite3.Error):
-            self.public = PublicCache(None)
-
-    def mark_public(self, urls):
-        with self.lock:
-            self.public_urls.update(urls)
+        self.public = None
+        if public_directory:
+            try:
+                self.public = Cache(pathlib.Path(public_directory) / "resources-v3",
+                                    size_limit=64*1024*1024, eviction_policy="least-recently-used")
+            except (OSError, sqlite3.Error, CacheTimeout):
+                pass
 
     def session(self):
         if not hasattr(self.local, "session"):
-            session = requests.Session()
-            # Do not inherit netrc credentials or cookies. Proxy and CA settings
-            # are selected explicitly for each public resource URL below.
-            session.trust_env = False
-            session.headers["User-Agent"] = UA
+            session = http_client.session()
             self.local.session = session
             with self.lock:
                 self.sessions.append(session)
@@ -125,33 +99,18 @@ class Resources(URLFetcher):
             self.checked_hosts.add(key)
 
     @contextmanager
-    def response(self,url,cached):
+    def response(self,url):
         """Follow redirects without Requests' automatic intermediate-body read."""
         session = self.session()
         current = url
         for hop in range(6):
             self.check_target(current)
-            headers = {}
-            if cached and current == cached[2]:
-                previous = CaseInsensitiveDict(cached[3])
-                if previous.get("ETag"):
-                    headers["If-None-Match"] = previous["ETag"]
-                if previous.get("Last-Modified"):
-                    headers["If-Modified-Since"] = previous["Last-Modified"]
-            session.cookies.clear()
-            request = session.prepare_request(requests.Request("GET",current,headers=headers))
-            # Sending through the adapter avoids Session.send's redirect
-            # preparation, which reads the body even with allow_redirects=False.
-            proxies = requests.utils.get_environ_proxies(current)
-            verify = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True
-            response = send_resource_request(
-                session.get_adapter(current), request, stream=True, timeout=(10,25),
-                verify=verify, proxies=proxies)
+            response = http_client.send(session,current,retry_resource=True)
             with response:
                 if response.is_redirect:
                     current = urljoin(current,response.headers["Location"])
                     continue
-                if response.status_code == 304 and (not cached or response.url != cached[2] or not headers):
+                if response.status_code == 304:
                     raise ValueError("资源返回了无效的 304 响应")
                 yield response
                 return
@@ -160,13 +119,15 @@ class Resources(URLFetcher):
     def close(self):
         for session in self.sessions:
             session.close()
+        if self.public is not None:
+            self.public.close()
 
     def timing(self, name, started):
         with self.lock:
             phases = self.profile["phases"]
             phases[name] = round(phases.get(name, 0) + time.monotonic() - started, 6)
 
-    def get(self, url):
+    def get(self, url, *, persistent=True):
         with self.lock:
             future = self.inflight.get(url)
             if future is None:
@@ -200,52 +161,40 @@ class Resources(URLFetcher):
                 raise ValueError("资源内容为空")
         try:
             self.check_target(url)
-            public = (urlsplit(url).scheme == "https" and url in self.public_urls
+            public = (persistent and self.public is not None and urlsplit(url).scheme == "https"
                       and url not in self.visual_urls)
             cached = None
             if public:
                 try:
                     cached = self.public.get(url)
-                except (OSError, sqlite3.Error):
+                except (OSError, sqlite3.Error, CacheTimeout):
                     pass
-            # Cache only direct, anonymous CSS/font responses. Older redirected
-            # cache rows cannot be reused under this policy.
-            if cached and (cached[2] != url or not self.cacheable_type(cached[1])):
-                cached = None
-            if cached and cached[4] > time.time():
-                body, mime, final, _, _ = cached
+            if cached is not None:
+                body, mime = cached
+                final = url
                 save_blocks((body,))
                 origin = "fresh-cache"
             else:
-                request_started = time.monotonic()
-                with self.response(url,cached) as response:
-                    response_time = time.time()
-                    response_delay = time.monotonic() - request_started
-                    if response.status_code == 304 and cached:
-                        body, mime, final, old_headers, _ = cached
-                        merged = CaseInsensitiveDict(old_headers)
-                        merged.update(response.headers)
-                        save_blocks((body,))
-                        origin = "revalidated-cache"
-                        store_headers = merged
-                    else:
-                        response.raise_for_status()
-                        mime = response.headers.get("Content-Type","")
-                        final = response.url
-                        save_blocks(response.iter_content(chunk_size=65536))
-                        store_headers = response.headers
-                    if public:
-                        try:
-                            if (final != url or not self.cacheable_type(mime)
-                                or response.request.headers.get("Authorization")
-                                or response.request.headers.get("Cookie")
-                                or response.headers.get("Set-Cookie")):
-                                self.public.delete(url)
-                            else:
-                                self.public.put(url, filename.read_bytes(), mime, final, store_headers,
-                                                response_time=response_time, response_delay=response_delay)
-                        except (OSError, sqlite3.Error):
-                            pass
+                with self.response(url) as response:
+                    response.raise_for_status()
+                    mime = response.headers.get("Content-Type","")
+                    final = response.url
+                    save_blocks(response.iter_content(chunk_size=65536))
+                    if public and final == url and self.cacheable_type(mime):
+                        # Application cache: store only anonymous completed resources.
+                        # Respect opt-outs, but leave expiry/eviction/storage to DiskCache.
+                        control = parse_cache_control_header(response.headers.get("Cache-Control"),cls=ResponseCacheControl)
+                        vary = {name.strip().lower() for name in response.headers.get("Vary","").split(",") if name.strip()}
+                        ttl = min(86400,control.max_age) if control.max_age is not None else 86400
+                        if (ttl > 0 and not (control.private or control.no_store or control.no_cache)
+                                and not vary - {"user-agent","accept-encoding","accept"}
+                                and "Set-Cookie" not in response.headers
+                                and not response.request.headers.get("Authorization")
+                                and not response.request.headers.get("Cookie")):
+                            try:
+                                self.public.set(url,(filename.read_bytes(),mime),expire=ttl)
+                            except (OSError, sqlite3.Error, CacheTimeout):
+                                pass
             result = (filename, mime, final)
             future.set_result(result)
             return result
@@ -283,6 +232,13 @@ class Resources(URLFetcher):
         filename, mime, final = self.get(url)
         return URLFetcherResponse(final, filename.open("rb"), {"Content-Type": mime})
 
+class Card(NamedTuple):
+    title: str
+    key: str
+    table: etree._Element
+    wrapper: etree._Element
+    visual: etree._Element
+
 def parse_source(source, url):
     doc = html.document_fromstring(source)
     for node in doc.xpath("//script|//noscript|//iframe|//base"):
@@ -307,7 +263,7 @@ def parse_source(source, url):
             node.set("src", absolute(url, src))
         for attr in ("loading", "srcset"):
             node.attrib.pop(attr, None)
-    cards = {}
+    cards = []
     for title in doc.xpath('//p[contains(@class,"title_cn_r")]'):
         if not re.search(r"(?:^|\s)title_cn_r\d*(?:\s|$)", title.get("class", "")):
             continue
@@ -323,7 +279,13 @@ def parse_source(source, url):
             visual = visual.getprevious()
         if visual is None or not visual.xpath(".//img[@src]"):
             continue
-        cards.setdefault(normalize_title(title.text_content()), []).append((table, wrapper, visual))
+        # Match and display the same decoded title, including HTML line breaks.
+        node = copy.deepcopy(title)
+        for br in node.xpath(".//br"):
+            br.tail = " " + (br.tail or "")
+        text = " ".join(node.text_content().split())
+        if text:
+            cards.append(Card(text, normalize_title(text), table, wrapper, visual))
     return doc, cards
 
 def merge_empty_platform_row(table):
@@ -344,7 +306,7 @@ def merge_empty_platform_row(table):
     return True
 
 def make_pair(card, key):
-    table, wrapper, visual = card
+    table, wrapper, visual = card.table, card.wrapper, card.visual
     # Locate the matched table in its copy, even if auxiliary tables precede it.
     indexes = []
     node = table
@@ -375,7 +337,7 @@ def make_pair(card, key):
 
 def batch_document(doc, first_card, pairs):
     # Retain the source ancestor chain, so inherited styles and selectors still work.
-    original_parent = first_card[2].getparent()
+    original_parent = first_card.visual.getparent()
     indexes = []
     cur = original_parent
     while cur is not doc:
@@ -410,7 +372,7 @@ def element_attr(box, name):
     element = getattr(box, "element", None)
     return element.get(name) if element is not None else None
 
-def render_chunk(doc, chunk, url, resources, font_config, output):
+def render_chunk(doc, chunk, url, resources, font_config):
     started = time.monotonic()
     markup = html.tostring(batch_document(doc, chunk[0]["card"], [j["pair"] for j in chunk]),
                            encoding="unicode", doctype="<!DOCTYPE html>")
@@ -476,55 +438,44 @@ def render_chunk(doc, chunk, url, resources, font_config, output):
                     raise ValueError("资料卡裁切区域无效")
                 started = time.monotonic()
                 pix = display_lists[pn].get_pixmap(matrix=fitz.Matrix(SCALE/.75, SCALE/.75), clip=clip, alpha=False)
-                pix.save(output / f"{key}.png")
+                png = pix.tobytes("png")
                 resources.timing("png", started)
                 filename, mime, final = resources.get(job["visual_url"])
-                shutil.copyfile(filename, output / f"{key}.visual")
-                yield {"index": job["index"], "status": "ok", "contentType": media_type(mime), "visualUrl": final, "width": pix.width, "height": pix.height}
+                yield {"index":job["index"], "status":"ok", "contentType":media_type(mime),
+                       "visualUrl":final, "width":pix.width, "height":pix.height,
+                       "png":png, "visual_path":filename}
             except Exception as error:
                 yield {"index": job["index"], "status": "error", "message": str(error)}
-
-def publish(output, result):
-    # The result becomes visible only after both image files have been closed.
-    filename = output / f'{result["index"]}.json'
-    temporary = filename.with_suffix(".tmp")
-    temporary.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    temporary.replace(filename)
 
 def make_chunks(jobs):
     """Keep the original parent chain and requested result order."""
     chunks = []
     for job in jobs:
-        parent = job["card"][2].getparent()
-        if not chunks or chunks[-1][0]["card"][2].getparent() is not parent or len(chunks[-1]) >= (
+        parent = job["card"].visual.getparent()
+        if not chunks or chunks[-1][0]["card"].visual.getparent() is not parent or len(chunks[-1]) >= (
                 FIRST_CHUNK_SIZE if len(chunks) == 1 else CHUNK_SIZE):
             chunks.append([])
         chunks[-1].append(job)
     return chunks
 
-def run(request):
-    url = request["sourceUrl"]
-    output = pathlib.Path(request["outputDirectory"])
-    started = time.monotonic()
-    doc, cards = parse_source(request["sourceHtml"], url)
-    resources = Resources(output / "resources", request.get("publicCacheDirectory"), url)
-    resources.timing("parse_source", started)
+def render_results(doc, url, selected, resources):
+    """Yield exactly one result per selected (index, Card), in requested order."""
     started = time.monotonic()
     jobs = []
-    for item in request["jobs"]:
-        index = item["index"]
+    for index, card in selected:
+        job = {"index":index, "card":card}
         try:
-            matching = cards.get(normalize_title(item["title"]), [])
-            if len(matching) != 1:
-                raise ValueError("无法唯一定位原站资料卡")
-            card = matching[0]
             pair, visual_url, vw, tw = make_pair(card, index)
-            jobs.append({"index": index, "card": card, "pair": pair, "visual_url": visual_url, "vw": vw, "tw": tw})
+            job.update(pair=pair, visual_url=visual_url, vw=vw, tw=tw)
         except Exception as error:
-            publish(output, {"index": index, "status": "error", "message": str(error)})
-
-    resources.visual_urls = {j["visual_url"] for j in jobs}
+            job["error"] = str(error)
+        jobs.append(job)
+    valid = [job for job in jobs if "error" not in job]
+    resources.visual_urls = {job["visual_url"] for job in valid}
     resources.timing("prepare_cards", started)
+
+    def failure(job, message):
+        return {"index":job["index"],"status":"error","message":message}
 
     def download(address):
         try:
@@ -534,82 +485,62 @@ def run(request):
 
     def submit_visuals(pool, chunk):
         return [pool.submit(download, address)
-                for address in dict.fromkeys(job["visual_url"] for job in chunk)]
+                for address in dict.fromkeys(j["visual_url"] for j in chunk if "error" not in j)]
+
+    if not valid:
+        for job in jobs:
+            yield failure(job, job["error"])
+        return
 
     started = time.monotonic()
     font_config = FontConfiguration()
     resources.timing("font_config", started)
-    try:
-        if not jobs:
+    chunks = make_chunks(jobs)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        started = time.monotonic()
+        skipped = select_stylesheets(doc,[j["pair"] for j in valid])
+        resources.profile["skipped_stylesheets"] = sorted(skipped)
+        addresses = stylesheet_urls(doc)
+        missing = [address for address,result in zip(addresses,pool.map(download,addresses))
+                   if not result or media_type(result[1]) != "text/css"]
+        if missing:
+            for job in jobs:
+                yield failure(job,job.get("error","必需样式表加载失败："+", ".join(missing)))
             return
-        chunks = make_chunks(jobs)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            # Validate required CSS before starting visual downloads. Fonts and
-            # the first visual group can still download concurrently afterward.
+        # WeasyPrint discovers @import and font sources as it interprets the CSS.
+        # The resource fetcher reuses those downloads within and across imports.
+        visual_futures = submit_visuals(pool,chunks[0])
+        resources.timing("prefetch_styles",started)
+        for i,chunk in enumerate(chunks):
             started = time.monotonic()
-            skipped = select_stylesheets(doc,[j["pair"] for j in jobs])
-            resources.profile["skipped_stylesheets"] = sorted(skipped)
-            addresses = stylesheet_urls(doc)
-            resources.mark_public(addresses)
-            style_futures = [pool.submit(download, address) for address in addresses]
-            sheets = []
-            missing = []
-            for address,future in zip(addresses,style_futures):
-                result = future.result()
-                if result and media_type(result[1]) == "text/css":
-                    filename,mime,final = result
-                    sheets.append((filename.read_bytes(),final,css_encoding(mime)))
-                else:
-                    missing.append(address)
-            if missing:
-                for job in jobs:
-                    publish(output,{"index":job["index"],"status":"error",
-                                    "message":"必需样式表加载失败："+", ".join(missing)})
-                return
-            for node in doc.xpath("//style"):
-                sheets.append(((node.text or "").encode("utf-8"),url,"utf-8"))
-            dependencies = font_urls(sheets)
-            resources.mark_public(dependencies)
-            font_futures = [pool.submit(download,address) for address in dependencies]
-            visual_futures = submit_visuals(pool, chunks[0])
-            resources.timing("discover_styles_fonts", started)
-            for i, chunk in enumerate(chunks):
-                started = time.monotonic()
-                for future in visual_futures:
-                    future.result()
-                if i == 0:
-                    for future in font_futures:
-                        future.result()
-                resources.timing("prefetch_wait", started)
-                ready = []
-                for job in chunk:
+            for future in visual_futures:
+                future.result()
+            resources.timing("prefetch_wait",started)
+            ready = []
+            for job in chunk:
+                if "error" not in job:
                     try:
                         resources.get(job["visual_url"])
                         ready.append(job)
                     except Exception as error:
-                        publish(output, {"index": job["index"], "status":"error",
-                                         "message":f"视觉图下载失败：{error}"})
-                completed = set()
-                if ready:
-                    try:
-                        for result in render_chunk(doc,ready,url,resources,font_config,output):
-                            publish(output,result)
-                            completed.add(result["index"])
-                    except Exception as error:
-                        for job in ready:
-                            if job["index"] not in completed:
-                                publish(output, {"index":job["index"],"status":"error","message":str(error)})
-                # Current layout may discover additional resources. Do not let
-                # speculative visuals compete for its bounded resource budget.
-                visual_futures = submit_visuals(pool, chunks[i+1]) if i+1 < len(chunks) else []
-    finally:
-        resources.close()
-        (output / "profile.json").write_text(json.dumps(resources.profile,ensure_ascii=False),encoding="utf-8")
-
-if __name__ == "__main__":
-    try:
-        request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        run(request)
-    except Exception as error:
-        sys.stderr.buffer.write(str(error).encode("utf-8"))
-        sys.exit(1)
+                        job["error"] = f"视觉图下载失败：{error}"
+            rendered = render_chunk(doc,ready,url,resources,font_config) if ready else iter(())
+            render_failure = None
+            try:
+                for job in chunk:
+                    if "error" in job:
+                        yield failure(job,job["error"])
+                    elif render_failure is not None:
+                        yield failure(job,render_failure)
+                    else:
+                        try:
+                            result = next(rendered)
+                        except StopIteration:
+                            render_failure = "未生成资料卡。"
+                        except Exception as error:
+                            render_failure = str(error)
+                        yield failure(job,render_failure) if render_failure is not None else result
+            finally:
+                if hasattr(rendered,"close"):
+                    rendered.close()
+            visual_futures = submit_visuals(pool,chunks[i+1]) if i+1 < len(chunks) else []
