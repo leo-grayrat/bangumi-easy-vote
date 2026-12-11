@@ -148,8 +148,6 @@ for module in (pymupdf, lxml, requests):
         shutil.copytree(ROOT / "tests", root / "tests")
         uv_run(root,env,node,"--test","tests/poster-page.test.mjs","tests/poster-renderer.test.mjs",
                "tests/poster-six-modes.test.mjs")
-        uv_run(root,env,"python","-X","utf8","-m","unittest","discover","-s","tools/ranking-poster",
-               "-p","test_render.py")
         uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-unit.py")
         uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-integration.py")
         uv_run(root,env,"python","-X","utf8","tests/python-server-unit.py")

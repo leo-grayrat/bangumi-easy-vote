@@ -1,13 +1,10 @@
 # 排行榜长图
 
-这一目录保留排行榜海报的 **Pillow 离线参考实现**。浏览器中的可视化编辑器已经接入站点第三个页面 `poster.html`，两边共用同一套榜单数据含义和已确认的版式规则。
+这一目录保存排行榜海报的六种榜单数据样例与版式测量记录。海报统一通过 EasyVote 工作台的“排行榜海报”页面（`poster.html`）编辑与导出。
 
 当前包含：
 
-- `render.py`：Pillow 实际渲染器；
-- `preview.py`：本地样式覆盖与自动预览；
-- `style.example.json`：可复制后自行调整的样式文件；
-- `layout.css`：与渲染器同步的版式参数；
+- `layout.css`：历史版式参考参数；
 - `template.svg`：SVG 骨架；
 - `layout-calibrated.json`：机器可读的实测版式参数；
 - `reference-calibration.md`：参考图测量记录；
@@ -18,7 +15,7 @@
 - `sample-midseason-change.json`：中期到完结涨跌榜；
 - `sample-bgm-deviation.json`：社内 / Bangumi 评分偏差榜。
 
-参考画布为 **1200×1800**。榜单单行拆成 110 px 名次区、699 px 视觉图区和 345 px 数据区。横版视觉图按 cover 方式裁切；Pillow 版可用 `focus: [x, y]` 调整焦点，浏览器版会保存更细的 `zoom / offsetX / offsetY` 非破坏裁切参数。
+参考画布为 **1200×1800**。榜单单行拆成 110 px 名次区、699 px 视觉图区和 345 px 数据区。横版视觉图按 cover 方式裁切，工作台保存 `zoom / offsetX / offsetY` 非破坏裁切参数。
 
 ## 六种榜单模式
 
@@ -35,13 +32,7 @@
 
 ## 浏览器编辑器
 
-运行仓库根目录的：
-
-```powershell
-npm run dev
-```
-
-然后从顶部进入 **“排行榜海报”**。浏览器版可以：
+Windows 用户双击仓库根目录的 `Start.bat`，源码运行方式见[开发文档](../../docs/development.md)。然后从顶部进入 **“排行榜海报”**。工作台可以：
 
 - 在六种榜单之间切换，每种模式保存自己的本地编辑状态；
 - 载入六份内置榜单或整理后的项目 JSON；
@@ -142,40 +133,4 @@ npm run dev
 
 ## 透明输出
 
-Pillow 和 Canvas 输出都保持透明底层。页头、名次块、视觉图、数据区等榜单组件仍然是不透明的，可以把导出的 PNG 叠到其他背景上继续排版。
-
-## Pillow 直接运行
-
-```bash
-python -m pip install -r tools/ranking-poster/requirements.txt
-python tools/ranking-poster/render.py tools/ranking-poster/sample.json -o ranking-red.png
-python tools/ranking-poster/render.py tools/ranking-poster/sample-midseason-change.json -o ranking-midseason.png
-python tools/ranking-poster/render.py tools/ranking-poster/sample-bgm-deviation.json -o ranking-bgm-deviation.png
-```
-
-如果没有对应视觉图，渲染器会使用占位色块，因此可以先只校准排版。
-
-## Pillow 本地自己调字体
-
-如果只想快速试字体，也可以继续使用原来的本地样式覆盖文件：
-
-```powershell
-cd tools/ranking-poster
-copy style.example.json style.local.json
-python preview.py sample.json --style style.local.json --watch -o preview.png
-```
-
-`--watch` 开启后，只要保存 `style.local.json`，就会自动重渲染 `preview.png`。
-
-常用角色含义：
-
-- `header_title`：顶部中文主标题；
-- `header_subtitle`：顶部英文副标题；
-- `anime` / `anime_small`：作品标题；
-- `rank`：左侧名次数字；
-- `metric`：平均分 / 标准差 / 喜爱分主数字；
-- `trend_delta`：右侧分差或排名差；
-- `aux`：底部趋势色条小字；
-- `label`：两列小标题。
-
-`style.local.json`、本地预览图和 `.xlsx` 已在这个工具目录的 `.gitignore` 中忽略。原始问卷表不要提交到仓库；仓库里只保留整理后的榜单数据。
+工作台导出的 Canvas PNG 保持透明底层。页头、名次块、视觉图、数据区等榜单组件仍然是不透明的，可以把导出的 PNG 叠到其他背景上继续排版。
