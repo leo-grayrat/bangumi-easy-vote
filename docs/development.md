@@ -21,8 +21,6 @@ uv run --no-project --python 3.13 --with-requirements server/yuc-renderer-requir
 
 `public/` 为网页、样式与内置样例；`src/` 为浏览器端代码与固定版本的浏览器依赖；`server/` 为本地 HTTP 服务、素材存储、网络获取及 YUC 渲染；`scripts/` 为开发和发布工具；`skills/` 为调查辅助程序；`tests/` 为验收；`docs/` 为说明与实测记录。浏览器工作台访问路径、项目作用域和本地数据目录不因源码目录整理而改变。
 
-题目文本生成以[平台实测记录](form-import-findings.md)为准，题目级图片与文本导入是两个阶段。需要为每部动画单独配图时不使用矩阵题；未经真实平台编辑器验证，不新增自动上传入口或无人消费的任务清单。海报仅消费整理后的榜单数据，原始问卷不进入仓库；海报的六种模式、视觉方案与现有版式见[海报文档](poster.md)。
-
 ## YUC 资料卡渲染
 
 资料卡由 WeasyPrint 使用实时获取的 YUC HTML、CSS 和所选视觉图排版生成，仅调整图文并排布局及确实为空的播放平台行，无需安装 Chrome 或 Chromium。
