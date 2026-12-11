@@ -1,0 +1,249 @@
+"""API compatibility tests for the replacement backend (no real network)."""
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"server"))
+from app import create_app
+import http_client
+import requests
+from yuc.importer import match_title,import_events,basename
+import poster_store
+import tmdb_client
+from yuc.renderer import parse_source
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.client = create_app(self.root).test_client()
+
+    def test_storage_compatibility(self):
+        response = self.client.post("/api/poster/assets?scope=project-demo&filename=test.png",
+                                    data=b"1234",content_type="image/png")
+        self.assertEqual(response.status_code,201)
+        asset = response.json["asset"]
+        asset_url = "/api/poster/assets/project-demo/"+asset["assetId"]
+        with self.client.get(asset_url) as restored:
+            self.assertEqual(restored.data,b"1234")
+        self.assertEqual(self.client.delete(asset_url).json,{"deleted":True})
+        self.assertEqual(self.client.get(asset_url).status_code,404)
+        for mode in ("red","black","controversy","favorite","midseason-change","bgm-deviation"):
+            url = f"/api/poster/state?scope=project-demo&mode={mode}"
+            self.assertEqual(self.client.put(url,json={"project":{"mode":mode}}).status_code,200)
+            self.assertEqual(self.client.get(url).json["project"]["mode"],mode)
+        url = "/api/poster/visuals?scope=project-demo"
+        self.assertEqual(self.client.put(url,json={"visuals":[{"title":"测试"}]}).status_code,200)
+        self.assertEqual(self.client.get(url).json["visuals"],[{"title":"测试"}])
+
+    def test_missing_and_malformed_state(self):
+        url = "/api/poster/state?scope=demo&mode=red"
+        self.assertIsNone(self.client.get(url).json["project"])
+        path = self.root / ".local" / "poster-projects" / "demo--red.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{",encoding="utf-8")
+        self.assertNotEqual(self.client.get(url).status_code,200)
+
+    def test_static_allowlist(self):
+        (self.root/"web").mkdir()
+        (self.root/"web/index.html").write_text("ok")
+        (self.root/"secret.txt").write_text("secret")
+        (self.root/"docs").mkdir()
+        (self.root/"docs/form-import-findings.md").write_text("findings")
+        self.assertEqual(self.client.get("/form-import-findings.md").status_code,404)
+        self.assertEqual(self.client.get("/").data,b"ok")
+        self.assertEqual(self.client.get("/secret.txt").status_code,404)
+        self.assertEqual(self.client.get("/.local/poster-projects/demo.json").status_code,404)
+        self.assertEqual(self.client.post("/api/poster/assets?scope=..&filename=a.png",
+                         data=b"123",content_type="image/png").status_code,400)
+
+    def test_vendor_modules_are_served_as_javascript(self):
+        for name in ("idb/index.js","decimal/decimal.mjs"):
+            file = self.root/"web/src/vendor"/name
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_text("export {}",encoding="utf-8")
+            with self.client.get("/src/vendor/"+name) as res:
+                self.assertEqual(res.status_code,200)
+                self.assertEqual(res.mimetype,"text/javascript")
+        (self.root/"web/src/vendor/cropper").mkdir(parents=True,exist_ok=True)
+        (self.root/"web/src/vendor/cropper/cropper.css").write_text("body {}",encoding="utf-8")
+        with self.client.get("/src/vendor/cropper/cropper.css") as res:
+            self.assertEqual(res.status_code,200)
+            self.assertEqual(res.mimetype,"text/css")
+        (self.root/"web/src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
+        self.assertEqual(self.client.get("/src/vendor/idb/package.json").status_code,404)
+
+    def test_catalog_match(self):
+        source = "<html><body><article><div><img src='/a.png' width='180'></div><div><table width='500'><tr><td><p class='title_cn_r'>A &amp; B<br>第二季</p></td></tr></table></div></article></body></html>"
+        _,catalog = parse_source(source,"https://yuc.wiki/202607/")
+        self.assertEqual(len(catalog),1)
+        self.assertEqual(match_title(catalog,"A&B第二季").title,"A & B 第二季")
+
+    def test_import_passes_matched_node_and_preserves_events(self):
+        source = self.root / "source.html"
+        source.write_text("<html><body><article><div><img src='/a.png' width='180'></div>"
+                          "<div><table width='500'><tr><td><p class='title_cn_r'>Card</p>"
+                          "</td></tr></table></div></article></body></html>",encoding="utf-8")
+        url = "https://yuc.wiki/202607/"
+        resource = Mock(profile={})
+        resource.get.return_value = (source,"text/html",url)
+        def render(doc,source_url,selected,resources):
+            index, card = selected[0]
+            self.assertEqual(index,1)
+            self.assertEqual(card.title,"Card")
+            self.assertIs(card.table,doc.xpath("//table")[0])
+            visual = self.root/"visual.png"
+            visual.write_bytes(b"visual")
+            yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png",
+                   "visual_path":visual,"png":b"card"}
+        with patch("yuc.importer.Resources",return_value=resource), \
+             patch("yuc.importer.render_results",side_effect=render):
+            events = list(import_events(self.root,url,[{"entryId":"missing","title":"Absent"},
+                                                       {"entryId":"a","title":"Card"}]))
+        self.assertEqual([e["type"] for e in events],
+            ["catalog","entry-start","entry-result","entry-start","entry-result","complete"])
+        results = events[-1]["result"]["results"]
+        self.assertEqual([r["status"] for r in results],["not-found","ok"])
+        with self.client.get(results[1]["infoCard"]["url"]) as response:
+            self.assertEqual(response.data,b"card")
+        with self.client.get(results[1]["visual"]["url"]) as response:
+            self.assertEqual(response.data,b"visual")
+        resource.get.assert_called_once_with(url,persistent=False)
+        resource.close.assert_called_once()
+
+    def test_catalog_matching_and_filenames(self):
+        def card(title):
+            return ('<div><img width="180" src="/visual.gif"></div><div><table width="500">'
+                    '<tr><td><p class="title_cn_r">'+title+'</p></td></tr></table></div>')
+        _,catalog = parse_source("<html><body>"+card("碧蓝之海<br>第3期")+card("碧蓝航线 第2期")
+                                 +card("Clevatess 第2期")+" </body></html>","https://yuc.wiki/")
+        self.assertEqual(match_title(catalog,"碧蓝之海第3期").title,"碧蓝之海 第3期")
+        self.assertIsNone(match_title(catalog,"碧蓝之海 第2期"))
+        self.assertIsNone(match_title(catalog,"碧蓝"))
+        self.assertEqual(match_title(catalog,"Clevatess").title,"Clevatess 第2期")
+        self.assertEqual(basename(11,"标题:测试/版本?"),"12-标题-测试-版本-")
+    def test_legacy_state_and_static_files(self):
+        path = self.root/".local/poster-projects/project-demo.json"
+        path.parent.mkdir(parents=True)
+        path.write_text('{"mode":"black","title":"Legacy black"}',encoding="utf-8")
+        self.assertEqual(poster_store.load_state(self.root,"project-demo","black")["title"],"Legacy black")
+        self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
+        for name,mime in (("src/questionnaire/editor.js","text/javascript"),("css/common.css","text/css"),
+                          ("exports/202607/01-动画.png","image/png")):
+            file = self.root/("web/"+name if name.startswith(("src/","css/")) else name)
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_bytes(b"data")
+            with self.client.get("/"+name) as res:
+                self.assertEqual(res.status_code,200)
+                self.assertEqual(res.mimetype,mime)
+        samples = self.root/"web/samples"
+        samples.mkdir(parents=True)
+        for name in ("sample","sample-black","sample-controversy","sample-favorite","sample-midseason-change","sample-bgm-deviation"):
+            (samples/(name+".json")).write_text("{}",encoding="utf-8")
+            with self.client.get("/samples/"+name+".json") as res:
+                self.assertEqual(res.status_code,200)
+        self.assertEqual(self.client.get("/exports/202607/../private.txt").status_code,404)
+        with self.assertRaises(ValueError):
+            poster_store.asset_path(self.root,"safe","../a.png")
+    def test_tmdb_routes(self):
+        with patch("app.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
+             patch("app.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:
+            self.assertEqual(self.client.post("/api/tmdb/search",json={"query":"作品","credential":"secret"}).json,
+                             {"results":[{"id":42,"name":"作品"}]})
+            self.assertEqual(self.client.post("/api/tmdb/assets",json={"seriesId":42,"credential":"secret"}).json["series"]["id"],42)
+            search.assert_called_once_with("作品","secret")
+            artwork.assert_called_once_with(42,"secret")
+        from contextlib import nullcontext
+        res = requests.Response()
+        res.status_code = 200
+        res.headers["Content-Type"] = "image/jpeg"
+        res._content = b"123"
+        res._content_consumed = True
+        with patch("app.http_client.send",return_value=nullcontext(res)) as send:
+            result = self.client.get("/api/tmdb/image?path=/abc.jpg&size=w780")
+            self.assertEqual(result.data,b"123")
+            self.assertEqual(result.mimetype,"image/jpeg")
+            self.assertEqual(send.call_args.args[1],"https://image.tmdb.org/t/p/w780/abc.jpg")
+            self.assertEqual(self.client.get("/api/tmdb/image?path=https://evil.example/x.jpg").status_code,400)
+            send.assert_called_once()
+    def test_tmdb_client(self):
+        from contextlib import nullcontext
+        data = {"results":[{"id":123,"name":"作品","original_name":"Work",
+                            "first_air_date":"2026-07-04","origin_country":["JP"]}]}
+        res = Mock()
+        res.status_code = 200
+        res.json.return_value = data
+        with patch("tmdb_client.http_client.send",return_value=nullcontext(res)) as send:
+            result = tmdb_client.search("作品","Bearer token")
+            self.assertEqual(result[0]["year"],"2026")
+            self.assertEqual(result[0]["originalName"],"Work")
+            self.assertEqual(send.call_args.kwargs["headers"]["Authorization"],"Bearer token")
+            tmdb_client.search("作品","0123456789abcdef0123456789abcdef")
+            self.assertEqual(send.call_args.kwargs["params"]["api_key"],"0123456789abcdef0123456789abcdef")
+            self.assertNotIn("Authorization",send.call_args.kwargs["headers"])
+        routes = {
+            "/tv/77":{"id":77,"name":"作品","seasons":[{"season_number":1,"episode_count":3},{"season_number":2,"episode_count":3}]},
+            "/tv/77/images":{"backdrops":[{"file_path":"/bg.jpg"}],"posters":[{"file_path":"/poster.jpg"}]},
+        }
+        for season in (1,2):
+            routes[f"/tv/77/season/{season}"]={"episodes":[
+                {"episode_number":i,"air_date":f"2026-0{season}-0{i}","still_path":f"/s{season}e{i}.jpg"}
+                for i in (1,2,3)]}
+        with patch("tmdb_client.tmdb_json",side_effect=lambda path,*args,**kwargs:routes[path]):
+            result = tmdb_client.artwork(77,"token",today="2026-09-04")
+            self.assertEqual(result["backdrops"][0]["filePath"],"/bg.jpg")
+            self.assertEqual([(e["seasonNumber"],e["episodeNumber"]) for e in result["episodes"]],
+                             [(2,3),(2,2),(2,1),(1,3),(1,2)])
+
+    def test_shared_upstream_client(self):
+        with http_client.session() as session:
+            self.assertFalse(session.trust_env)
+            adapter = Mock()
+            adapter.send.return_value = Mock(spec=requests.Response)
+            with patch.object(session,"get_adapter",return_value=adapter), \
+                 patch.dict("os.environ",{"REQUESTS_CA_BUNDLE":"/test-ca.pem"}), \
+                 patch("requests.utils.get_environ_proxies",return_value={"https":"http://proxy:8080"}):
+                session.cookies.set("old","secret")
+                http_client.send(session,"https://example.com",headers={"Authorization":"Bearer token"})
+            prepared = adapter.send.call_args.args[0]
+            kwargs = adapter.send.call_args.kwargs
+            self.assertNotIn("Cookie",prepared.headers)
+            self.assertEqual(prepared.headers["Authorization"],"Bearer token")
+            self.assertTrue(kwargs["stream"])
+            self.assertEqual(kwargs["timeout"],(10,25))
+            self.assertEqual(kwargs["verify"],"/test-ca.pem")
+            self.assertEqual(kwargs["proxies"],{"https":"http://proxy:8080"})
+        response = Mock()
+        response.iter_content.return_value = iter([b"123",b"456"])
+        with self.assertRaises(ValueError):
+            list(http_client.bounded_blocks(response,5))
+
+    def test_concurrent_import_is_rejected_without_blocking_and_lock_released(self):
+        data = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
+        expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
+        with patch("app.import_events",side_effect=lambda *args:iter(expected)):
+            with self.client.post("/api/yuc/import-stream",json=data,buffered=False) as active:
+                self.assertEqual(active.status_code,200)
+                self.assertEqual(self.client.post("/api/yuc/import-stream",json=data).status_code,409)
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+        with patch("app.import_events",side_effect=RuntimeError("failed")):
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual(json.loads(response.data),{"type":"error","message":"failed"})
+        with patch("app.import_events",side_effect=lambda *args:iter(expected)):
+            with self.client.post("/api/yuc/import-stream",json=data) as response:
+                self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+
+    def test_stream_contract(self):
+        request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
+        expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
+        with patch("app.import_events",return_value=iter(expected)):
+            response = self.client.post("/api/yuc/import-stream",json=request)
+            self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+
+if __name__=="__main__":
+    unittest.main()

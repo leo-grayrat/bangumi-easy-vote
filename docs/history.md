@@ -38,7 +38,7 @@ EasyVote 最初是为动漫社季度新番调查开发的[问卷辅助工具](ht
 
 项目第一版使用 [Hallmark](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/.hallmark/log.json) 设计了一套独立的界面主题，包含[自定义配色、字体、设计变量和卡片样式](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/tokens.css)。
 
-后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../web/bangumi-components.css)。
+后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../web/css/bangumi-components.css)。
 
 这一选择既与项目的动漫调查用途相契合，也为界面提供了一套成熟、统一的视觉基础。相较于重新设计整套主题，直接复用现有控件能够让开发工作更多地集中在动画列表、批量编辑和工作区布局上。
 

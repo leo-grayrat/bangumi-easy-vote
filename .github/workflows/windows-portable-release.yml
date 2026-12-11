@@ -34,7 +34,7 @@ jobs:
         run: python -m pip install pefile==2024.8.26
       - name: Test source download integrity
         shell: cmd
-        run: python tests/release-source-download.py
+        run: python tests/release/test_source_download.py
       - name: Verify pinned browser dependencies
         shell: bash
         run: |
@@ -44,10 +44,10 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all -- web/src/vendor)"
       - name: Build lightweight ZIP
         shell: cmd
-        run: python scripts/build-windows.py --msys-root "${{ steps.msys2.outputs.msys2-location }}" --output dist
+        run: python scripts/release/build_windows.py --msys-root "${{ steps.msys2.outputs.msys2-location }}" --output dist
       - name: Verify installation and extracted package
         shell: cmd
-        run: python scripts/verify-windows.py --zip dist/Bangumi-Easy-Vote-win-x64.zip --old-python "${{ steps.old-python.outputs.python-path }}"
+        run: python scripts/release/verify_windows.py --zip dist/Bangumi-Easy-Vote-win-x64.zip --old-python "${{ steps.old-python.outputs.python-path }}"
       - uses: actions/upload-artifact@v4
         with:
           name: Bangumi-Easy-Vote-win-x64

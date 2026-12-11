@@ -871,9 +871,9 @@ Windows 用户双击仓库根目录的 `Start.bat`，首次确认后自动安装
 
 | 仓库文件 | 用途 |
 |---|---|
-| [`web/src/poster-model.js`](../../web/src/poster-model.js) | 字段、排序、箭头和视觉方案匹配 |
-| [`web/src/poster-editor.js`](../../web/src/poster-editor.js) | 导入、编辑、恢复、导出 |
-| [`web/src/poster-renderer.js`](../../web/src/poster-renderer.js) | Canvas 绘制 |
+| [`web/src/poster/model.js`](../../web/src/poster/model.js) | 字段、排序、箭头和视觉方案匹配 |
+| [`web/src/poster/editor.js`](../../web/src/poster/editor.js) | 导入、编辑、恢复、导出 |
+| [`web/src/poster/renderer.js`](../../web/src/poster/renderer.js) | Canvas 绘制 |
 | [`docs/poster.md`](../../docs/poster.md) | 六种榜单数据示例与版式规则 |
 | [`README.md`](../../README.md) | 启动、图片、TMDB、持久化 |
 
