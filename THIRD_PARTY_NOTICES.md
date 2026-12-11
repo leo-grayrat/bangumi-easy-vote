@@ -79,7 +79,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### Anime Corner
 
 - 原站：[Anime Corner](https://animecorner.me/)；[每周动画排行榜参考图片](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)。
-- 使用场景：参考其每周动画排行榜的布局、视觉风格及趋势指示图形，按社团评分调查需求调整版式和数据展示方式。网页及 Pillow 渲染器中的趋势箭头取自该参考图。
+- 使用场景：参考其每周动画排行榜的布局、视觉风格及趋势指示图形，按社团评分调查需求调整版式和数据展示方式。网页海报中的趋势箭头取自该参考图。
 
 动画官方视觉图、剧照、标志等素材版权归各自权利人，不适用本项目代码的 AGPL 许可。
 
@@ -113,7 +113,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 | 组件 | 版本（参考构建） | 用途 | 上游来源 |
 | --- | --- | --- | --- |
-| Pillow | 13.0.0 | 图像解码及离线海报渲染 | [Pillow](https://pypi.org/project/Pillow/) |
+| Pillow | 13.0.0 | WeasyPrint 图像处理及资料卡验收 | [Pillow](https://pypi.org/project/Pillow/) |
 | pydyf | 0.13.0 | PDF 文件生成 | [pydyf](https://pypi.org/project/pydyf/) |
 | tinyhtml5 | 2.1.0 | HTML 解析 | [tinyhtml5](https://pypi.org/project/tinyhtml5/) |
 | tinycss2 | 1.5.1 | CSS 解析 | [tinycss2](https://pypi.org/project/tinycss2/) |
