@@ -102,4 +102,9 @@ jobs:
             echo "Existing tag $TAG does not point to the tested commit." >&2
             exit 1
           fi
-          gh release create "$TAG" dist/* --repo "$REPO" --target "$GITHUB_SHA" --generate-notes
+          NOTES=".github/release-notes/$TAG.md"
+          if [[ -f "$NOTES" ]]; then
+            gh release create "$TAG" dist/* --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" dist/* --repo "$REPO" --target "$GITHUB_SHA" --generate-notes
+          fi
