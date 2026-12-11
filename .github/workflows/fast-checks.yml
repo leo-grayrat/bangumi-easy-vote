@@ -38,7 +38,7 @@ jobs:
         run: |
           npm install --ignore-scripts
           npm run vendor
-          node --input-type=module -e 'import fs from "node:fs"; for (const p of ["package-lock.json","src/vendor/idb/index.js","src/vendor/idb/wrap-idb-value.js","src/vendor/idb/LICENSE","src/vendor/decimal/decimal.mjs","src/vendor/decimal/LICENCE.md"]) { const b=fs.readFileSync(p).toString("base64"); for(let i=0;i<b.length;i+=4000) console.log("VENDOR_DATA "+p+" "+(i/4000)+" "+b.slice(i,i+4000)); }'
+          node --input-type=module -e 'import fs from "node:fs"; const files=["package-lock.json",...fs.readdirSync("src/vendor",{recursive:true}).filter(p=>fs.statSync("src/vendor/"+p).isFile()).map(p=>"src/vendor/"+p)]; for (const p of files) { const b=fs.readFileSync(p).toString("base64"); for(let i=0;i<b.length;i+=4000) console.log("VENDOR_DATA "+p+" "+(i/4000)+" "+b.slice(i,i+4000)); }'
       - name: JavaScript unit tests
         run: |
           node --test tests/*.test.mjs

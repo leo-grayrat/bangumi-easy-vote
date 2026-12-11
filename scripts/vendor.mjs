@@ -1,14 +1,15 @@
-// Copy the pinned npm distributions and their original license notices.
-import { copyFile, mkdir } from 'node:fs/promises';
-const files = [
-  ['idb/build/index.js','idb/index.js'],
-  ['idb/build/wrap-idb-value.js','idb/wrap-idb-value.js'],
-  ['idb/LICENSE','idb/LICENSE'],
-  ['decimal.js/decimal.mjs','decimal/decimal.mjs'],
-  ['decimal.js/LICENCE.md','decimal/LICENCE.md'],
-];
-for (const [source,dest] of files) {
-  const url = new URL('../src/vendor/'+dest,import.meta.url);
-  await mkdir(new URL('.',url),{recursive:true});
-  await copyFile(new URL('../node_modules/'+source,import.meta.url),url);
+// Copy the pinned upstream browser modules and their license notices.
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
+const root = new URL('../node_modules/',import.meta.url);
+const vendor = new URL('../src/vendor/',import.meta.url);
+for (const [name,dir,source] of [['idb','idb','build/'],['decimal.js','decimal','']]) {
+  const pkg = new URL(name+'/',root);
+  const dest = new URL(dir+'/',vendor);
+  await mkdir(dest,{recursive:true});
+  const modules = (await readdir(new URL(source,pkg))).filter(file =>
+    name==='idb' ? file.endsWith('.js') : file==='decimal.mjs');
+  for(const file of modules) await copyFile(new URL(source+file,pkg),new URL(file,dest));
+  for(const file of (await readdir(pkg)).filter(file=>/^licen[cs]e/i.test(file))) {
+    await copyFile(new URL(file,pkg),new URL(file,dest));
+  }
 }

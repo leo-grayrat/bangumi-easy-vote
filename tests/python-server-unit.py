@@ -58,7 +58,7 @@ class ServerTests(unittest.TestCase):
                          data=b"123",content_type="image/png").status_code,400)
 
     def test_vendor_modules_are_served_as_javascript(self):
-        for name in ("idb/index.js","idb/wrap-idb-value.js","decimal/decimal.mjs"):
+        for name in ("idb/index.js","idb/wrap-idb-value-test.js","decimal/decimal.mjs"):
             file = self.root/"src/vendor"/name
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_text("export {}",encoding="utf-8")
