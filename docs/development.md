@@ -1,5 +1,7 @@
 # 从源码运行与发布
 
+以下开发、测试与打包命令在完整源码仓库中运行。Windows 安装包提供工作台和调查 Skill，不包含开发测试与构建脚本；完整源码可从 [GitHub 仓库](https://github.com/leo-grayrat/bangumi-easy-vote) 或同版本的对应源码包获取。
+
 ## Windows 开发环境
 
 源码开发需要 Python 3.13、uv 和 [MSYS2](https://www.msys2.org/) 的 UCRT64 Pango（Node.js 只用于前端开发测试）。在 MSYS2 UCRT64 终端安装：

@@ -108,7 +108,6 @@ def main():
         "installedByUser": {
             "pythonPackages": "server/requirements.lock",
             "packageIndex": "https://pypi.org/",
-            "node": "https://nodejs.org/dist/",
             "uv": "https://github.com/astral-sh/uv/releases",
             "python": "https://github.com/astral-sh/python-build-standalone/releases",
         },

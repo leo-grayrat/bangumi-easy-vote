@@ -85,13 +85,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 软件依赖
 
-以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。新版安装包不附带 Node.js、uv、Python 或 Python 软件包，首次安装时从上游获取或复用本机环境；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
+以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。新版安装包不附带 Node.js、uv、Python 或 Python 软件包。启动器仅复用或获取 uv、Python 和 Python 依赖；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
 
 ### 运行环境
 
 | 组件 | 版本（参考构建） | 用途 | 许可及来源 |
 | --- | --- | --- | --- |
-| Node.js | 24.24.0 | 仅前端开发及测试（非用户运行依赖） | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
+| Node.js | 24.24.0 | 前端开发、测试及可选调查榜单脚本（非工作台运行依赖） | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
 | CPython | 3.13.17 | 本地服务、YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
 | uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
@@ -163,7 +163,6 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | --- | --- |
 | `LICENSE` | 项目 AGPLv3 许可证全文 |
 | `THIRD_PARTY_NOTICES.md` | 本声明 |
-| `runtime/node/LICENSE` | 由安装脚本下载 Node.js 时保留的官方许可 |
 | `runtime/tools/` | 安装脚本下载 uv 时保留的随附许可文件（如需下载） |
 | `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
 | `runtime/uv-cache/` 内的 `*.dist-info/` | uv 缓存的 Python 发行包许可文件和元数据 |

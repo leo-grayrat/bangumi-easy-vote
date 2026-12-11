@@ -94,6 +94,11 @@ def main():
             for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "runtime/SOURCES.json",
                          "runtime/DEPENDENCY-LICENSES.md", "Start.bat"):
                 check((directory / file).is_file(), f"Missing {file}")
+            for file in ("scripts", "tests", "docs/history.md", "package-lock.json"):
+                check(not (directory / file).exists(), f"Unexpected development file: {file}")
+            for file in ("package.json", "skills/anime-survey/SKILL.md", "docs/poster.md",
+                         "server/requirements.lock", "web/src/poster/model.js"):
+                check((directory / file).is_file(), f"Missing {file}")
             for file in ("runtime/node", "runtime/python", "runtime/managed-python", "runtime/tools", ".venv"):
                 check(not (directory / file).exists(), f"Unexpected bundled runtime: {file}")
         # The test harness has Node, but the launched package never sees it on PATH.
