@@ -60,7 +60,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - 作者：長門有C；原站：[長門番堂](https://yuc.wiki/)。
 - 使用场景：从季度新番表读取动画标题、视觉图和资料，使用原站 HTML/CSS 重新排版生成横向资料卡。
 - 内容许可：原站新番表声明采用 CC BY-NC-SA，转载须注明出处，遵循非商业及相同方式共享要求；具体许可版本和声明见对应季度原文，例如 [2026 年 7 月新番表](https://yuc.wiki/202607/)和 [2026 年 10 月新番表](https://yuc.wiki/202610/)。
-- 出处记录：根目录的 YUC 验证图片亦来自原站。转载资料卡时注明作者、原文链接及重新排版说明。
+- 出处记录：早期的 YUC 渲染验证图片来自原站，见[历史提交](https://github.com/leo-grayrat/bangumi-easy-vote/commit/7f27305510908f9bb4b752de60cc8b0f216a3daa)。转载资料卡时注明作者、原文链接及重新排版说明。
 
 ### Bangumi 番组计划
 
@@ -85,7 +85,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 软件依赖
 
-以下清单依据 2026 年 12 月 9 日（UTC）的 Windows 便携版成功构建记录整理，记录 Python 锁定依赖及原生库来源。新版安装包不附带 Node.js、uv、Python 或 Python 软件包。启动器仅复用或获取 uv、Python 和 Python 依赖；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
+以下清单依据 [`server/requirements.lock`](server/requirements.lock)、[`package-lock.json`](package-lock.json) 和 Windows [构建记录](https://github.com/leo-grayrat/bangumi-easy-vote/actions/runs/48847076553) 整理。新版安装包不附带 Node.js、uv、Python 或 Python 软件包。启动器仅复用或获取 uv、Python 和 Python 依赖；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
 
 ### 运行环境
 
@@ -93,7 +93,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | --- | --- | --- | --- |
 | Node.js | 24.24.0 | 前端开发、测试及可选调查榜单脚本（非工作台运行依赖） | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
 | CPython | 3.13.17 | 本地服务、YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
-| uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
+| uv | 0.13.13（缺失时下载的版本） | 管理隔离 Python 运行环境、解释器及依赖缓存 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
 
 ### 浏览器依赖
 
@@ -103,7 +103,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | decimal.js | 10.6.0 | 评分差值及箭头阈值的十进制比较 | [MIT](https://github.com/MikeMcl/decimal.js) |
 | Cropper.js | 1.6.2 | 固定画幅的非破坏式图片裁切、拖动、缩放 | [MIT](https://github.com/fengyuanchen/cropperjs/tree/v1.6.2) |
 
-原始发行文件和许可证保存在 `web/src/vendor/`，离线使用无需 CDN。开发测试使用 fake-indexeddb（Apache-2.0）及 playwright-core（Apache-2.0），不随浏览器应用分发。
+原始发行文件和许可证保存在 `web/src/vendor/`，离线使用无需 CDN。许可原文：[idb](web/src/vendor/idb/LICENSE)、[decimal.js](web/src/vendor/decimal/LICENCE.md)、[Cropper.js](web/src/vendor/cropper/LICENSE)。
 
 ### Python 直接依赖
 
@@ -111,7 +111,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | --- | --- | --- | --- |
 | WeasyPrint | 70.0 | HTML/CSS 排版与 PDF 输出 | [BSD-3-Clause](https://github.com/Kozea/WeasyPrint) |
 | PyMuPDF | 1.28.2 | PDF 裁切和光栅化 | [AGPL-3.0（本项目采用的许可）](https://github.com/pymupdf/PyMuPDF) |
-| MuPDF | 1.28.2 | PyMuPDF 底层 PDF 引擎 | [AGPL-3.0](https://mupdf.com/) |
 | lxml | 6.2.1 | 解析 YUC 原站 HTML | [BSD-3-Clause](https://pypi.org/project/lxml/) |
 | Requests | 2.34.2 | HTTP 资源获取 | [Apache-2.0](https://pypi.org/project/requests/) |
 | Tenacity | 9.2.1 | HTTP 请求重试策略 | [Apache-2.0](https://pypi.org/project/tenacity/9.2.1/) |
@@ -119,43 +118,53 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | Flask | 3.1.3 | 本地 HTTP API | [BSD-3-Clause](https://pypi.org/project/Flask/) |
 | Waitress | 3.0.2 | 本地 WSGI 服务 | [ZPL-2.1](https://pypi.org/project/waitress/) |
 
+PyMuPDF 使用 [MuPDF 1.28.2](https://mupdf.com/) 作为底层 PDF 引擎，采用 AGPL-3.0 许可的发行方式（参见[版本记录](https://pymupdf.readthedocs.io/en/latest/changes.html)）。MuPDF 并非单独安装的 Python 直接依赖。
+
 ### Python 间接依赖
 
-| 组件 | 版本（参考构建） | 用途 | 上游来源 |
+| 组件 | 锁定版本 | 用途 | 上游许可及来源 |
 | --- | --- | --- | --- |
-| Pillow | 13.0.0 | WeasyPrint 图像处理及资料卡验收 | [Pillow](https://pypi.org/project/Pillow/) |
-| pydyf | 0.13.0 | PDF 文件生成 | [pydyf](https://pypi.org/project/pydyf/) |
-| tinyhtml5 | 2.1.0 | HTML 解析 | [tinyhtml5](https://pypi.org/project/tinyhtml5/) |
-| tinycss2 | 1.5.1 | CSS 解析 | [tinycss2](https://pypi.org/project/tinycss2/) |
-| cssselect2 | 0.10.1 | CSS 选择器匹配 | [cssselect2](https://pypi.org/project/cssselect2/) |
-| webencodings | 0.6.1 | 网页编码处理 | [webencodings](https://pypi.org/project/webencodings/) |
-| fonttools | 4.69.1 | 字体解析及子集化 | [fonttools](https://pypi.org/project/fonttools/) |
-| brotli | 1.2.1 | 压缩及字体处理 | [Brotli](https://pypi.org/project/Brotli/) |
-| zopfli | 0.4.3 | 压缩及字体处理 | [zopfli](https://pypi.org/project/zopfli/) |
-| Pyphen | 0.19.0 | 断词及字典 | [Pyphen](https://pypi.org/project/Pyphen/) |
-| cffi | 2.1.1 | 调用原生运行库 | [cffi](https://pypi.org/project/cffi/) |
-| pycparser | 3.12 | C 语言声明解析 | [pycparser](https://pypi.org/project/pycparser/) |
-| urllib3 | 2.8.0 | HTTP 连接管理 | [urllib3](https://pypi.org/project/urllib3/) |
-| certifi | 2026.11.20 | CA 证书集合 | [certifi](https://pypi.org/project/certifi/) |
-| charset-normalizer | 3.5.3 | 文本编码识别 | [charset-normalizer](https://pypi.org/project/charset-normalizer/) |
-| idna | 3.21 | 国际化域名处理 | [idna](https://pypi.org/project/idna/) |
-| Werkzeug | 3.1.9 | HTTP 请求及响应工具 | [Werkzeug](https://pypi.org/project/Werkzeug/) |
-| Jinja2 | 3.1.6 | Flask 模板依赖 | [Jinja2](https://pypi.org/project/Jinja2/) |
-| MarkupSafe | 3.0.4 | HTML 转义 | [MarkupSafe](https://pypi.org/project/MarkupSafe/) |
-| click | 8.5.1 | Flask 命令行工具 | [click](https://pypi.org/project/click/) |
-| blinker | 1.9.0 | Flask 信号 | [blinker](https://pypi.org/project/blinker/) |
-| itsdangerous | 2.2.0 | Flask 签名工具 | [itsdangerous](https://pypi.org/project/itsdangerous/) |
-| colorama | 0.4.6 | Windows 控制台兼容 | [colorama](https://pypi.org/project/colorama/) |
+| Pillow | 13.0.0 | WeasyPrint 图像处理及资料卡验收 | [MIT-CMU](https://pypi.org/project/Pillow/13.0.0/) |
+| pydyf | 0.13.0 | PDF 文件生成 | [BSD-3-Clause](https://pypi.org/project/pydyf/0.13.0/) |
+| tinyhtml5 | 2.1.0 | HTML 解析 | [MIT](https://pypi.org/project/tinyhtml5/2.1.0/) |
+| tinycss2 | 1.5.1 | CSS 解析 | [BSD-3-Clause](https://pypi.org/project/tinycss2/1.5.1/) |
+| cssselect2 | 0.10.1 | CSS 选择器匹配 | [BSD-3-Clause](https://pypi.org/project/cssselect2/0.10.1/) |
+| webencodings | 0.6.1 | 网页编码处理 | [BSD-3-Clause](https://pypi.org/project/webencodings/0.6.1/) |
+| fonttools | 4.69.1 | 字体解析及子集化 | [MIT](https://pypi.org/project/fonttools/4.69.1/) |
+| brotli | 1.2.1 | 压缩及字体处理 | [MIT](https://pypi.org/project/Brotli/1.2.1/) |
+| zopfli | 0.4.3 | 压缩及字体处理 | [Apache-2.0](https://pypi.org/project/zopfli/0.4.3/) |
+| Pyphen | 0.19.0 | 断词及字典 | [GPL-2.0-or-later OR LGPL-2.1-or-later OR MPL-1.1](https://pypi.org/project/Pyphen/0.19.0/) |
+| cffi | 2.1.1 | 调用原生运行库 | [MIT-0](https://pypi.org/project/cffi/2.1.1/) |
+| pycparser | 3.12 | C 语言声明解析 | [BSD-3-Clause](https://pypi.org/project/pycparser/3.12/) |
+| urllib3 | 2.8.0 | HTTP 连接管理 | [MIT](https://pypi.org/project/urllib3/2.8.0/) |
+| certifi | 2026.11.20 | CA 证书集合 | [MPL-2.0](https://pypi.org/project/certifi/2026.11.20/) |
+| charset-normalizer | 3.5.3 | 文本编码识别 | [MIT](https://pypi.org/project/charset-normalizer/3.5.3/) |
+| idna | 3.21 | 国际化域名处理 | [BSD-3-Clause](https://pypi.org/project/idna/3.21/) |
+| Werkzeug | 3.1.9 | HTTP 请求及响应工具 | [BSD-3-Clause](https://pypi.org/project/Werkzeug/3.1.9/) |
+| Jinja2 | 3.1.6 | Flask 模板依赖 | [BSD-3-Clause](https://pypi.org/project/Jinja2/3.1.6/) |
+| MarkupSafe | 3.0.4 | HTML 转义 | [BSD-3-Clause](https://pypi.org/project/MarkupSafe/3.0.4/) |
+| click | 8.5.1 | Flask 命令行工具 | [BSD-3-Clause](https://pypi.org/project/click/8.5.1/) |
+| blinker | 1.9.0 | Flask 信号 | [MIT](https://pypi.org/project/blinker/1.9.0/) |
+| itsdangerous | 2.2.0 | Flask 签名工具 | [BSD-3-Clause](https://pypi.org/project/itsdangerous/2.2.0/) |
+| colorama | 0.4.6 | Windows 控制台兼容 | [BSD-3-Clause](https://pypi.org/project/colorama/0.4.6/) |
 
-以上间接依赖的确切许可证表达式及附属组件声明见安装后的 Python 发行包许可文件；例如字典、证书和原生扩展可能另附许可。
+表中列出各软件包自身的许可。Pyphen 附带的断词字典、Pillow 等发行包中的原生扩展及其他随附组件可能有各自的许可，详见上游对应版本及安装后的原始许可文件。
 
 ### MSYS2 UCRT64 原生运行库
 
 WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。实际随包组件由构建脚本根据 DLL 的依赖链和字体配置文件确定，具体软件包名称、版本、许可证及来源见安装包内的 `runtime/DEPENDENCY-LICENSES.md`，原始许可证见 `runtime/pango/share/licenses/`。对应源码及构建材料按实际分发版本提供；上游信息见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages)。
 
-### 可选开发及调查依赖
+### 开发、测试及可选调查依赖
 
-调查 Skill 的 Excel 检查可额外安装 [openpyxl](https://pypi.org/project/openpyxl/)（MIT）；其安装依赖及许可随独立发行包提供。该功能不需要便携版预装 openpyxl。
+以下软件包由开发环境或调查脚本按需安装，不随 Windows 安装包分发。
+
+| 组件 | 版本 | 用途 | 上游许可及来源 |
+| --- | --- | --- | --- |
+| fake-indexeddb | 6.2.4 | 在 Node.js 中测试 IndexedDB 项目及图片存储 | [Apache-2.0](https://www.npmjs.com/package/fake-indexeddb/v/6.2.4) |
+| playwright-core | 1.56.1 | 浏览器裁切及页面交互验收 | [Apache-2.0](https://www.npmjs.com/package/playwright-core/v/1.56.1) |
+| pefile | 2024.8.26 | 构建时分析 Windows DLL 依赖关系 | [MIT](https://pypi.org/project/pefile/2024.8.26/) |
+| openpyxl | 未锁定 | 调查 Skill 的可选 Excel 文件检查 | [MIT](https://pypi.org/project/openpyxl/) |
+| et_xmlfile | 随 openpyxl 安装 | Excel XML 处理 | [MIT](https://pypi.org/project/et-xmlfile/) |
 
 ## 许可证与对应源码
 
@@ -163,6 +172,7 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | --- | --- |
 | `LICENSE` | 项目 AGPLv3 许可证全文 |
 | `THIRD_PARTY_NOTICES.md` | 本声明 |
+| `web/src/vendor/` 下各库的 LICENSE / LICENCE 文件 | 随浏览器应用分发的第三方代码原始许可证 |
 | `runtime/tools/` | 安装脚本下载 uv 时保留的随附许可文件（如需下载） |
 | `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
 | `runtime/uv-cache/` 内的 `*.dist-info/` | uv 缓存的 Python 发行包许可文件和元数据 |
