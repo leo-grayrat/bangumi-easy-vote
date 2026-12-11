@@ -89,6 +89,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in results],["not-found","ok"])
         self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
         self.assertEqual(self.client.get(results[1]["visual"]["url"]).data,b"visual")
+        resource.get.assert_called_once_with(url,persistent=False)
         resource.close.assert_called_once()
 
     def test_catalog_matching_and_filenames(self):

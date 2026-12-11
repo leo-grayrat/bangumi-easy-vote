@@ -68,7 +68,7 @@ def import_events(root, source_url, entries):
     with tempfile.TemporaryDirectory(prefix="bangumi-yuc-") as work:
         with closing(Resources(pathlib.Path(work) / "resources",
                                root / ".local" / "yuc-public-resources",source_url)) as resources:
-            source_file, _, final_url = resources.get(source_url)
+            source_file, _, final_url = resources.get(source_url,persistent=False)
             validate_source(final_url)
             started = time.monotonic()
             doc, catalog = parse_source(source_file.read_text(encoding="utf-8"),final_url)

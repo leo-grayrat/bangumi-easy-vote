@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from lxml import html
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
-from yuc_dependencies import select_stylesheets, font_urls, stylesheet_urls
+from yuc_dependencies import select_stylesheets, stylesheet_urls
 import yuc_renderer as renderer
 import http_client
 
@@ -44,10 +44,6 @@ class RendererTests(unittest.TestCase):
         actual=renderer.batch_document(doc,card,[pair])
         self.assertEqual([n.text for n in actual.xpath("//style")],
                          ["p{color:red}","p{color:blue}","p{color:green}"])
-    def test_fonts(self):
-        self.assertEqual(font_urls([(b'@font-face{font-family:Test;src:url(a.woff2)}',
-                                     "https://yuc.wiki/css/main.css","utf-8")]),
-                         ["https://yuc.wiki/css/a.woff2"])
     def test_screen_styles(self):
         doc=html.document_fromstring("<html><head>"
             "<link rel='stylesheet' href='/print.css' media='print'>"
@@ -61,10 +57,6 @@ class RendererTests(unittest.TestCase):
             "<link rel='stylesheet' href='  '><link rel='stylesheet' href='/main.css'>"
             "</head><body></body></html>","https://yuc.wiki/202607/")
         self.assertEqual(stylesheet_urls(doc),["https://yuc.wiki/main.css"])
-    def test_print_font_not_prefetched(self):
-        sheet=b"@media print{@font-face{font-family:Print;src:url(print.woff2)}} @media screen{@font-face{font-family:Screen;src:url(screen.woff2)}} @font-face{font-family:All;src:url(all.woff2)}"
-        self.assertEqual(font_urls([(sheet,"https://yuc.wiki/css/main.css","utf-8")]),
-                         ["https://yuc.wiki/css/screen.woff2","https://yuc.wiki/css/all.woff2"])
     def test_matched_table_in_copy(self):
         doc,cards=renderer.parse_source("<html><body><article>"
             "<div><img width='180' src='/a.png'></div><div>"
@@ -133,7 +125,6 @@ class RendererTests(unittest.TestCase):
             visual = "https://example.com/visual.png"
             for index in range(2):
                 resources = renderer.Resources(root / str(index),root / "cache")
-                resources.mark_public([stylesheet,visual])
                 resources.visual_urls.add(visual)
                 def response(url):
                     res = renderer.requests.Response()

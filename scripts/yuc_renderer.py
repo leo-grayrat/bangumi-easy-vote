@@ -15,7 +15,7 @@ from typing import NamedTuple
 from diskcache import Cache, Timeout as CacheTimeout
 from werkzeug.http import parse_cache_control_header
 from werkzeug.datastructures import ResponseCacheControl
-from yuc_dependencies import stylesheet_urls, font_urls, select_stylesheets, media_type, css_encoding
+from yuc_dependencies import stylesheet_urls, select_stylesheets, media_type
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 
@@ -55,7 +55,6 @@ class Resources(URLFetcher):
         self.inflight = {}
         self.lock = threading.Lock()
         self.total_bytes = 0
-        self.public_urls = set()
         self.visual_urls = set()
         self.source_url = source_url
         self.checked_hosts = set()
@@ -69,10 +68,6 @@ class Resources(URLFetcher):
                                     size_limit=64*1024*1024, eviction_policy="least-recently-used")
             except (OSError, sqlite3.Error, CacheTimeout):
                 pass
-
-    def mark_public(self, urls):
-        with self.lock:
-            self.public_urls.update(urls)
 
     def session(self):
         if not hasattr(self.local, "session"):
@@ -132,7 +127,7 @@ class Resources(URLFetcher):
             phases = self.profile["phases"]
             phases[name] = round(phases.get(name, 0) + time.monotonic() - started, 6)
 
-    def get(self, url):
+    def get(self, url, *, persistent=True):
         with self.lock:
             future = self.inflight.get(url)
             if future is None:
@@ -166,8 +161,8 @@ class Resources(URLFetcher):
                 raise ValueError("资源内容为空")
         try:
             self.check_target(url)
-            public = (self.public is not None and urlsplit(url).scheme == "https"
-                      and url in self.public_urls and url not in self.visual_urls)
+            public = (persistent and self.public is not None and urlsplit(url).scheme == "https"
+                      and url not in self.visual_urls)
             cached = None
             if public:
                 try:
@@ -506,32 +501,20 @@ def render_results(doc, url, selected, resources):
         skipped = select_stylesheets(doc,[j["pair"] for j in valid])
         resources.profile["skipped_stylesheets"] = sorted(skipped)
         addresses = stylesheet_urls(doc)
-        resources.mark_public(addresses)
-        sheets, missing = [], []
-        for address,result in zip(addresses,pool.map(download,addresses)):
-            if result and media_type(result[1]) == "text/css":
-                filename,mime,final = result
-                sheets.append((filename.read_bytes(),final,css_encoding(mime)))
-            else:
-                missing.append(address)
+        missing = [address for address,result in zip(addresses,pool.map(download,addresses))
+                   if not result or media_type(result[1]) != "text/css"]
         if missing:
             for job in jobs:
                 yield failure(job,job.get("error","必需样式表加载失败："+", ".join(missing)))
             return
-        for node in doc.xpath("//style"):
-            sheets.append(((node.text or "").encode("utf-8"),url,"utf-8"))
-        dependencies = font_urls(sheets)
-        resources.mark_public(dependencies)
-        font_futures = [pool.submit(download,address) for address in dependencies]
+        # WeasyPrint discovers @import and font sources as it interprets the CSS.
+        # The resource fetcher reuses those downloads within and across imports.
         visual_futures = submit_visuals(pool,chunks[0])
-        resources.timing("discover_styles_fonts",started)
+        resources.timing("prefetch_styles",started)
         for i,chunk in enumerate(chunks):
             started = time.monotonic()
             for future in visual_futures:
                 future.result()
-            if i == 0:
-                for future in font_futures:
-                    future.result()
             resources.timing("prefetch_wait",started)
             ready = []
             for job in chunk:
