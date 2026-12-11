@@ -6,7 +6,7 @@ import tempfile
 from unittest.mock import Mock, patch
 from lxml import html
 
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"server"))
 from yuc_dependencies import select_stylesheets, stylesheet_urls
 import yuc_renderer as renderer
 import http_client

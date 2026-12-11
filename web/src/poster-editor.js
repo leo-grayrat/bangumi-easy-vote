@@ -29,12 +29,12 @@ const LAST_MODE_KEY_PREFIX = 'bangumi-easy-vote:poster-mode:';
 const POSTER_MODES = ['red', 'black', 'controversy', 'favorite', 'midseason-change', 'bgm-deviation'];
 const DUAL_SECTION_MODES = new Set(['controversy', 'midseason-change', 'bgm-deviation']);
 const SAMPLE_PATHS = {
-  red: 'tools/ranking-poster/sample.json',
-  black: 'tools/ranking-poster/sample-black.json',
-  controversy: 'tools/ranking-poster/sample-controversy.json',
-  favorite: 'tools/ranking-poster/sample-favorite.json',
-  'midseason-change': 'tools/ranking-poster/sample-midseason-change.json',
-  'bgm-deviation': 'tools/ranking-poster/sample-bgm-deviation.json',
+  red: 'samples/sample.json',
+  black: 'samples/sample-black.json',
+  controversy: 'samples/sample-controversy.json',
+  favorite: 'samples/sample-favorite.json',
+  'midseason-change': 'samples/sample-midseason-change.json',
+  'bgm-deviation': 'samples/sample-bgm-deviation.json',
 };
 const STYLE_ROLES = [
   ['headerTitle', 'headerTitle', '主标题'],

@@ -103,7 +103,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | decimal.js | 10.6.0 | 评分差值及箭头阈值的十进制比较 | [MIT](https://github.com/MikeMcl/decimal.js) |
 | Cropper.js | 1.6.2 | 固定画幅的非破坏式图片裁切、拖动、缩放 | [MIT](https://github.com/fengyuanchen/cropperjs/tree/v1.6.2) |
 
-原始发行文件和许可证保存在 `src/vendor/`，离线使用无需 CDN。开发测试使用 fake-indexeddb（Apache-2.0）及 playwright-core（Apache-2.0），不随浏览器应用分发。
+原始发行文件和许可证保存在 `web/src/vendor/`，离线使用无需 CDN。开发测试使用 fake-indexeddb（Apache-2.0）及 playwright-core（Apache-2.0），不随浏览器应用分发。
 
 ### Python 直接依赖
 

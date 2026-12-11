@@ -1,5 +1,5 @@
 // Rank and preview with the SAME model used by the checked-out EasyVote editor.
-import * as model from '../../../src/poster-model.js';
+import * as model from '../../../web/src/poster-model.js';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';

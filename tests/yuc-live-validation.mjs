@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { readYucImportEvents } from '../src/yuc-import.js';
+import { readYucImportEvents } from '../web/src/yuc-import.js';
 
 const [season = '202607', mode = 'all'] = process.argv.slice(2);
 assert.match(season, /^20\d{4}$/);
@@ -14,7 +14,7 @@ const sourceUrl = 'https://yuc.wiki/' + season + '/';
 const python = process.env.BANGUMI_VOTE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const source = spawnSync(python, ['-X','utf8','-c',
   'import sys,json,contextlib,requests\n'
-  + 'sys.path.insert(0,"scripts")\n'
+  + 'sys.path.insert(0,"server")\n'
   + 'with contextlib.redirect_stdout(sys.stderr):\n'
   + ' from yuc_renderer import parse_source,UA\n'
   + ' u=sys.argv[1]; r=requests.get(u,headers={"User-Agent":UA},timeout=30); r.raise_for_status()\n'
@@ -29,7 +29,7 @@ const entries = picks.map(({title}, i) => ({entryId: 'validation-' + i, title}))
 const missing = {entryId: 'validation-missing', title: 'UNMATCHABLE-YUC-VALIDATION-7A9E'};
 const requested = [...entries, missing];
 const rootDirectory = process.cwd();
-const server = spawn(python,['-X','utf8','scripts/server.py','--no-browser','--port','0'],
+const server = spawn(python,['-X','utf8','server/server.py','--no-browser','--port','0'],
   {cwd:rootDirectory,stdio:['ignore','pipe','inherit']});
 const originReady = new Promise((resolve,reject) => {
   let output = '';

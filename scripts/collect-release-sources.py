@@ -106,7 +106,7 @@ def main():
         "applicationSource": "application-source.zip",
         "msys2Sources": records,
         "installedByUser": {
-            "pythonPackages": "scripts/yuc-renderer-requirements.lock",
+            "pythonPackages": "server/requirements.lock",
             "packageIndex": "https://pypi.org/",
             "node": "https://nodejs.org/dist/",
             "uv": "https://github.com/astral-sh/uv/releases",
@@ -123,7 +123,7 @@ def main():
         lines.append(f"| {name} | {p['version']} | {license} | [软件包](https://packages.msys2.org/package/{name}) |")
     lines += ["", "原始许可文件见 pango/share/licenses/，对应源码见 SOURCES.json。",
               "uv、Python 及 Python 依赖不随安装包分发，由 Start.bat 复用或从上游获取。",
-              "Python 依赖的锁定版本见 scripts/yuc-renderer-requirements.lock；安装后的原始许可见 uv 缓存内的 Python 发行包元数据。", ""]
+              "Python 依赖的锁定版本见 server/requirements.lock；安装后的原始许可见 uv 缓存内的 Python 发行包元数据。", ""]
     inventory = runtime / "DEPENDENCY-LICENSES.md"
     inventory.write_text("\n".join(lines), encoding="utf-8")
     shutil.copy2(inventory, output / inventory.name)

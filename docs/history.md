@@ -24,7 +24,7 @@ EasyVote 最初是为动漫社季度新番调查开发的[问卷辅助工具](ht
 
 ## 为什么放弃单一文本生成页面，选择独立的题目与图片工作区
 
-问卷星和腾讯问卷的[文本导入功能](../form-import-findings.md)能够识别题干、题型及选项，却不能同时导入图片。实际制作问卷时，需要先导入题目，再进入平台编辑器为各部动画添加图片。
+问卷星和腾讯问卷的[文本导入功能](form-import-findings.md)能够识别题干、题型及选项，却不能同时导入图片。实际制作问卷时，需要先导入题目，再进入平台编辑器为各部动画添加图片。
 
 早期工具将图片作为生成文本时附带的本地资源，甚至曾通过[图片文件名推断动画标题](https://github.com/leo-grayrat/bangumi-easy-vote/commit/9a5c15118f575a2fe7340591dca3f18b81ee913c)。随着图片来源和用途的增加，这种组织方式逐渐难以适应实际需求。
 
@@ -38,7 +38,7 @@ EasyVote 最初是为动漫社季度新番调查开发的[问卷辅助工具](ht
 
 项目第一版使用 [Hallmark](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/.hallmark/log.json) 设计了一套独立的界面主题，包含[自定义配色、字体、设计变量和卡片样式](https://github.com/leo-grayrat/bangumi-easy-vote/blob/dce1132cd31c8b69df37a82d0c0ce8bb26b4170c/tokens.css)。
 
-后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../bangumi-components.css)。
+后来，[界面设计转向了 Bangumi 官方前端](https://github.com/leo-grayrat/bangumi-easy-vote/commit/78ca1edbcc41930cf2d499bfccf396da8f239888)。按钮、输入框、页签、选择框和文本编辑框等基础控件，均从 [Bangumi 前端的固定版本](https://github.com/bangumi/frontend/tree/b288723022873123cb8c8ccf77c2baf3c98bfb84)中提取样式，并转换为本项目使用的[普通 CSS](../web/bangumi-components.css)。
 
 这一选择既与项目的动漫调查用途相契合，也为界面提供了一套成熟、统一的视觉基础。相较于重新设计整套主题，直接复用现有控件能够让开发工作更多地集中在动画列表、批量编辑和工作区布局上。
 
@@ -110,7 +110,7 @@ EasyVote 并未完整移植 Bangumi 的页面结构。工作台具有自己的�
 
 例如，中期到完结的评分变化通常适合围绕零值判断上涨和下降；社内评分与 Bangumi 评分的差值则需要结合当期调查整体的评分倾向进行分析。即使是同一种指标，不同季度适合采用的阈值也未必相同。
 
-因此，在[六种榜单模式的扩展](https://github.com/leo-grayrat/bangumi-easy-vote/commit/d3bea9c8ad92dc472d5ad9affce386f42f03fa14)过程中，箭头阈值被改为随海报项目保存的[可编辑参数](https://github.com/leo-grayrat/bangumi-easy-vote/commit/095d2d24bc6c036e1386d14c5efe40bd6f0c5d78)。程序仍提供[新建项目的初始阈值](../tools/ranking-poster/README.md#箭头阈值)，组织者则可以根据当期统计结果进行调整。
+因此，在[六种榜单模式的扩展](https://github.com/leo-grayrat/bangumi-easy-vote/commit/d3bea9c8ad92dc472d5ad9affce386f42f03fa14)过程中，箭头阈值被改为随海报项目保存的[可编辑参数](https://github.com/leo-grayrat/bangumi-easy-vote/commit/095d2d24bc6c036e1386d14c5efe40bd6f0c5d78)。程序仍提供[新建项目的初始阈值](poster.md#箭头阈值)，组织者则可以根据当期统计结果进行调整。
 
 原本属于绘制程序的固定判断规则，由此成为调查结果展示的一部分。
 
@@ -124,7 +124,7 @@ EasyVote 并未完整移植 Bangumi 的页面结构。工作台具有自己的�
 
 于是，争议／一致榜、中期变化榜和 BGM 偏差榜采用了[上下两个分区、各展示五部动画的形式](https://github.com/leo-grayrat/bangumi-easy-vote/blob/60794e437072f61798ecdc260362d5231d563907/docs/superpowers/specs/2026-10-05-six-poster-modes-design.md)，在保留原有十行海报版式的同时呈现指标的两个极端。
 
-至此，EasyVote 形成了现有的[六种排行榜海报模式](../tools/ranking-poster/README.md#六种榜单模式)。
+至此，EasyVote 形成了现有的[六种排行榜海报模式](poster.md#六种榜单模式)。
 
 ## 为什么放弃在海报编辑器内完成调查分析，选择统计与制作相分离
 

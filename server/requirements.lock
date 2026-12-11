@@ -1,4 +1,4 @@
-# Windows x64, CPython 3.13; original lock plus backend dependencies (Windows verification pending).
+# Windows x64, CPython 3.13.
 brotli==1.2.1
 certifi==2026.11.20
 cffi==2.1.1

@@ -13,7 +13,7 @@ import {
   trendState,
   serializePosterProject,
   cropTransform,
-} from '../src/poster-model.js';
+} from '../web/src/poster-model.js';
 
 test('red and black sorting break score ties by more voters', () => {
   const items = [
