@@ -77,7 +77,7 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package == "idb" and re.fullmatch(r"[a-zA-Z0-9_-]+\.js",name)) or (package == "decimal" and name == "decimal.mjs")
+        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs")}
         if not allowed:
             abort(404)
         return local_file(root / "src" / "vendor" / package,name)

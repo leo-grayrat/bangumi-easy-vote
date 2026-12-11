@@ -34,11 +34,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Install pinned frontend packages and prepare vendored modules
+      - name: Install pinned frontend packages and verify vendored modules
         run: |
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
           npm run vendor
-          node --input-type=module -e 'import fs from "node:fs"; const files=["package-lock.json",...fs.readdirSync("src/vendor",{recursive:true}).filter(p=>fs.statSync("src/vendor/"+p).isFile()).map(p=>"src/vendor/"+p)]; for (const p of files) { const b=fs.readFileSync(p).toString("base64"); for(let i=0;i<b.length;i+=4000) console.log("VENDOR_DATA "+p+" "+(i/4000)+" "+b.slice(i,i+4000)); }'
+          git diff --exit-code -- src/vendor
       - name: JavaScript unit tests
         run: |
           node --test tests/*.test.mjs

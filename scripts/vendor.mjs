@@ -7,7 +7,7 @@ for (const [name,dir,source] of [['idb','idb','build/'],['decimal.js','decimal',
   const dest = new URL(dir+'/',vendor);
   await mkdir(dest,{recursive:true});
   const modules = (await readdir(new URL(source,pkg))).filter(file =>
-    name==='idb' ? file.endsWith('.js') : file==='decimal.mjs');
+    name==='idb' ? file==='index.js' : file==='decimal.mjs');
   for(const file of modules) await copyFile(new URL(source+file,pkg),new URL(file,dest));
   for(const file of (await readdir(pkg)).filter(file=>/^licen[cs]e/i.test(file))) {
     await copyFile(new URL(file,pkg),new URL(file,dest));
