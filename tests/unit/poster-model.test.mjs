@@ -6,6 +6,9 @@ import {
   favoriteTrendState,
   midseasonTrendState,
   normalizePosterProject,
+  normalizePosterWorkspace,
+  materializePosterProject,
+  serializePosterWorkspace,
   normalizePosterVisual,
   posterDisplayRows,
   posterVisualMatchesItem,
@@ -62,11 +65,11 @@ test('project normalization supplies stable crop, style, provider and cached ima
     visual_id:'visual-123',
     imageAsset:{
       assetId:'cached.png',
-      scope:'project-demo',
+      
       fileName:'原图.png',
       source:'tmdb',
       contentType:'image/png',
-      relativePath:'.local/poster-assets/project-demo/cached.png',
+      
     },
   }]});
   assert.equal(project.mode, 'red');
@@ -85,7 +88,7 @@ test('poster visuals normalize image, crop, readable label and anime identity', 
     anime_title:'再见   拉拉',
     provider_ids:{tmdb:456},
     label:'第 5 集剧照',
-    asset:{assetId:'cached.jpg',scope:'project-demo',fileName:'tmdb-s1e5.jpg',source:'tmdb'},
+    asset:{assetId:'cached.jpg',fileName:'tmdb-s1e5.jpg',source:'tmdb'},
     crop:{zoom:1.5,offsetX:-0.2,offsetY:0.3},
     brightness:0.9,
   });
@@ -151,7 +154,7 @@ test('poster serialization strips binary/session urls but keeps provider ids and
       title:'A', score:8, voters:3, bgmScore:7.2,
       visualId:'visual-7',
       imageName:'a.jpg', imageUrl:'blob:image', providerIds:{tmdb:456},
-      imageAsset:{assetId:'cached.jpg', scope:'project-demo', fileName:'a.jpg', source:'local', contentType:'image/jpeg', relativePath:'.local/poster-assets/project-demo/cached.jpg'},
+      imageAsset:{assetId:'cached.jpg',  fileName:'a.jpg', source:'local', contentType:'image/jpeg'},
     }],
   });
   const parsed = JSON.parse(serializePosterProject(project));
@@ -160,7 +163,6 @@ test('poster serialization strips binary/session urls but keeps provider ids and
   assert.equal(parsed.items[0].visualId, 'visual-7');
   assert.deepEqual(parsed.items[0].providerIds, {tmdb:456});
   assert.equal(parsed.items[0].imageAsset.assetId, 'cached.jpg');
-  assert.equal(parsed.items[0].imageAsset.relativePath, '.local/poster-assets/project-demo/cached.jpg');
   assert.deepEqual(parsed.style.fontSources, {anime: {filename: 'anime-local.ttf'}});
   assert.equal(parsed.style.fontFamilies.anime, 'LocalAnime');
   assert.doesNotMatch(JSON.stringify(parsed), /blob:/);
@@ -398,4 +400,16 @@ test('finale poster modes use finale copy when a project omits title metadata', 
 
   const favorite = normalizePosterProject({mode: 'favorite'});
   assert.equal(favorite.title, '7月新番完结喜爱度 TOP 10');
+});
+
+test('workspace stores only a visual reference and materializes current shared parameters',()=>{
+  const raw={mode:'red',items:[{id:'r',title:'A',visualId:'v',crop:{zoom:4},brightness:0.3}]};
+  const workspace=normalizePosterWorkspace(raw);
+  const visual=normalizePosterVisual({visualId:'v',animeTitle:'A',asset:{assetId:'image.png'},crop:{zoom:2},brightness:0.7});
+  for(const field of ['crop','imageAsset','imageName','imageUrl','brightness']) assert.equal(field in workspace.items[0],false);
+  assert.equal(materializePosterProject(workspace,[visual]).items[0].crop.zoom,2);
+  visual.crop.zoom=3;
+  assert.equal(materializePosterProject(workspace,[visual]).items[0].crop.zoom,3);
+  assert.equal(serializePosterWorkspace(workspace).items[0].visualId,'v');
+  assert.equal('crop' in serializePosterWorkspace(workspace).items[0],false);
 });

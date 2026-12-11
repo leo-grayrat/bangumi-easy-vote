@@ -1,10 +1,3 @@
-function normalizeScopePart(value) {
-  return String(value ?? '')
-    .trim()
-    .replace(/[^a-z0-9._-]/gi, '_')
-    .slice(0, 100);
-}
-
 async function responseJson(response) {
   let body = null;
   try {
@@ -15,72 +8,56 @@ async function responseJson(response) {
   if (!response.ok) {
     throw new Error(body?.error || `本地海报服务请求失败（HTTP ${response.status}）。`);
   }
-  return body ?? {};
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('本地海报服务响应格式无效。');
+  return body;
 }
 
-export function posterScopeForProjectId(projectId) {
-  const part = normalizeScopePart(projectId);
-  return part ? `project-${part}` : 'standalone';
+let pending = Promise.resolve();
+let savesInFlight = 0;
+export function hasPosterSaves() { return savesInFlight > 0; }
+
+function saveJson(url,body,fetchImpl) {
+  const payload = JSON.stringify(body);
+  savesInFlight += 1;
+  const save = pending.catch(()=>{}).then(async()=>responseJson(await fetchImpl(url,{
+    method:'PUT',headers:{'content-type':'application/json'},body:payload,
+  })));
+  pending = save;
+  return save.finally(()=>{savesInFlight -= 1;});
 }
 
 export function posterAssetUrl(asset) {
-  const scope = String(asset?.scope ?? '').trim();
   const assetId = String(asset?.assetId ?? '').trim();
-  if (!scope || !assetId) return '';
-  return `/api/poster/assets/${encodeURIComponent(scope)}/${encodeURIComponent(assetId)}`;
+  return assetId ? `/api/poster/assets/${encodeURIComponent(assetId)}` : '';
 }
 
-export async function cachePosterImage(file, scope, source = 'local', fetchImpl = globalThis.fetch) {
+export async function cachePosterImage(file, source = 'local', fetchImpl = globalThis.fetch) {
   if (!(file instanceof Blob)) throw new TypeError('file must be a Blob or File');
-  const filename = String(file.name ?? 'poster-image').trim() || 'poster-image';
-  const url = new URL('/api/poster/assets', globalThis.location?.origin ?? 'http://127.0.0.1');
-  url.searchParams.set('scope', scope);
-  url.searchParams.set('filename', filename);
-  url.searchParams.set('source', source === 'tmdb' ? 'tmdb' : 'local');
-  const response = await fetchImpl(`${url.pathname}${url.search}`, {
-    method: 'POST',
-    headers: {'content-type': file.type || 'application/octet-stream'},
-    body: file,
-  });
-  const body = await responseJson(response);
+  const params = new URLSearchParams({filename:String(file.name ?? 'poster-image'),source});
+  const body = await responseJson(await fetchImpl('/api/poster/assets?'+params,{
+    method:'POST',headers:{'content-type':file.type || 'application/octet-stream'},body:file,
+  }));
   return body.asset;
 }
 
-export async function loadPosterWorkspace(scope, mode, fetchImpl = globalThis.fetch) {
-  const url = `/api/poster/state?scope=${encodeURIComponent(scope)}&mode=${encodeURIComponent(mode)}`;
-  const body = await responseJson(await fetchImpl(url, {cache: 'no-store'}));
-  return body.project ?? null;
+export async function loadPosterWorkspace(mode,fetchImpl=globalThis.fetch) {
+  const body = await responseJson(await fetchImpl('/api/poster/state?mode='+encodeURIComponent(mode),{cache:'no-store'}));
+  if (body.project !== null && (!body.project || body.project.mode !== mode || !Array.isArray(body.project.items))) {
+    throw new Error('海报存档响应格式无效。');
+  }
+  return body.project;
 }
 
-export async function savePosterWorkspace(scope, mode, project, fetchImpl = globalThis.fetch) {
-  const url = `/api/poster/state?scope=${encodeURIComponent(scope)}&mode=${encodeURIComponent(mode)}`;
-  return responseJson(await fetchImpl(url, {
-    method: 'PUT',
-    headers: {'content-type': 'application/json'},
-    body: JSON.stringify({project}),
-    keepalive: true,
-  }));
+export function savePosterWorkspace(mode,project,fetchImpl=globalThis.fetch) {
+  return saveJson('/api/poster/state?mode='+encodeURIComponent(mode),{project},fetchImpl);
 }
 
-export async function loadPosterVisuals(scope, fetchImpl = globalThis.fetch) {
-  const url = `/api/poster/visuals?scope=${encodeURIComponent(scope)}`;
-  const body = await responseJson(await fetchImpl(url, {cache:'no-store'}));
-  return Array.isArray(body.visuals) ? body.visuals : [];
+export async function loadPosterVisuals(fetchImpl=globalThis.fetch) {
+  const body = await responseJson(await fetchImpl('/api/poster/visuals',{cache:'no-store'}));
+  if (!Array.isArray(body.visuals)) throw new Error('视觉方案库格式无效。');
+  return body.visuals;
 }
 
-export async function savePosterVisuals(scope, visuals, fetchImpl = globalThis.fetch) {
-  const url = `/api/poster/visuals?scope=${encodeURIComponent(scope)}`;
-  return responseJson(await fetchImpl(url, {
-    method:'PUT',
-    headers:{'content-type':'application/json'},
-    body:JSON.stringify({visuals:Array.isArray(visuals) ? visuals : []}),
-    keepalive:true,
-  }));
-}
-
-export async function deletePosterImage(asset, fetchImpl = globalThis.fetch) {
-  const url = posterAssetUrl(asset);
-  if (!url) return false;
-  const body = await responseJson(await fetchImpl(url, {method: 'DELETE'}));
-  return Boolean(body.deleted);
+export function savePosterVisuals(visuals,fetchImpl=globalThis.fetch) {
+  return saveJson('/api/poster/visuals',{visuals},fetchImpl);
 }

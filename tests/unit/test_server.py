@@ -50,31 +50,46 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.post(base+"/assets",data=b"x",content_type="text/plain").status_code,400)
         self.assertFalse((self.root/"exports").exists())
 
-    def test_storage_compatibility(self):
-        response = self.client.post("/api/poster/assets?scope=project-demo&filename=test.png",
+    def test_global_visual_store(self):
+        response = self.client.post("/api/poster/assets?filename=test.png",
                                     data=b"1234",content_type="image/png")
         self.assertEqual(response.status_code,201)
         asset = response.json["asset"]
-        asset_url = "/api/poster/assets/project-demo/"+asset["assetId"]
+        duplicate = self.client.post("/api/poster/assets?filename=other.png",
+                                     data=b"1234",content_type="image/png").json["asset"]
+        self.assertEqual(asset["assetId"],duplicate["assetId"])
+        asset_url = "/api/poster/assets/"+asset["assetId"]
         with self.client.get(asset_url) as restored:
             self.assertEqual(restored.data,b"1234")
-        self.assertEqual(self.client.delete(asset_url).json,{"deleted":True})
-        self.assertEqual(self.client.get(asset_url).status_code,404)
+        self.assertEqual(len(list((self.root/".local/poster-assets").iterdir())),1)
+        visual = {"visualId":"shared","asset":asset,"crop":{"zoom":1}}
+        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[visual]}).status_code,200)
         for mode in ("red","black","controversy","favorite","midseason-change","bgm-deviation"):
-            url = f"/api/poster/state?scope=project-demo&mode={mode}"
-            self.assertEqual(self.client.put(url,json={"project":{"mode":mode}}).status_code,200)
-            self.assertEqual(self.client.get(url).json["project"]["mode"],mode)
-        url = "/api/poster/visuals?scope=project-demo"
-        self.assertEqual(self.client.put(url,json={"visuals":[{"title":"测试"}]}).status_code,200)
-        self.assertEqual(self.client.get(url).json["visuals"],[{"title":"测试"}])
+            url = f"/api/poster/state?mode={mode}"
+            project = {"mode":mode,"items":[{"id":mode,"visualId":"shared"}]}
+            self.assertEqual(self.client.put(url,json={"project":project}).status_code,200)
+            self.assertEqual(self.client.get(url).json["project"],project)
+        visual["crop"]["zoom"] = 2
+        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[visual]}).status_code,200)
+        self.assertEqual(self.client.get("/api/poster/visuals").json["visuals"],[visual])
+        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[]}).status_code,400)
+        invalid = {"mode":"red","items":[{"visualId":"shared","crop":{"zoom":1}}]}
+        self.assertEqual(self.client.put("/api/poster/state?mode=red",json={"project":invalid}).status_code,400)
 
     def test_missing_and_malformed_state(self):
-        url = "/api/poster/state?scope=demo&mode=red"
+        url = "/api/poster/state?mode=red"
         self.assertIsNone(self.client.get(url).json["project"])
-        path = self.root / ".local" / "poster-projects" / "demo--red.json"
+        path = self.root / ".local" / "poster-projects" / "red.json"
         path.parent.mkdir(parents=True)
         path.write_text("{",encoding="utf-8")
         self.assertNotEqual(self.client.get(url).status_code,200)
+        self.assertNotEqual(self.client.put(url,json={"project":{"mode":"red","items":[]}}).status_code,200)
+        self.assertEqual(path.read_text(encoding="utf-8"),"{")
+        library = self.root / ".local" / "poster-visuals.json"
+        library.write_text("null",encoding="utf-8")
+        self.assertNotEqual(self.client.get("/api/poster/visuals").status_code,200)
+        self.assertNotEqual(self.client.put("/api/poster/visuals",json={"visuals":[]}).status_code,200)
+        self.assertEqual(library.read_text(encoding="utf-8"),"null")
 
     def test_static_allowlist(self):
         (self.root/"web").mkdir()
@@ -86,8 +101,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get("/").data,b"ok")
         self.assertEqual(self.client.get("/secret.txt").status_code,404)
         self.assertEqual(self.client.get("/.local/poster-projects/demo.json").status_code,404)
-        self.assertEqual(self.client.post("/api/poster/assets?scope=..&filename=a.png",
-                         data=b"123",content_type="image/png").status_code,400)
+        self.assertEqual(self.client.post("/api/poster/assets?filename=a.png",
+                         data=b"123",content_type="text/plain").status_code,400)
 
     def test_vendor_modules_are_served_as_javascript(self):
         for name in ("decimal/decimal.mjs",):
@@ -154,12 +169,7 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(match_title(catalog,"碧蓝之海 第2期"))
         self.assertIsNone(match_title(catalog,"碧蓝"))
         self.assertEqual(match_title(catalog,"Clevatess").title,"Clevatess 第2期")
-    def test_legacy_state_and_static_files(self):
-        path = self.root/".local/poster-projects/project-demo.json"
-        path.parent.mkdir(parents=True)
-        path.write_text('{"mode":"black","title":"Legacy black"}',encoding="utf-8")
-        self.assertEqual(poster_store.load_state(self.root,"project-demo","black")["title"],"Legacy black")
-        self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
+    def test_static_files(self):
         for name,mime in (("src/questionnaire/editor.js","text/javascript"),("css/common.css","text/css")):
             file = self.root/("web/"+name)
             file.parent.mkdir(parents=True,exist_ok=True)
@@ -175,7 +185,7 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(res.status_code,200)
         self.assertEqual(self.client.get("/exports/202607/old.png").status_code,404)
         with self.assertRaises(ValueError):
-            poster_store.asset_path(self.root,"safe","../a.png")
+            poster_store.asset_path(self.root,"../bad.png")
     def test_tmdb_routes(self):
         with patch("app.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
              patch("app.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:

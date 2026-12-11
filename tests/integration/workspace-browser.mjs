@@ -41,6 +41,9 @@ after(async()=>{
 
 function scenario(name,run){
   test(name,async()=>{
+    for(const entry of ['poster-projects','poster-visuals.json','poster-assets']) {
+      await rm(path.join(root,'.local',entry),{recursive:true,force:true});
+    }
     const context=await browser.newContext({viewport:{width:1440,height:1000}});
     const page=await context.newPage();
     const errors=[];
@@ -194,9 +197,16 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   await page.mouse.down();
   await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2+15,{steps:8});
   await page.mouse.up();
-  const getSaved=async()=>await page.evaluate(async()=> (await (await fetch('/api/poster/state?scope=standalone&mode=red')).json()).project?.items[0]?.crop);
+  const getSaved=async()=>await page.evaluate(async()=>{
+    const p=(await (await fetch('/api/poster/state?mode=red')).json()).project;
+    const v=(await (await fetch('/api/poster/visuals')).json()).visuals;
+    return v.find(visual=>visual.visualId===p?.items[0]?.visualId)?.crop;
+  });
   await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
-  await page.waitForFunction(async()=>{const p=(await (await fetch('/api/poster/state?scope=standalone&mode=red')).json()).project;return p?.items[0]?.crop?.zoom>1.9&&Math.abs(p.items[0].crop.offsetX)>0.01;});
+  await page.waitForFunction(async()=>{
+    const v=(await (await fetch('/api/poster/visuals')).json()).visuals[0];
+    return v?.crop?.zoom>1.9&&Math.abs(v.crop.offsetX)>0.01;
+  });
   const saved=await getSaved();
   const before=cropTransform(1600,900,699,136,saved);
   await page.reload();
@@ -208,7 +218,10 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   for (const key of ['sx','sy','sw','sh']) assert.ok(Math.abs(before[key]-after[key])<2, key+' '+before[key]+' '+after[key]);
   await page.locator('#reset-crop').click();
   await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
-  await page.waitForFunction(async()=>{const p=(await (await fetch('/api/poster/state?scope=standalone&mode=red')).json()).project;return Math.abs(p?.items[0]?.crop?.zoom-1)<.02&&Math.abs(p.items[0].crop.offsetX)<.02;});
+  await page.waitForFunction(async()=>{
+    const v=(await (await fetch('/api/poster/visuals')).json()).visuals[0];
+    return Math.abs(v?.crop?.zoom-1)<.02&&Math.abs(v.crop.offsetX)<.02;
+  });
   const visual=card.getByRole('button',{name:/已有视觉方案/});
   await visual.click();
   await page.locator('#poster-visual-dialog').waitFor({state:'visible'});
@@ -230,6 +243,34 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   const exported=JSON.parse(await readFile(await json.path(),'utf8'));
   assert.equal(exported.items[0].id,'crop-test');
   assert.ok(exported.items[0].imageAsset?.assetId);
+  const persisted=await page.evaluate(async()=> (await (await fetch('/api/poster/state?mode=red')).json()).project);
+  assert.equal(persisted.items[0].visualId,exported.items[0].visualId);
+  assert.equal('crop' in persisted.items[0],false);
+  assert.equal('imageAsset' in persisted.items[0],false);
+
+  // The library is shared even when entering from a different questionnaire.
+  await page.goto(origin+'/poster.html?project=another-questionnaire');
+  await page.locator('#poster-workspace').waitFor({state:'visible'});
+  const black={mode:'black',title:'Shared visual',items:[{id:'black-test',title:'Crop test',score:4,voters:5,bgmScore:7}]};
+  await page.locator('#poster-project-file').setInputFiles({name:'black.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(black))});
+  const blackCard=page.locator('[data-item-id=black-test]');
+  await blackCard.getByRole('button',{name:/已有视觉方案/}).click();
+  await page.getByRole('button',{name:'使用此方案',exact:true}).click();
+  await page.locator('#poster-visual-dialog').waitFor({state:'hidden'});
+  await blackCard.getByRole('button',{name:'调整裁切'}).click();
+  await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
+  await page.locator('#crop-zoom').evaluate(e=>{e.value='2';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
+  await page.waitForFunction(async()=> (await (await fetch('/api/poster/visuals')).json()).visuals[0]?.crop.zoom>1.9);
+  const other=await page.evaluate(async()=> (await (await fetch('/api/poster/state?mode=black')).json()).project);
+  assert.equal(other.items[0].visualId,persisted.items[0].visualId);
+  assert.deepEqual(await page.evaluate(async()=> (await (await fetch('/api/poster/state?mode=red')).json()).project),persisted);
+  await page.locator('#load-red-sample').click();
+  await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='red'&&!document.querySelector('#poster-mode').disabled);
+  await page.locator('[data-item-id=crop-test]').getByRole('button',{name:'调整裁切'}).click();
+  await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
+  assert.ok(Number(await page.locator('#crop-zoom').inputValue())>1.9);
+  await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
 });
 
 scenario("local font upload loads a real font and exports its filename",async page=>{
@@ -291,7 +332,7 @@ scenario("workspace navigation preserves project identity",async page=>{
     assert.equal(url.pathname,'/'+next);
     assert.equal(url.searchParams.get('project'),'browser-navigation');
     if(next==='images.html') assert.equal(await page.locator('#project-name').textContent(),title||'未命名问卷');
-    if(next==='poster.html') assert.ok((await page.locator('#source-project-name').textContent()).includes('当前问卷项目：'+title));
+    if(next==='poster.html') assert.ok((await page.locator('#source-project-name').textContent()).includes('所有榜单共用视觉方案库'));
     if(next==='index.html') assert.equal(await page.locator('#project-title').inputValue(),title);
   }
 });

@@ -130,38 +130,30 @@ def create_app(root=None):
     @app.post("/api/poster/assets")
     def upload():
         request.max_content_length = 25*1024*1024
-        asset = store.save_asset(root,request.args.get("scope",""),request.args.get("filename",""),
+        asset = store.save_asset(root,request.args.get("filename",""),
                                  request.content_type or "",request.args.get("source","local"),request.get_data())
         return jsonify(asset=asset),201
 
-    @app.route("/api/poster/assets/<scope>/<asset_id>",methods=["GET","DELETE"])
-    def poster_asset(scope,asset_id):
-        path = store.asset_path(root,scope,asset_id)
-        if request.method == "DELETE":
-            try:
-                path.unlink()
-                deleted = True
-            except FileNotFoundError:
-                deleted = False
-            return jsonify(deleted=deleted)
+    @app.get("/api/poster/assets/<asset_id>")
+    def poster_asset(asset_id):
+        path = store.asset_path(root,asset_id)
         return local_file(path.parent,path.name,cache=True)
 
     @app.route("/api/poster/state",methods=["GET","PUT"])
     def state():
-        scope,mode = request.args.get("scope",""),request.args.get("mode","")
+        mode = request.args.get("mode","")
         if request.method == "GET":
-            return jsonify(project=store.load_state(root,scope,mode))
+            return jsonify(project=store.load_state(root,mode))
         project = body(1024*1024).get("project")
         if not isinstance(project,dict):
             raise ValueError("缺少海报项目数据。")
-        return jsonify(stored=store.save_state(root,scope,mode,project))
+        return jsonify(stored=store.save_state(root,mode,project))
 
     @app.route("/api/poster/visuals",methods=["GET","PUT"])
     def visuals():
-        scope = request.args.get("scope","")
         if request.method == "GET":
-            return jsonify(visuals=store.load_visuals(root,scope))
-        return jsonify(stored=store.save_visuals(root,scope,body(1024*1024).get("visuals")))
+            return jsonify(visuals=store.load_visuals(root))
+        return jsonify(stored=store.save_visuals(root,body(1024*1024).get("visuals")))
 
     @app.post("/api/tmdb/search")
     def tmdb_search():

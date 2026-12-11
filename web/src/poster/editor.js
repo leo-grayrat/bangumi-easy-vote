@@ -3,7 +3,9 @@ import {
   POSTER_DEFAULTS,
   POSTER_MODES,
   cropTransform,
-  normalizePosterProject,
+  normalizePosterWorkspace,
+  materializePosterProject,
+  serializePosterWorkspace,
   normalizePosterVisual,
   posterDisplayRows,
   posterVisualMatchesItem,
@@ -12,20 +14,18 @@ import {
 import {mountPosterCrop} from './crop.js';
 import {loadTrendIcons} from './assets.js';
 import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './renderer.js';
-import {projectStore} from '../project-store.js';
 import {createTmdbPicker} from './tmdb-picker.js';
 import {
   cachePosterImage,
-  deletePosterImage,
   loadPosterVisuals,
   loadPosterWorkspace,
   posterAssetUrl,
-  posterScopeForProjectId,
+  hasPosterSaves,
   savePosterVisuals,
   savePosterWorkspace,
 } from './persistence.js';
 
-const LAST_MODE_KEY_PREFIX = 'bangumi-easy-vote:poster-mode:';
+const LAST_MODE_KEY = 'bangumi-easy-vote:poster-mode';
 const DUAL_SECTION_MODES = new Set(['controversy', 'midseason-change', 'bgm-deviation']);
 const SAMPLE_PATHS = {
   red: 'samples/sample.json',
@@ -135,11 +135,10 @@ const elements = {
 
 const resources = {
   images: new Map(),
-  imageUrls: new Map(),
   trendIcons: {},
 };
 
-let project = normalizePosterProject();
+let project = normalizePosterWorkspace();
 let visualPlans = [];
 let selectedItemId = '';
 let cropItemId = '';
@@ -147,7 +146,6 @@ let visualItemId = '';
 let cropSession = null;
 let statusTimer = null;
 let tmdbPicker = null;
-let posterScope = 'standalone';
 let stateSaveTimer = null;
 let visualSaveTimer = null;
 let persistenceReady = false;
@@ -181,13 +179,9 @@ function setMessage(element, message, warning = false) {
   element.classList.toggle('field-message--warning', warning);
 }
 
-function lastModeKey() {
-  return `${LAST_MODE_KEY_PREFIX}${posterScope}`;
-}
-
 function readLastMode() {
   try {
-    return validMode(localStorage.getItem(lastModeKey()) || 'red');
+    return validMode(localStorage.getItem(LAST_MODE_KEY) || 'red');
   } catch {
     return 'red';
   }
@@ -195,44 +189,20 @@ function readLastMode() {
 
 function rememberMode(mode) {
   try {
-    localStorage.setItem(lastModeKey(), validMode(mode));
+    localStorage.setItem(LAST_MODE_KEY, validMode(mode));
   } catch {
     // Local mode preference is optional; mode state itself still lives on disk.
   }
 }
 
-async function loadSourceProjectContext() {
-  const url = new URL(window.location.href);
-  const projectId = url.searchParams.get('project')?.trim() || recentProjectId();
-  posterScope = posterScopeForProjectId(projectId);
-  const storageNote = `六种榜单分别保存在 .local/poster-projects/${posterScope}--<榜单>.json；视觉方案库保存在 .local/poster-visuals/${posterScope}.json，原图仍缓存在 .local/poster-assets/${posterScope}/。`;
-  if (!projectId) {
-    elements.sourceProjectName.textContent = `独立海报项目。${storageNote}`;
-    return;
-  }
-
-  if (!url.searchParams.get('project')) {
-    url.searchParams.set('project', projectId);
-    window.history.replaceState(null, '', url);
-  }
+function loadSourceProjectContext() {
+  const projectId = new URLSearchParams(window.location.search).get('project')?.trim() || recentProjectId();
   updateProjectLinks(projectId);
-
-  try {
-    const source = await projectStore.loadProject(projectId);
-    elements.sourceProjectName.textContent = source?.title
-      ? `当前问卷项目：${source.title}。${storageNote}`
-      : `未找到对应问卷项目。${storageNote}`;
-  } catch {
-    elements.sourceProjectName.textContent = `无法读取问卷项目。${storageNote}`;
-  }
+  elements.sourceProjectName.textContent = '六种榜单独立保存，所有榜单共用视觉方案库。';
 }
 
 function clearImageResources() {
-  for (const url of resources.imageUrls.values()) {
-    if (String(url).startsWith('blob:')) URL.revokeObjectURL(url);
-  }
   resources.images.clear();
-  resources.imageUrls.clear();
 }
 
 function displayRows() {
@@ -260,13 +230,13 @@ function syncProjectControls() {
 }
 
 function serializableProjectObject() {
-  return JSON.parse(serializePosterProject(project));
+  return serializePosterWorkspace(project);
 }
 
 async function persistProjectState({silent = true} = {}) {
   if (!persistenceReady) return;
   try {
-    await savePosterWorkspace(posterScope, project.mode, serializableProjectObject());
+    await savePosterWorkspace(project.mode, serializableProjectObject());
     if (!silent) setStatus('已保存到本地', true);
   } catch (error) {
     if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
@@ -277,7 +247,7 @@ async function persistProjectState({silent = true} = {}) {
 async function persistVisualPlans({silent = true} = {}) {
   if (!persistenceReady) return;
   try {
-    await savePosterVisuals(posterScope, visualPlans);
+    await savePosterVisuals(visualPlans);
     if (!silent) setStatus('视觉方案已保存', true);
   } catch (error) {
     if (!silent) setMessage(elements.outputMessage, `视觉方案保存失败：${error.message}`, true);
@@ -306,10 +276,10 @@ function scheduleVisualSave(delay = 180) {
   }, delay);
 }
 
-function renderNow() {
-  renderPoster(elements.canvas, project, resources);
+function renderNow(save = true) {
+  renderPoster(elements.canvas, materializePosterProject(project,visualPlans), resources);
   elements.entryCount.textContent = `${project.items.length} 项`;
-  scheduleProjectSave();
+  if (save) scheduleProjectSave();
 }
 
 function inputField(labelText, value, onInput, options = {}) {
@@ -355,14 +325,6 @@ async function decodeImageUrl(url) {
   return image;
 }
 
-function cloneCrop(crop = {}) {
-  return {
-    zoom: Number(crop.zoom) || 1,
-    offsetX: Number(crop.offsetX) || 0,
-    offsetY: Number(crop.offsetY) || 0,
-  };
-}
-
 function visualById(visualId) {
   return visualPlans.find((visual) => visual.visualId === visualId) || null;
 }
@@ -375,20 +337,6 @@ function activeVisual(item) {
   return item?.visualId ? visualById(item.visualId) : null;
 }
 
-function sameAsset(first, second) {
-  return Boolean(
-    first?.assetId && second?.assetId
-    && first.assetId === second.assetId
-    && first.scope === second.scope,
-  );
-}
-
-function sameCrop(first = {}, second = {}) {
-  return Number(first.zoom ?? 1) === Number(second.zoom ?? 1)
-    && Number(first.offsetX ?? 0) === Number(second.offsetX ?? 0)
-    && Number(first.offsetY ?? 0) === Number(second.offsetY ?? 0);
-}
-
 function uniqueVisualLabel(item, requested) {
   const base = String(requested || '视觉方案').trim() || '视觉方案';
   const used = new Set(matchingVisuals(item).map((visual) => visual.label));
@@ -398,101 +346,23 @@ function uniqueVisualLabel(item, requested) {
   return `${base} (${suffix})`;
 }
 
-function createVisualFromItem(item, {label = '', visualId = ''} = {}) {
-  const visual = normalizePosterVisual({
-    visualId: visualId || undefined,
-    animeTitle: item.title,
-    providerIds: item.providerIds,
-    label: uniqueVisualLabel(item, label || item.imageAsset?.fileName || item.imageName || '视觉方案'),
-    asset: item.imageAsset,
-    crop: item.crop,
-    brightness: item.brightness,
-  });
-  visualPlans.push(visual);
-  item.visualId = visual.visualId;
-  scheduleVisualSave(0);
-  return visual;
-}
-
-function syncActiveVisualFromItem(item) {
-  const visual = activeVisual(item);
-  if (!visual) return;
-  visual.crop = cloneCrop(item.crop);
-  visual.brightness = Number(item.brightness) || 0.78;
-  if (item.imageAsset) visual.asset = {...item.imageAsset};
-  scheduleVisualSave();
-}
-
-function syncActiveVisualIdentity(item) {
-  const visual = activeVisual(item);
-  if (!visual) return;
-  visual.animeTitle = item.title;
-  visual.providerIds = {...(item.providerIds || {})};
-  scheduleVisualSave(0);
-}
-
-function reconcileProjectVisuals() {
-  let changed = false;
-  for (const item of project.items) {
-    let visual = activeVisual(item);
-    if (visual?.asset) {
-      item.imageAsset = {...visual.asset};
-      item.imageName = visual.asset.fileName || item.imageName;
-      item.crop = cloneCrop(visual.crop);
-      item.brightness = visual.brightness;
-      if (!item.providerIds?.tmdb && visual.providerIds?.tmdb) item.providerIds = {...visual.providerIds};
-      continue;
-    }
-    if (!item.imageAsset) continue;
-
-    visual = visualPlans.find((candidate) => (
-      sameAsset(candidate.asset, item.imageAsset)
-      && sameCrop(candidate.crop, item.crop)
-      && posterVisualMatchesItem(candidate, item)
-    ));
-    if (visual) {
-      item.visualId = visual.visualId;
-      continue;
-    }
-
-    const created = normalizePosterVisual({
-      visualId: item.visualId || undefined,
-      animeTitle: item.title,
-      providerIds: item.providerIds,
-      label: uniqueVisualLabel(item, item.imageAsset.fileName || item.imageName || '旧视觉图'),
-      asset: item.imageAsset,
-      crop: item.crop,
-      brightness: item.brightness,
-    });
-    visualPlans.push(created);
-    item.visualId = created.visualId;
-    changed = true;
-  }
-  if (changed) scheduleVisualSave(0);
-}
-
-async function attachCachedAsset(item, asset, {resetCrop = false} = {}) {
+async function attachCachedAsset(item, asset) {
   const url = posterAssetUrl(asset);
-  if (!url) throw new Error('本地图片缓存引用无效。');
+  if (!url) throw new Error('本地图片引用无效。');
   const image = await decodeImageUrl(url);
   if (cropItemId === item.id && elements.cropDialog.open) elements.cropDialog.close();
-  const oldUrl = resources.imageUrls.get(item.id);
-  if (oldUrl && String(oldUrl).startsWith('blob:')) URL.revokeObjectURL(oldUrl);
-  resources.imageUrls.set(item.id, url);
   resources.images.set(item.id, image);
-  item.imageUrl = url;
-  item.imageAsset = {...asset};
-  item.imageName = asset.fileName || item.imageName;
-  if (resetCrop) item.crop = {zoom: 1, offsetX: 0, offsetY: 0};
   selectedItemId = item.id;
 }
 
 async function restoreProjectImages() {
   const missing = [];
   for (const item of project.items) {
-    if (!item.imageAsset) continue;
+    if (!item.visualId) continue;
+    const visual = activeVisual(item);
     try {
-      await attachCachedAsset(item, item.imageAsset);
+      if (!visual) throw new Error('视觉方案不存在');
+      await attachCachedAsset(item, visual.asset);
     } catch {
       missing.push(item);
     }
@@ -502,30 +372,27 @@ async function restoreProjectImages() {
 
 async function attachImage(item, file, {source = 'local', label = ''} = {}) {
   if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
-  const asset = await cachePosterImage(file, posterScope, source);
-  try {
-    await attachCachedAsset(item, asset, {resetCrop: true});
-  } catch (error) {
-    deletePosterImage(asset).catch(() => {});
-    throw error;
-  }
-  const visual = createVisualFromItem(item, {label: label || file.name || asset.fileName});
+  const asset = await cachePosterImage(file,source);
+  await attachCachedAsset(item,asset);
+  const visual = normalizePosterVisual({
+    animeTitle:item.title,providerIds:item.providerIds,
+    label:uniqueVisualLabel(item,label || file.name || asset.fileName),asset,
+  });
+  visualPlans.push(visual);
   await persistVisualPlans({silent:true});
-  await persistProjectState({silent: true});
+  item.visualId = visual.visualId;
+  await persistProjectState({silent:true});
   return visual;
 }
 
 async function useVisualPlan(item, visual) {
   if (!visual?.asset) throw new Error('这个视觉方案没有可用的本地图片。');
-  await attachCachedAsset(item, visual.asset);
+  await attachCachedAsset(item,visual.asset);
   item.visualId = visual.visualId;
-  item.crop = cloneCrop(visual.crop);
-  item.brightness = visual.brightness;
   if (visual.providerIds?.tmdb) item.providerIds = {...visual.providerIds};
-  selectedItemId = item.id;
   await persistProjectState({silent:true});
   renderEntryList();
-  renderNow();
+  renderNow(false);
 }
 
 async function drawVisualPlanPreview(canvas, visual) {
@@ -651,15 +518,9 @@ function imageStatusText(item) {
   const visual = activeVisual(item);
   if (visual?.asset) {
     const source = visual.asset.source === 'tmdb' ? 'TMDB' : '本地';
+    if (!resources.images.has(item.id)) return `图片缺失：${visual.label}`;
     return `方案：${visual.label} · ${source} · ${visual.asset.fileName || visual.asset.assetId}`;
   }
-  if (item.imageAsset) {
-    const filename = item.imageAsset.fileName || item.imageName || item.imageAsset.assetId;
-    return resources.images.has(item.id)
-      ? `旧视觉图已缓存：${filename}`
-      : `旧视觉图缓存缺失：${filename}`;
-  }
-  if (item.imageName) return `旧项目仅记录文件名：${item.imageName}（重新导入一次即可缓存并自动恢复）`;
   return '未导入图片';
 }
 
@@ -933,34 +794,34 @@ async function loadLocalFont(role, file) {
 
 function openCrop(item) {
   const image = resources.images.get(item.id);
-  if (!image || cropSession) return;
+  const visual = activeVisual(item);
+  if (!image || !visual || cropSession) return;
   cropItemId = item.id;
   selectedItemId = item.id;
   elements.cropItemTitle.textContent = item.title;
-  elements.cropZoom.value = String(item.crop.zoom);
+  elements.cropZoom.value = String(visual.crop.zoom);
   elements.cropZoom.disabled = true;
   elements.resetCrop.disabled = true;
   elements.cropDialog.showModal();
   selectItem(item.id);
-  cropSession = mountPosterCrop(elements.cropImage, image, item.crop, {
+  cropSession = mountPosterCrop(elements.cropImage, image, visual.crop, {
     ready() {
       elements.cropZoom.disabled = false;
       elements.resetCrop.disabled = false;
     },
     change(crop) {
       if (!elements.cropDialog.open || cropItemId !== item.id || resources.images.get(item.id) !== image) return;
-      item.crop = crop;
+      visual.crop = crop;
       elements.cropZoom.value = String(crop.zoom);
-      syncActiveVisualFromItem(item);
-      renderNow();
+      scheduleVisualSave();
+      renderNow(false);
     },
   });
 }
 
 async function applyProject(raw, message = '') {
   clearImageResources();
-  project = normalizePosterProject(raw);
-  reconcileProjectVisuals();
+  project = normalizePosterWorkspace(raw);
   selectedItemId = displayRows()[0]?.item.id || project.items[0]?.id || '';
   cropItemId = '';
   visualItemId = '';
@@ -968,7 +829,7 @@ async function applyProject(raw, message = '') {
   syncProjectControls();
   renderStyleList();
   renderEntryList();
-  renderNow();
+  renderNow(false);
   const missingMessage = missing.length
     ? `${missing.length} 张本地缓存图片不存在；视觉方案和原文件名仍保留，可以重新导入替换。`
     : '';
@@ -1014,7 +875,12 @@ async function switchMode(mode) {
       stateSaveTimer = null;
     }
     await persistProjectState({silent:true});
-    const saved = await loadPosterWorkspace(posterScope, targetMode);
+    if (visualSaveTimer !== null) {
+      window.clearTimeout(visualSaveTimer);
+      visualSaveTimer = null;
+      await persistVisualPlans({silent:true});
+    }
+    const saved = await loadPosterWorkspace(targetMode);
     if (saved) {
       await applyProject(saved, `已恢复${modeLabel(targetMode)}上次的完整编辑状态。`);
       rememberMode(targetMode);
@@ -1032,7 +898,8 @@ async function switchMode(mode) {
 async function importProjectFile(file) {
   const text = await file.text();
   const parsed = JSON.parse(text);
-  const target = normalizePosterProject(parsed);
+  const target = normalizePosterWorkspace(parsed);
+  if (target.items.some(item=>item.visualId && !activeVisual(item))) throw new Error('导入文件引用了不存在的本地视觉方案。');
   if (persistenceReady && target.mode !== project.mode) await persistProjectState({silent:true});
   await applyProject(target, '已载入项目 JSON；同一台电脑上的视觉方案引用、图片、裁切和缩放会从本地库恢复。');
   rememberMode(project.mode);
@@ -1056,7 +923,7 @@ function downloadBlob(blob, filename) {
 }
 
 function downloadProjectJson() {
-  const blob = new Blob([serializePosterProject(project)], {type: 'application/json;charset=utf-8'});
+  const blob = new Blob([serializePosterProject(materializePosterProject(project,visualPlans))], {type: 'application/json;charset=utf-8'});
   downloadBlob(blob, safeFilename('json'));
   setStatus('项目 JSON 已导出', true);
 }
@@ -1144,7 +1011,8 @@ function bindControls() {
 
   elements.cropZoom.addEventListener('input', () => {
     const item = project.items.find((candidate) => candidate.id === cropItemId);
-    if (item) cropSession?.setCrop({...item.crop, zoom: Number(elements.cropZoom.value)});
+    const visual = activeVisual(item);
+    if (visual) cropSession?.setCrop({...visual.crop, zoom: Number(elements.cropZoom.value)});
   });
   elements.resetCrop.addEventListener('click', () => {
     cropSession?.setCrop({zoom: 1, offsetX: 0, offsetY: 0});
@@ -1153,23 +1021,48 @@ function bindControls() {
     cropSession?.destroy();
     cropSession = null;
     cropItemId = '';
-    scheduleProjectSave(0);
     scheduleVisualSave(0);
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      persistProjectState({silent: true}).catch(() => {});
-      persistVisualPlans({silent:true}).catch(() => {});
+  async function flushPending() {
+    if (!persistenceReady) return;
+    if (visualSaveTimer !== null) {
+      window.clearTimeout(visualSaveTimer);
+      visualSaveTimer = null;
+      await persistVisualPlans({silent:true});
+    }
+    if (stateSaveTimer !== null) {
+      window.clearTimeout(stateSaveTimer);
+      stateSaveTimer = null;
+      await persistProjectState({silent:true});
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (document.visibilityState === 'hidden') void flushPending().catch(error=>setMessage(elements.outputMessage,error.message,true));
+  });
+  document.querySelectorAll('[data-project-link]').forEach(link=>{
+    link.addEventListener('click',async event=>{
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      try {
+        await flushPending();
+        if (hasPosterSaves()) {
+          await persistProjectState({silent:true});
+        }
+        window.location.href=link.href;
+      } catch(error) {
+        setMessage(elements.outputMessage,error.message,true);
+      }
+    });
+  });
+  window.addEventListener('beforeunload',event=>{
+    if (stateSaveTimer !== null || visualSaveTimer !== null || hasPosterSaves()) {
+      void flushPending().catch(()=>{});
+      event.preventDefault();
+      event.returnValue='';
     }
   });
-  window.addEventListener('beforeunload', () => {
-    if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
-    if (visualSaveTimer) window.clearTimeout(visualSaveTimer);
-    persistProjectState({silent:true}).catch(() => {});
-    persistVisualPlans({silent:true}).catch(() => {});
-    clearImageResources();
-  });
+
 }
 
 async function init() {
@@ -1182,7 +1075,6 @@ async function init() {
         openCrop(item);
       },
       onMappingChange: (item) => {
-        syncActiveVisualIdentity(item);
         renderEntryList();
         scheduleProjectSave(0);
       },
@@ -1191,25 +1083,10 @@ async function init() {
     await loadSourceProjectContext();
     resources.trendIcons = await loadTrendIcons();
 
-    let visualError = '';
-    try {
-      visualPlans = (await loadPosterVisuals(posterScope))
-        .map((visual) => normalizePosterVisual(visual))
-        .filter((visual) => visual.asset);
-    } catch (error) {
-      visualPlans = [];
-      visualError = error.message;
-    }
-
-    persistenceReady = true;
+    visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
     const initialMode = readLastMode();
-    let saved = null;
-    let stateError = '';
-    try {
-      saved = await loadPosterWorkspace(posterScope, initialMode);
-    } catch (error) {
-      stateError = error.message;
-    }
+    const saved = await loadPosterWorkspace(initialMode);
+    persistenceReady = true;
 
     if (saved) {
       await applyProject(saved, `已恢复${modeLabel(initialMode)}上次的海报状态和视觉方案。`);
@@ -1218,14 +1095,10 @@ async function init() {
     } else {
       await loadBuiltin(initialMode, {saveCurrent:false});
     }
-    const startupWarning = [
-      visualError ? `视觉方案库读取失败：${visualError}` : '',
-      stateError ? `本地榜单状态读取失败：${stateError}` : '',
-    ].filter(Boolean).join(' ');
-    if (startupWarning) setMessage(elements.dataMessage, startupWarning, true);
     elements.workspace.hidden = false;
     elements.loadError.hidden = true;
   } catch (error) {
+    persistenceReady = false;
     elements.loadError.hidden = false;
     elements.loadError.textContent = `排行榜海报编辑器启动失败：${error.message}`;
     setStatus('启动失败');
