@@ -1,24 +1,16 @@
-"""Render selected YUC cards with the source HTML/CSS, without a browser.
-
-Protocol: one JSON request on stdin; one atomically published JSON result per entry in the output directory.
-Only the two outer layout compatibility changes are applied to source cards.
-"""
+"""Render selected YUC cards in process, using original HTML/CSS."""
 import concurrent.futures
 import copy
-import json
 import pathlib
 import re
-import sys
 import hashlib
-import shutil
 import threading
 import time
 import sqlite3
-import os
 import ipaddress
 import socket
 import logging
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 from typing import NamedTuple
 from diskcache import Cache, Timeout as CacheTimeout
 from werkzeug.http import parse_cache_control_header
@@ -460,13 +452,6 @@ def render_chunk(doc, chunk, url, resources, font_config):
             except Exception as error:
                 yield {"index": job["index"], "status": "error", "message": str(error)}
 
-def publish(output, result):
-    # The result becomes visible only after both image files have been closed.
-    filename = output / f'{result["index"]}.json'
-    temporary = filename.with_suffix(".tmp")
-    temporary.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    temporary.replace(filename)
-
 def make_chunks(jobs):
     """Keep the original parent chain and requested result order."""
     chunks = []
@@ -576,28 +561,3 @@ def render_results(doc, url, selected, resources):
                 if hasattr(rendered,"close"):
                     rendered.close()
             visual_futures = submit_visuals(pool,chunks[i+1]) if i+1 < len(chunks) else []
-
-def run(request):
-    """Legacy CLI adapter during migration; file protocol is isolated here."""
-    url = request["sourceUrl"]
-    output = pathlib.Path(request["outputDirectory"])
-    with closing(Resources(output / "resources", request.get("publicCacheDirectory"), url)) as resources:
-        started = time.monotonic()
-        doc, cards = parse_source(request["sourceHtml"],url)
-        resources.timing("parse_source",started)
-        selected = []
-        for item in request["jobs"]:
-            matching = [card for card in cards if card.key == normalize_title(item["title"])]
-            if len(matching) != 1:
-                publish(output,{"index":item["index"],"status":"error","message":"无法唯一定位原站资料卡"})
-            else:
-                selected.append((item["index"],matching[0]))
-        try:
-            for result in render_results(doc,url,selected,resources):
-                if result["status"] == "ok":
-                    key = result["index"]
-                    (output / f"{key}.png").write_bytes(result.pop("png"))
-                    shutil.copyfile(result.pop("visual_path"),output / f"{key}.visual")
-                publish(output,result)
-        finally:
-            (output / "profile.json").write_text(json.dumps(resources.profile,ensure_ascii=False),encoding="utf-8")

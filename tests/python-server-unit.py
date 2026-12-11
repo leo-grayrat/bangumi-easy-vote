@@ -10,7 +10,9 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
 from server import create_app
 import http_client
 import requests
-from yuc_importer import match_title,import_events
+from yuc_importer import match_title,import_events,basename
+import poster_store
+import tmdb_client
 from yuc_renderer import parse_source
 
 class ServerTests(unittest.TestCase):
@@ -88,6 +90,84 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get(results[1]["infoCard"]["url"]).data,b"card")
         self.assertEqual(self.client.get(results[1]["visual"]["url"]).data,b"visual")
         resource.close.assert_called_once()
+
+    def test_catalog_matching_and_filenames(self):
+        def card(title):
+            return ('<div><img width="180" src="/visual.gif"></div><div><table width="500">'
+                    '<tr><td><p class="title_cn_r">'+title+'</p></td></tr></table></div>')
+        _,catalog = parse_source("<html><body>"+card("碧蓝之海<br>第3期")+card("碧蓝航线 第2期")
+                                 +card("Clevatess 第2期")+" </body></html>","https://yuc.wiki/")
+        self.assertEqual(match_title(catalog,"碧蓝之海第3期").title,"碧蓝之海 第3期")
+        self.assertIsNone(match_title(catalog,"碧蓝之海 第2期"))
+        self.assertIsNone(match_title(catalog,"碧蓝"))
+        self.assertEqual(match_title(catalog,"Clevatess").title,"Clevatess 第2期")
+        self.assertEqual(basename(11,"标题:测试/版本?"),"12-标题-测试-版本-")
+    def test_legacy_state_and_static_files(self):
+        path = self.root/".local/poster-projects/project-demo.json"
+        path.parent.mkdir(parents=True)
+        path.write_text('{"mode":"black","title":"Legacy black"}',encoding="utf-8")
+        self.assertEqual(poster_store.load_state(self.root,"project-demo","black")["title"],"Legacy black")
+        self.assertIsNone(poster_store.load_state(self.root,"project-demo","red"))
+        for name,mime in (("src/app.js","text/javascript"),("form-import-findings.md","text/markdown"),
+                          ("exports/202607/01-动画.png","image/png")):
+            file = self.root/name
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_bytes(b"data")
+            with self.client.get("/"+name) as res:
+                self.assertEqual(res.status_code,200)
+                self.assertEqual(res.mimetype,mime)
+        self.assertEqual(self.client.get("/exports/202607/../private.txt").status_code,404)
+        with self.assertRaises(ValueError):
+            poster_store.asset_path(self.root,"safe","../a.png")
+    def test_tmdb_routes(self):
+        with patch("server.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
+             patch("server.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:
+            self.assertEqual(self.client.post("/api/tmdb/search",json={"query":"作品","credential":"secret"}).json,
+                             {"results":[{"id":42,"name":"作品"}]})
+            self.assertEqual(self.client.post("/api/tmdb/assets",json={"seriesId":42,"credential":"secret"}).json["series"]["id"],42)
+            search.assert_called_once_with("作品","secret")
+            artwork.assert_called_once_with(42,"secret")
+        from contextlib import nullcontext
+        res = requests.Response()
+        res.status_code = 200
+        res.headers["Content-Type"] = "image/jpeg"
+        res._content = b"123"
+        res._content_consumed = True
+        with patch("server.http_client.send",return_value=nullcontext(res)) as send:
+            result = self.client.get("/api/tmdb/image?path=/abc.jpg&size=w780")
+            self.assertEqual(result.data,b"123")
+            self.assertEqual(result.mimetype,"image/jpeg")
+            self.assertEqual(send.call_args.args[1],"https://image.tmdb.org/t/p/w780/abc.jpg")
+            self.assertEqual(self.client.get("/api/tmdb/image?path=https://evil.example/x.jpg").status_code,400)
+            send.assert_called_once()
+    def test_tmdb_client(self):
+        from contextlib import nullcontext
+        data = {"results":[{"id":123,"name":"作品","original_name":"Work",
+                            "first_air_date":"2026-07-04","origin_country":["JP"]}]}
+        res = Mock()
+        res.status_code = 200
+        res.json.return_value = data
+        with patch("tmdb_client.http_client.send",return_value=nullcontext(res)) as send:
+            result = tmdb_client.search("作品","Bearer token")
+            self.assertEqual(result[0]["year"],"2026")
+            self.assertEqual(result[0]["originalName"],"Work")
+            self.assertEqual(send.call_args.kwargs["headers"]["Authorization"],"Bearer token")
+            tmdb_client.search("作品","0123456789abcdef0123456789abcdef")
+            self.assertEqual(send.call_args.kwargs["params"]["api_key"],"0123456789abcdef0123456789abcdef")
+            self.assertNotIn("Authorization",send.call_args.kwargs["headers"])
+        routes = {
+            "/tv/77":{"id":77,"name":"作品","seasons":[{"season_number":1,"episode_count":3},{"season_number":2,"episode_count":3}]},
+            "/tv/77/images":{"backdrops":[{"file_path":"/bg.jpg"}],"posters":[{"file_path":"/poster.jpg"}]},
+        }
+        for season in (1,2):
+            routes[f"/tv/77/season/{season}"]={"episodes":[
+                {"episode_number":i,"air_date":f"2026-0{season}-0{i}","still_path":f"/s{season}e{i}.jpg"}
+                for i in (1,2,3)]}
+        with patch("tmdb_client.tmdb_json",side_effect=lambda path,*args,**kwargs:routes[path]):
+            result = tmdb_client.artwork(77,"token",today="2026-09-04")
+            self.assertEqual(result["backdrops"][0]["filePath"],"/bg.jpg")
+            self.assertEqual([(e["seasonNumber"],e["episodeNumber"]) for e in result["episodes"]],
+                             [(2,3),(2,2),(2,1),(1,3),(1,2)])
 
     def test_shared_upstream_client(self):
         with http_client.session() as session:

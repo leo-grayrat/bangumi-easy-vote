@@ -36,8 +36,7 @@ jobs:
           python-version: '3.13'
       - name: JavaScript unit tests
         run: |
-          find tests -maxdepth 1 -name '*.test.mjs' ! -name 'serve.test.mjs' -print0 | xargs -0 node --test
-          node tests/serve.test.mjs
+          node --test tests/*.test.mjs
       - name: Python syntax
         if: ${{ !cancelled() }}
         run: python -m compileall -q scripts tests skills/anime-survey/scripts
@@ -49,3 +48,4 @@ jobs:
           python -m pip install -r scripts/yuc-renderer-requirements.txt
           python tests/yuc-renderer-unit.py
           python tests/python-server-unit.py
+          python tests/yuc-renderer-integration.py

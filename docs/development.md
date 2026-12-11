@@ -37,16 +37,17 @@ uv run --no-project --python 3.13 --with-requirements scripts/yuc-renderer-requi
 
 ## 测试与调试
 
-在新的 PowerShell 会话中，先重新设置上文的 `WEASYPRINT_DLL_DIRECTORIES` 和 `BANGUMI_VOTE_PYTHON`；Python 不在 PATH 中时，直接将 `BANGUMI_VOTE_PYTHON` 设为解释器完整路径。
+运行以下检查（Python 环境需安装上文锁定依赖）：
 
-```powershell
+```bat
 npm test
-node --test tests/yuc-source-renderer.integration.mjs
-& $env:BANGUMI_VOTE_PYTHON tests/yuc-renderer-unit.py
+python tests/yuc-renderer-unit.py
+python tests/python-server-unit.py
+python tests/yuc-renderer-integration.py
 node tests/yuc-live-validation.mjs 202607 sample
 ```
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc-renderer.py 和 scripts/http_client.py。
+联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc_renderer.py 和 scripts/http_client.py。
 
 ## Windows 安装包
 

@@ -147,6 +147,7 @@ assert pathlib.Path(pymupdf.__file__).resolve().is_relative_to(pathlib.Path(sys.
         uv_run(root,env,"python","-X","utf8","-m","unittest","discover","-s","tools/ranking-poster",
                "-p","test_render.py")
         uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-unit.py")
+        uv_run(root,env,"python","-X","utf8","tests/yuc-renderer-integration.py")
         uv_run(root,env,"python","-X","utf8","tests/python-server-unit.py")
         uv_run(root,env,node,"tests/yuc-live-validation.mjs","202607","sample")
 

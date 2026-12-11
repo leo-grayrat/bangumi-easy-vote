@@ -54,7 +54,8 @@ def create_app(root=None):
         return value
 
     def local_file(directory,name,cache=False):
-        response = send_from_directory(directory,name,conditional=False)
+        mime = {".js":"text/javascript",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
+        response = send_from_directory(directory,name,conditional=False,mimetype=mime)
         response.headers["Cache-Control"] = "private, max-age=3600" if cache else "no-store"
         return response
 
@@ -82,7 +83,8 @@ def create_app(root=None):
 
     @app.get("/exports/<season>/<path:name>")
     def export_file(season,name):
-        if not re.fullmatch(r"(?:20\d{4}|yuc-export)",season) or "\\" in name:
+        if (not re.fullmatch(r"(?:20\d{4}|yuc-export)",season) or "\\" in name
+                or pathlib.PurePosixPath(name).suffix.lower() not in store.EXTENSIONS):
             abort(404)
         return local_file(root / "exports" / season,name)
 

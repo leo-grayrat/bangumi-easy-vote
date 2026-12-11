@@ -41,21 +41,15 @@ jobs:
       - name: Verify native rendering dependencies
         run: |
           & $env:BANGUMI_VOTE_PYTHON -m weasyprint --info
-      - name: Existing tests
-        shell: pwsh
+      - name: Frontend and Python backend tests
         run: |
-          $tests = Get-ChildItem tests -Filter '*.test.mjs' | Where-Object { $_.Name -ne 'serve.test.mjs' } | ForEach-Object { $_.FullName }
-          node --test $tests
+          node --test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tests/serve.test.mjs
-      - run: node --test tests/yuc-source-renderer.integration.mjs
-      - name: Optional stylesheet and empty platform row unit tests
-        run: python tests/yuc-renderer-unit.py
-      - name: Compare renderer pixels with previous implementation
-        run: |
-          git fetch --depth=1 origin 1d47089e40baa32112d1c90fb4bae86a9436cc33
-          git worktree add --detach "$env:RUNNER_TEMP/yuc-before" FETCH_HEAD
-          python tests/yuc-renderer-visual-compare.py "$env:RUNNER_TEMP/yuc-before"
+          python tests/yuc-renderer-unit.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/python-server-unit.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/yuc-renderer-integration.py
       - name: Live import on Windows (July)
         if: ${{ !cancelled() }}
         run: node tests/yuc-live-validation.mjs 202607 all
