@@ -2,43 +2,20 @@
 
 ## Windows 开发环境
 
-安装 Node.js 20+（建议使用 24 LTS）。在仓库目录运行：
-
-```powershell
-npm run dev
-```
-
-如需 YUC 导入，再安装 Python 3.10+ 和 [MSYS2](https://www.msys2.org/)，在 MSYS2 UCRT64 终端运行：
+源码开发需要 Python 3.13、uv 和 [MSYS2](https://www.msys2.org/) 的 UCRT64 Pango（Node.js 只用于前端开发测试）。在 MSYS2 UCRT64 终端安装：
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-pango
 ```
 
-首次安装 Python 依赖（如果 Python 不在 PATH 中，将第一行右侧替换为解释器完整路径）：
+在 CMD 中设置 DLL 路径并启动：
 
-```powershell
-$env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
-& $env:BANGUMI_VOTE_PYTHON -m pip install -r scripts/yuc-renderer-requirements.txt
+```bat
+set "WEASYPRINT_DLL_DIRECTORIES=C:\msys64\ucrt64\bin"
+uv run --no-project --python 3.13 --with-requirements scripts/yuc-renderer-requirements.lock python scripts/server.py
 ```
 
-日常启动（DLL 路径按实际安装目录调整）：
-
-```powershell
-$env:WEASYPRINT_DLL_DIRECTORIES = 'C:\msys64\ucrt64\bin'
-$env:BANGUMI_VOTE_PYTHON = (Get-Command python).Source
-npm run dev
-```
-
-如果 Python 不在 PATH 中，日常启动时也使用上面安装依赖时指定的解释器完整路径。首次安装完成后无需重复运行 pip；可执行 `& $env:BANGUMI_VOTE_PYTHON -m weasyprint --info` 检查安装。参见 [WeasyPrint 安装文档](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)。
-
-默认监听 `127.0.0.1:4173`。如果出现 `EADDRINUSE`，说明端口被其他程序占用，可以改用 4174：
-
-```powershell
-$env:BANGUMI_VOTE_PORT=4174
-npm run dev
-```
-
-然后打开 <http://127.0.0.1:4174/>。浏览器数据按地址隔离，例如在 4174 创建的项目不会自动出现在 4173。修改代码后需重启服务。
+默认地址为 <http://127.0.0.1:4173/>，修改端口可设置 BANGUMI_VOTE_PORT。无需安装 Node.js 即可运行正式服务。
 
 ## YUC 资料卡渲染
 
@@ -50,9 +27,9 @@ npm run dev
 
 资源缓存在本次导入的临时目录中，单个下载资源上限 16 MiB，整个下载缓存上限 256 MiB，结束后自动清理。
 
-公共样式和所需字体通过 HTTP 缓存策略复用，保存在 `.local/yuc-public-resources/`（仅缓存直接通过 HTTPS 返回的公开 CSS/字体响应），最长缓存 24 小时后检查更新，缓存内容上限 64 MiB；视觉图与季度 HTML 不做跨次缓存。
+公共 CSS 和字体通过 DiskCache 跨次复用，目标容量 64 MiB，有效期最长 24 小时；仅缓存成功下载的匿名 HTTPS 静态资源，尊重禁止缓存的响应。旧缓存文件不再读取，无需手动迁移。
 
-已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。
+已知 YUC 模板中的图标与图片浏览器样式在无相关标记时跳过，出现未知样式表或结构则保留全部样式；必要样式下载失败会报告错误。样式与视觉图仍分批预取，字体及 @import 由 WeasyPrint 解析加载，统一通过资源缓存复用。
 
 同一 PDF 页的绘制记录供所有裁切复用。
 
@@ -60,25 +37,29 @@ npm run dev
 
 ## 测试与调试
 
-在新的 PowerShell 会话中，先重新设置上文的 `WEASYPRINT_DLL_DIRECTORIES` 和 `BANGUMI_VOTE_PYTHON`；Python 不在 PATH 中时，直接将 `BANGUMI_VOTE_PYTHON` 设为解释器完整路径。
+运行以下检查（Python 环境需安装上文锁定依赖）：
 
-```powershell
+```bat
 npm test
-node --test tests/yuc-source-renderer.integration.mjs
-& $env:BANGUMI_VOTE_PYTHON tests/yuc-renderer-unit.py
+python tests/yuc-renderer-unit.py
+python tests/python-server-unit.py
+python tests/yuc-renderer-integration.py
 node tests/yuc-live-validation.mjs 202607 sample
 ```
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc-renderer.py 和 scripts/yuc_public_cache.py。
+联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 scripts/yuc_renderer.py 和 scripts/http_client.py。
 
 ## Windows 安装包
 
-Release 包只包含应用文件和 WeasyPrint 所需的原生 DLL 依赖链、字体配置、许可材料，不预装 Node.js、Python、uv 或 Python 第三方包。双击 Start.bat，首次启动或依赖变更时确认安装计划后复用本机 Node.js 20+、CPython 3.13 x64 和兼容 uv；缺少时使用官方发行包和 uv 的 Python 管理功能，安装位置为 runtime/。Python 依赖按 scripts/yuc-renderer-requirements.lock 同步到本项目创建的 .venv。不会覆盖已有的非本项目虚拟环境，不修改全局 PATH。环境就绪后 Start.bat 直接启动，不重复安装；如需手动修复，运行 `Start.bat --repair`。
+Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并检查排版环境。
 
-启动入口仅负责获取 Node.js；后续逻辑由 `scripts/launch.mjs` 和 uv 完成。构建与验证分别由 `scripts/build-windows.py`、`scripts/verify-windows.py` 完成。
+Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时保留 .local、exports 和 runtime 中的运行环境。
 
-构建：Windows Actions 安装 MSYS2 UCRT64 Pango，使用构建专用 pefile 检查 DLL 依赖，按实际收集的原生软件包提供对应源码。在 package.json 中更新版本号并合入 master 后，构建与验证通过时自动创建对应版本标签和正式 Release；已发布的版本不会重复发布。也可在 Actions 中手动重新运行发布工作流，无需另行填写版本号。安装包及对应源码包分别发布，并提供 SHA256 校验值。
+## 批量重构验收
 
-项目采用 AGPL-3.0。随包原生库的实际版本及许可见 runtime/DEPENDENCY-LICENSES.md，对应源码见 runtime/SOURCES.json。Python、Node.js、uv 由使用者直接从上游获取或复用；Python 软件包许可保留在安装后的 .venv 中。
+子 PR 可以先合入临时集成分支，快速检查覆盖单元测试与 Python 语法。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
 
-更新时保留原目录的 .venv、runtime 中已下载的运行环境、.local 和 exports。移动目录或升级依赖后直接启动即可；如需手动同步或修复依赖，可运行 `Start.bat --repair`。
+
+### 浏览器依赖
+
+固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

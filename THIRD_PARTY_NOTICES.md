@@ -79,7 +79,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### Anime Corner
 
 - 原站：[Anime Corner](https://animecorner.me/)；[每周动画排行榜参考图片](https://static.animecorner.me/2026/08/1787917680-1d2c6970e9d66084f2f988c385fec03e.png)。
-- 使用场景：参考其每周动画排行榜的布局、视觉风格及趋势指示图形，按社团评分调查需求调整版式和数据展示方式。网页及 Pillow 渲染器中的趋势箭头取自该参考图。
+- 使用场景：参考其每周动画排行榜的布局、视觉风格及趋势指示图形，按社团评分调查需求调整版式和数据展示方式。网页海报中的趋势箭头取自该参考图。
 
 动画官方视觉图、剧照、标志等素材版权归各自权利人，不适用本项目代码的 AGPL 许可。
 
@@ -91,9 +91,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 | 组件 | 版本（参考构建） | 用途 | 许可及来源 |
 | --- | --- | --- | --- |
-| Node.js | 24.24.0 | 本地 HTTP 服务 | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
-| CPython | 3.13.17 | YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
+| Node.js | 24.24.0 | 仅前端开发及测试（非用户运行依赖） | [MIT 及随附第三方许可](https://github.com/nodejs/node/blob/main/LICENSE) |
+| CPython | 3.13.17 | 本地服务、YUC 渲染与调查辅助脚本 | [PSF License 及随附第三方许可](https://docs.python.org/3/license.html) |
 | uv | 0.13.13（缺失时下载的版本） | 创建项目虚拟环境与同步 Python 依赖 | [MIT 或 Apache-2.0](https://github.com/astral-sh/uv) |
+
+### 浏览器依赖
+
+| 组件 | 版本 | 用途 | 上游许可及来源 |
+| --- | --- | --- | --- |
+| idb | 8.0.3 | IndexedDB Promise API、项目与图片存档 | [ISC](https://github.com/jakearchibald/idb) |
+| decimal.js | 10.6.0 | 评分差值及箭头阈值的十进制比较 | [MIT](https://github.com/MikeMcl/decimal.js) |
+| Cropper.js | 1.6.2 | 固定画幅的非破坏式图片裁切、拖动、缩放 | [MIT](https://github.com/fengyuanchen/cropperjs/tree/v1.6.2) |
+
+原始发行文件和许可证保存在 `src/vendor/`，离线使用无需 CDN。开发测试使用 fake-indexeddb（Apache-2.0）及 playwright-core（Apache-2.0），不随浏览器应用分发。
 
 ### Python 直接依赖
 
@@ -104,12 +114,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | MuPDF | 1.28.2 | PyMuPDF 底层 PDF 引擎 | [AGPL-3.0](https://mupdf.com/) |
 | lxml | 6.2.1 | 解析 YUC 原站 HTML | [BSD-3-Clause](https://pypi.org/project/lxml/) |
 | Requests | 2.34.2 | HTTP 资源获取 | [Apache-2.0](https://pypi.org/project/requests/) |
+| Tenacity | 9.2.1 | HTTP 请求重试策略 | [Apache-2.0](https://pypi.org/project/tenacity/9.2.1/) |
+| DiskCache | 5.6.3 | 公共 CSS/字体磁盘缓存及淘汰 | [Apache-2.0](https://pypi.org/project/diskcache/) |
+| Flask | 3.1.3 | 本地 HTTP API | [BSD-3-Clause](https://pypi.org/project/Flask/) |
+| Waitress | 3.0.2 | 本地 WSGI 服务 | [ZPL-2.1](https://pypi.org/project/waitress/) |
 
 ### Python 间接依赖
 
 | 组件 | 版本（参考构建） | 用途 | 上游来源 |
 | --- | --- | --- | --- |
-| Pillow | 13.0.0 | 图像解码及离线海报渲染 | [Pillow](https://pypi.org/project/Pillow/) |
+| Pillow | 13.0.0 | WeasyPrint 图像处理及资料卡验收 | [Pillow](https://pypi.org/project/Pillow/) |
 | pydyf | 0.13.0 | PDF 文件生成 | [pydyf](https://pypi.org/project/pydyf/) |
 | tinyhtml5 | 2.1.0 | HTML 解析 | [tinyhtml5](https://pypi.org/project/tinyhtml5/) |
 | tinycss2 | 1.5.1 | CSS 解析 | [tinycss2](https://pypi.org/project/tinycss2/) |
@@ -125,6 +139,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | certifi | 2026.11.20 | CA 证书集合 | [certifi](https://pypi.org/project/certifi/) |
 | charset-normalizer | 3.5.3 | 文本编码识别 | [charset-normalizer](https://pypi.org/project/charset-normalizer/) |
 | idna | 3.21 | 国际化域名处理 | [idna](https://pypi.org/project/idna/) |
+| Werkzeug | 3.1.9 | HTTP 请求及响应工具 | [Werkzeug](https://pypi.org/project/Werkzeug/) |
+| Jinja2 | 3.1.6 | Flask 模板依赖 | [Jinja2](https://pypi.org/project/Jinja2/) |
+| MarkupSafe | 3.0.4 | HTML 转义 | [MarkupSafe](https://pypi.org/project/MarkupSafe/) |
+| click | 8.5.1 | Flask 命令行工具 | [click](https://pypi.org/project/click/) |
+| blinker | 1.9.0 | Flask 信号 | [blinker](https://pypi.org/project/blinker/) |
+| itsdangerous | 2.2.0 | Flask 签名工具 | [itsdangerous](https://pypi.org/project/itsdangerous/) |
+| colorama | 0.4.6 | Windows 控制台兼容 | [colorama](https://pypi.org/project/colorama/) |
 
 以上间接依赖的确切许可证表达式及附属组件声明见安装后的 Python 发行包许可文件；例如字典、证书和原生扩展可能另附许可。
 
@@ -145,7 +166,7 @@ WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理�
 | `runtime/node/LICENSE` | 由安装脚本下载 Node.js 时保留的官方许可 |
 | `runtime/tools/` | 安装脚本下载 uv 时保留的随附许可文件（如需下载） |
 | `runtime/managed-python/` | uv 管理的 CPython 发行包及许可（如需下载） |
-| `.venv/Lib/site-packages/*.dist-info/` | 安装后的 Python 发行包许可文件和元数据 |
+| `runtime/uv-cache/` 内的 `*.dist-info/` | uv 缓存的 Python 发行包许可文件和元数据 |
 | `runtime/pango/share/licenses/` | MSYS2 软件包随附许可文件 |
 | `runtime/DEPENDENCY-LICENSES.md` | 构建时生成的随包原生库版本、许可及来源索引 |
 | `runtime/SOURCES.json` | 对应源码文件、来源 URL 和 SHA256 |

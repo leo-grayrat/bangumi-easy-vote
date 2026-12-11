@@ -122,8 +122,8 @@ def main():
         license = "; ".join(p["licenses"]).replace("|", r"\|") or "见上游许可文件"
         lines.append(f"| {name} | {p['version']} | {license} | [软件包](https://packages.msys2.org/package/{name}) |")
     lines += ["", "原始许可文件见 pango/share/licenses/，对应源码见 SOURCES.json。",
-              "Node.js、uv、Python 及 Python 依赖不随安装包分发，由 Start.bat 复用或从上游获取。",
-              "Python 依赖的锁定版本见 scripts/yuc-renderer-requirements.lock；安装后的原始许可见 .venv/Lib/site-packages/ 内的发行包元数据。", ""]
+              "uv、Python 及 Python 依赖不随安装包分发，由 Start.bat 复用或从上游获取。",
+              "Python 依赖的锁定版本见 scripts/yuc-renderer-requirements.lock；安装后的原始许可见 uv 缓存内的 Python 发行包元数据。", ""]
     inventory = runtime / "DEPENDENCY-LICENSES.md"
     inventory.write_text("\n".join(lines), encoding="utf-8")
     shutil.copy2(inventory, output / inventory.name)

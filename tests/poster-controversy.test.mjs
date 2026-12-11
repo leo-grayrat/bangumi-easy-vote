@@ -1,23 +1,13 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 
-import {resolveRequestPath} from '../scripts/serve.mjs';
 import {normalizePosterProject, posterDisplayRows} from '../src/poster-model.js';
 
-const root = path.resolve('D:/File/Git/bangumi-easy-vote');
 
 async function source(relativePath) {
   return readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 }
-
-test('server exposes the built-in controversy sample', () => {
-  assert.equal(
-    resolveRequestPath('/tools/ranking-poster/sample-controversy.json', root),
-    path.join(root, 'tools', 'ranking-poster', 'sample-controversy.json'),
-  );
-});
 
 test('poster page exposes controversy mode and built-in loader', async () => {
   const html = await source('poster.html');

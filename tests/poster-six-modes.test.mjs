@@ -221,7 +221,7 @@ test('browser source exposes six modes, two new samples, editable thresholds and
     source('poster.html'),
     source('src/poster-editor.js'),
     source('src/poster-renderer.js'),
-    source('scripts/serve.mjs'),
+    source('scripts/server.py'),
   ]);
   assert.match(page, /option value="midseason-change">中期 → 完结<\/option>/);
   assert.match(page, /option value="bgm-deviation">BGM 偏差<\/option>/);

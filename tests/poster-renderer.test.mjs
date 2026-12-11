@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {POSTER_LAYOUT, measurePosterRows, rowAtCanvasPoint} from '../src/poster-renderer.js';
 
-test('renderer geometry matches calibrated Pillow prototype', () => {
+test('renderer geometry matches calibrated reference layout', () => {
   assert.equal(POSTER_LAYOUT.width, 1200);
   assert.equal(POSTER_LAYOUT.height, 1800);
   assert.equal(POSTER_LAYOUT.visualWidth, 699);

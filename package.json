@@ -1,11 +1,21 @@
 {
   "name": "bangumi-easy-vote",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "dev": "node scripts/serve.mjs"
+    "dev": "python scripts/server.py",
+    "vendor": "node scripts/vendor.mjs"
   },
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "idb": "8.0.3",
+    "decimal.js": "10.6.0",
+    "cropperjs": "1.6.2"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.4",
+    "playwright-core": "1.56.1"
+  }
 }
