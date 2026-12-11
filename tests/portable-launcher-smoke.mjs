@@ -34,6 +34,7 @@ try {
       .map(name=>'/tools/ranking-poster/'+name+'.json')]) {
     const response = await fetch(origin+route,{signal:AbortSignal.timeout(10000)});
     assert.ok(response.ok, route+' HTTP '+response.status);
+    if (route.endsWith('.css')) assert.match(response.headers.get('content-type') || '', /^text\/css\b/i);
     assert.ok((await response.arrayBuffer()).byteLength>0,route);
   }
   console.log((first ? 'First-launch installation' : 'Subsequent Start.bat') + ' and all six samples passed');

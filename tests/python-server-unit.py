@@ -65,6 +65,11 @@ class ServerTests(unittest.TestCase):
             with self.client.get("/src/vendor/"+name) as res:
                 self.assertEqual(res.status_code,200)
                 self.assertEqual(res.mimetype,"text/javascript")
+        (self.root/"src/vendor/cropper").mkdir(parents=True,exist_ok=True)
+        (self.root/"src/vendor/cropper/cropper.css").write_text("body {}",encoding="utf-8")
+        with self.client.get("/src/vendor/cropper/cropper.css") as res:
+            self.assertEqual(res.status_code,200)
+            self.assertEqual(res.mimetype,"text/css")
         (self.root/"src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
         self.assertEqual(self.client.get("/src/vendor/idb/package.json").status_code,404)
 

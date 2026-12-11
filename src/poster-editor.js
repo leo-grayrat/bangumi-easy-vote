@@ -493,6 +493,7 @@ async function attachCachedAsset(item, asset, {resetCrop = false} = {}) {
   const url = posterAssetUrl(asset);
   if (!url) throw new Error('本地图片缓存引用无效。');
   const image = await decodeImageUrl(url);
+  if (cropItemId === item.id && elements.cropDialog.open) elements.cropDialog.close();
   const oldUrl = resources.imageUrls.get(item.id);
   if (oldUrl && String(oldUrl).startsWith('blob:')) URL.revokeObjectURL(oldUrl);
   resources.imageUrls.set(item.id, url);
@@ -965,6 +966,7 @@ function openCrop(item) {
       elements.resetCrop.disabled = false;
     },
     change(crop) {
+      if (!elements.cropDialog.open || cropItemId !== item.id || resources.images.get(item.id) !== image) return;
       item.crop = crop;
       elements.cropZoom.value = String(crop.zoom);
       syncActiveVisualFromItem(item);
