@@ -54,7 +54,7 @@ def create_app(root=None):
         return value
 
     def local_file(directory,name,cache=False):
-        mime = {".js":"text/javascript",".mjs":"text/javascript",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
+        mime = {".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".md":"text/markdown"}.get(pathlib.Path(name).suffix.lower())
         response = send_from_directory(directory,name,conditional=False,mimetype=mime)
         response.headers["Cache-Control"] = "private, max-age=3600" if cache else "no-store"
         return response
@@ -77,7 +77,7 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs")}
+        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
         if not allowed:
             abort(404)
         return local_file(root / "src" / "vendor" / package,name)

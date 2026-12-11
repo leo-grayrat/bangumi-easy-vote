@@ -62,4 +62,4 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 
 ### 浏览器依赖
 
-固定版本的 idb 和 decimal.js 发行文件及许可证位于 `src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。
+固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

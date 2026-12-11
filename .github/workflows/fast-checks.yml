@@ -38,6 +38,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run vendor
+          git status --short --untracked-files=all -- src/vendor
           test -z "$(git status --porcelain --untracked-files=all -- src/vendor)"
       - name: JavaScript unit tests
         run: |
@@ -54,3 +55,5 @@ jobs:
           python tests/yuc-renderer-unit.py
           python tests/python-server-unit.py
           python tests/yuc-renderer-integration.py
+      - name: Browser crop interaction
+        run: node tests/poster-crop-browser.mjs

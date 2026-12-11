@@ -7,6 +7,7 @@
     <title>番组排行榜海报</title>
     <link rel="stylesheet" href="bangumi-components.css" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="src/vendor/cropper/cropper.css" />
     <link rel="stylesheet" href="poster.css" />
   </head>
   <body>
@@ -151,7 +152,7 @@
           <button class="bgm-button bgm-button--secondary" value="cancel" type="submit">完成</button>
         </div>
         <div class="poster-crop-frame">
-          <canvas id="poster-crop-canvas" width="699" height="136"></canvas>
+          <div class="poster-crop-viewport"><img id="poster-crop-image" alt="待裁切的视觉图" /></div>
         </div>
         <label class="field" for="crop-zoom">
           <span class="field__label">缩放</span>

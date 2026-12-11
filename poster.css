@@ -305,15 +305,24 @@
   touch-action: none;
 }
 
-#poster-crop-canvas {
-  display: block;
+.poster-crop-viewport {
   width: 100%;
-  height: auto;
-  cursor: grab;
-  touch-action: none;
+  aspect-ratio: 699 / 136;
+  overflow: hidden;
 }
 
-#poster-crop-canvas:active {
+#poster-crop-image {
+  display: block;
+  max-width: 100%;
+}
+
+.poster-crop-viewport .cropper-face,
+.poster-crop-viewport .cropper-drag-box {
+  cursor: grab;
+}
+
+.poster-crop-viewport .cropper-face:active,
+.poster-crop-viewport .cropper-drag-box:active {
   cursor: grabbing;
 }
 

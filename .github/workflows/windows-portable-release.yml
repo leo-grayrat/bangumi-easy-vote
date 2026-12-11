@@ -40,6 +40,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run vendor
+          git status --short --untracked-files=all -- src/vendor
           test -z "$(git status --porcelain --untracked-files=all -- src/vendor)"
       - name: Build lightweight ZIP
         shell: cmd
