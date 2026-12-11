@@ -8,6 +8,7 @@ import {
   posterVisualMatchesItem,
   serializePosterProject,
 } from './poster-model.js';
+import {mountPosterCrop} from './poster-crop.js';
 import {loadTrendIcons} from './poster-assets.js';
 import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './poster-renderer.js';
 import {openProjectStore} from './project-store.js';
@@ -92,7 +93,7 @@ const THRESHOLD_CONFIG = Object.freeze({
 
 const elements = {
   canvas: document.querySelector('#poster-canvas'),
-  cropCanvas: document.querySelector('#poster-crop-canvas'),
+  cropImage: document.querySelector('#poster-crop-image'),
   cropDialog: document.querySelector('#poster-crop-dialog'),
   cropItemTitle: document.querySelector('#crop-item-title'),
   cropZoom: document.querySelector('#crop-zoom'),
@@ -144,7 +145,7 @@ let visualPlans = [];
 let selectedItemId = '';
 let cropItemId = '';
 let visualItemId = '';
-let dragPoint = null;
+let cropSession = null;
 let statusTimer = null;
 let tmdbPicker = null;
 let posterScope = 'standalone';
@@ -152,10 +153,6 @@ let stateSaveTimer = null;
 let visualSaveTimer = null;
 let persistenceReady = false;
 let switchingMode = false;
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
 
 function modeLabel(mode) {
   if (mode === 'black') return '黑榜';
@@ -330,7 +327,6 @@ function scheduleVisualSave(delay = 180) {
 function renderNow() {
   renderPoster(elements.canvas, project, resources);
   elements.entryCount.textContent = `${project.items.length} 项`;
-  if (cropItemId) drawCropPreview();
   scheduleProjectSave();
 }
 
@@ -952,64 +948,29 @@ async function loadLocalFont(role, file) {
   return family;
 }
 
-function drawCropPreview() {
-  const item = project.items.find((candidate) => candidate.id === cropItemId);
-  const image = item && resources.images.get(item.id);
-  if (!item || !image) return;
-  const canvas = elements.cropCanvas;
-  const ctx = canvas.getContext('2d');
-  const source = cropTransform(
-    image.naturalWidth || image.width,
-    image.naturalHeight || image.height,
-    canvas.width,
-    canvas.height,
-    item.crop,
-  );
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(image, source.sx, source.sy, source.sw, source.sh, 0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = 'rgba(255,255,255,.7)';
-  ctx.lineWidth = 1;
-  for (const fraction of [1 / 3, 2 / 3]) {
-    ctx.beginPath();
-    ctx.moveTo(canvas.width * fraction, 0);
-    ctx.lineTo(canvas.width * fraction, canvas.height);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, canvas.height * fraction);
-    ctx.lineTo(canvas.width, canvas.height * fraction);
-    ctx.stroke();
-  }
-}
-
 function openCrop(item) {
-  if (!resources.images.has(item.id)) return;
+  const image = resources.images.get(item.id);
+  if (!image || cropSession) return;
   cropItemId = item.id;
   selectedItemId = item.id;
   elements.cropItemTitle.textContent = item.title;
   elements.cropZoom.value = String(item.crop.zoom);
-  drawCropPreview();
+  elements.cropZoom.disabled = true;
+  elements.resetCrop.disabled = true;
   elements.cropDialog.showModal();
   selectItem(item.id);
-}
-
-function shiftCropByDrag(item, image, dx, dy, displayRect) {
-  const iw = image.naturalWidth || image.width;
-  const ih = image.naturalHeight || image.height;
-  const source = cropTransform(iw, ih, POSTER_LAYOUT.visualWidth, POSTER_LAYOUT.rowHeight, item.crop);
-  const maxX = Math.max(0, iw - source.sw);
-  const maxY = Math.max(0, ih - source.sh);
-  if (maxX > 1e-6 && displayRect.width > 0) {
-    const nextSx = clamp(source.sx - dx * source.sw / displayRect.width, 0, maxX);
-    item.crop.offsetX = clamp((nextSx - maxX / 2) / (maxX / 2), -1, 1);
-  }
-  if (maxY > 1e-6 && displayRect.height > 0) {
-    const nextSy = clamp(source.sy - dy * source.sh / displayRect.height, 0, maxY);
-    item.crop.offsetY = clamp((nextSy - maxY / 2) / (maxY / 2), -1, 1);
-  }
-}
-
-function currentCropItem() {
-  return project.items.find((item) => item.id === cropItemId) || null;
+  cropSession = mountPosterCrop(elements.cropImage, image, item.crop, {
+    ready() {
+      elements.cropZoom.disabled = false;
+      elements.resetCrop.disabled = false;
+    },
+    change(crop) {
+      item.crop = crop;
+      elements.cropZoom.value = String(crop.zoom);
+      syncActiveVisualFromItem(item);
+      renderNow();
+    },
+  });
 }
 
 async function applyProject(raw, message = '') {
@@ -1198,65 +1159,16 @@ function bindControls() {
   });
 
   elements.cropZoom.addEventListener('input', () => {
-    const item = currentCropItem();
-    if (!item) return;
-    item.crop.zoom = clamp(Number(elements.cropZoom.value) || 1, 1, 4);
-    syncActiveVisualFromItem(item);
-    drawCropPreview();
-    renderNow();
+    const item = project.items.find((candidate) => candidate.id === cropItemId);
+    if (item) cropSession?.setCrop({...item.crop, zoom: Number(elements.cropZoom.value)});
   });
   elements.resetCrop.addEventListener('click', () => {
-    const item = currentCropItem();
-    if (!item) return;
-    item.crop = {zoom: 1, offsetX: 0, offsetY: 0};
-    syncActiveVisualFromItem(item);
-    elements.cropZoom.value = '1';
-    drawCropPreview();
-    renderNow();
+    cropSession?.setCrop({zoom: 1, offsetX: 0, offsetY: 0});
   });
-  elements.cropCanvas.addEventListener('pointerdown', (event) => {
-    if (!currentCropItem()) return;
-    dragPoint = {x: event.clientX, y: event.clientY};
-    elements.cropCanvas.setPointerCapture(event.pointerId);
-  });
-  elements.cropCanvas.addEventListener('pointermove', (event) => {
-    if (!dragPoint) return;
-    const item = currentCropItem();
-    const image = item && resources.images.get(item.id);
-    if (!item || !image) return;
-    const dx = event.clientX - dragPoint.x;
-    const dy = event.clientY - dragPoint.y;
-    dragPoint = {x: event.clientX, y: event.clientY};
-    shiftCropByDrag(item, image, dx, dy, elements.cropCanvas.getBoundingClientRect());
-    syncActiveVisualFromItem(item);
-    drawCropPreview();
-    renderNow();
-  });
-  const stopDrag = () => {
-    dragPoint = null;
-    const item = currentCropItem();
-    if (item) syncActiveVisualFromItem(item);
-    scheduleProjectSave(0);
-    scheduleVisualSave(0);
-  };
-  elements.cropCanvas.addEventListener('pointerup', stopDrag);
-  elements.cropCanvas.addEventListener('pointercancel', stopDrag);
-  elements.cropCanvas.addEventListener('wheel', (event) => {
-    const item = currentCropItem();
-    if (!item) return;
-    event.preventDefault();
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    item.crop.zoom = clamp(item.crop.zoom * factor, 1, 4);
-    syncActiveVisualFromItem(item);
-    elements.cropZoom.value = String(item.crop.zoom);
-    drawCropPreview();
-    renderNow();
-  }, {passive: false});
   elements.cropDialog.addEventListener('close', () => {
-    const item = currentCropItem();
-    if (item) syncActiveVisualFromItem(item);
+    cropSession?.destroy();
+    cropSession = null;
     cropItemId = '';
-    dragPoint = null;
     scheduleProjectSave(0);
     scheduleVisualSave(0);
   });

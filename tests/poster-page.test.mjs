@@ -27,7 +27,9 @@ test('question, image and poster pages expose the same three workspace tabs', as
 test('poster page keeps the fixed export and crop dimensions', async () => {
   const poster = await source('poster.html');
   assert.match(poster, /id="poster-canvas" width="1200" height="1800"/);
-  assert.match(poster, /id="poster-crop-canvas" width="699" height="136"/);
+  assert.match(poster, /id="poster-crop-image"/);
+  const css = await source('poster.css');
+  assert.match(css, /\.poster-crop-viewport\s*\{[^}]*aspect-ratio:\s*699\s*\/\s*136/);
   assert.match(poster, /id="download-poster"/);
   assert.match(poster, /id="download-poster-project"/);
 });

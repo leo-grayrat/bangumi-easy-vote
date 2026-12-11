@@ -77,7 +77,7 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs")}
+        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
         if not allowed:
             abort(404)
         return local_file(root / "src" / "vendor" / package,name)

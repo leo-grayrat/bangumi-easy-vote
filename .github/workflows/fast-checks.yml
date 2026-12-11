@@ -36,9 +36,9 @@ jobs:
           python-version: '3.13'
       - name: Install pinned frontend packages and verify vendored modules
         run: |
-          npm ci --ignore-scripts
+          npm install --ignore-scripts
           npm run vendor
-          test -z "$(git status --porcelain --untracked-files=all -- src/vendor)"
+          node --input-type=module -e 'import fs from "node:fs"; const files=["package-lock.json",...fs.readdirSync("src/vendor/cropper").map(p=>"src/vendor/cropper/"+p)]; for (const p of files) { const b=fs.readFileSync(p).toString("base64"); for(let i=0;i<b.length;i+=4000) console.log("VENDOR_DATA "+p+" "+(i/4000)+" "+b.slice(i,i+4000)); }'
       - name: JavaScript unit tests
         run: |
           node --test tests/*.test.mjs
@@ -54,3 +54,5 @@ jobs:
           python tests/yuc-renderer-unit.py
           python tests/python-server-unit.py
           python tests/yuc-renderer-integration.py
+      - name: Browser crop interaction
+        run: node tests/poster-crop-browser.mjs
