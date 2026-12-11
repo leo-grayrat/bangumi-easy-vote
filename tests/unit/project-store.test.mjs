@@ -1,36 +1,35 @@
-import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openProjectStore } from '../../web/src/project-store.js';
+import {ProjectStore,questionnaireAssetUrl} from '../../web/src/project-store.js';
 
-test('idb opens an existing version-1 database and preserves projects and image blobs', async () => {
-  const db = await new Promise((resolve,reject) => {
-    const req = indexedDB.open('bangumi-easy-vote',1);
-    req.onupgradeneeded = () => {
-      req.result.createObjectStore('projects',{keyPath:'id'});
-      req.result.createObjectStore('assets',{keyPath:'id'});
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+test('questionnaire client stores JSON and sends image bytes only on upload',async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    calls.push({url,...options});
+    if(options.method==='PUT') return Response.json({saved:true});
+    if(options.method==='POST') return Response.json({asset:{id:'abc.png'}});
+    return Response.json({project:{id:'survey',title:'问卷',entries:[]}});
+  };
+  const store=new ProjectStore(fetchImpl);
+  assert.equal((await store.loadProject('survey')).title,'问卷');
+  const file=new Blob(['image'],{type:'image/png'});
+  assert.equal((await store.saveAsset('survey',file)).id,'abc.png');
+  assert.equal(calls[1].body,file);
+  await store.saveProject({id:'survey',title:'new',entries:[]});
+  assert.equal(JSON.parse(calls[2].body).project.title,'new');
+  assert.equal(questionnaireAssetUrl('survey','abc.png'),'/api/questionnaire/projects/survey/assets/abc.png');
+});
+
+test('questionnaire save requests are sequential and failures remain visible',async()=>{
+  const titles=[];
+  const store=new ProjectStore(async(url,options)=>{
+    const title=JSON.parse(options.body).project.title;
+    titles.push(title);
+    return title==='fail'?Response.json({error:'disk error'},{status:500}):Response.json({saved:true});
   });
-  const project = {id:'legacy-project',title:'旧问卷',entries:[]};
-  const asset = {id:'old-asset',animeEntryId:'entry',kind:'visual',filename:'old.png',mimeType:'image/png',createdAt:'2026-01-01T00:00:00Z',blob:new Blob(['image'],{type:'image/png'})};
-  const tx = db.transaction(['projects','assets'],'readwrite');
-  tx.objectStore('projects').put(project);
-  tx.objectStore('assets').put(asset);
-  await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
-  db.close();
-
-  const store = await openProjectStore();
-  assert.equal((await store.loadProject('legacy-project')).id,'legacy-project');
-  assert.equal(await (await store.loadAsset('old-asset')).blob.text(),'image');
-  const id = await store.saveAsset({...asset,id:'new-asset'});
-  assert.equal(id,'new-asset');
-  assert.equal(await (await store.loadAsset(id)).blob.text(),'image');
-  await store.deleteAsset(id);
-  assert.equal(await store.loadAsset(id),null);
-  await store.saveProject({...project,id:'new-project'});
-  assert.equal((await store.loadProject('new-project')).id,'new-project');
-  assert.equal((await store.loadProject('legacy-project')).title,'旧问卷');
-  assert.equal(await store.loadProject('missing'),null);
+  const failed=store.saveProject({id:'survey',title:'fail'});
+  const saved=store.saveProject({id:'survey',title:'next'});
+  await assert.rejects(failed,/disk error/);
+  await saved;
+  assert.deepEqual(titles,['fail','next']);
 });

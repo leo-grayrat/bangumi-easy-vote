@@ -51,7 +51,7 @@ try {
   const origin = await originReady;
   const res = await fetch(origin + '/api/yuc/import-stream', {
     method: 'POST', headers: {'content-type':'application/json'},
-    body: JSON.stringify({sourceUrl, entries: requested}), signal: AbortSignal.timeout(360000),
+    body: JSON.stringify({sourceUrl,projectId:'validation-'+season, entries: requested}), signal: AbortSignal.timeout(360000),
   });
   await readYucImportEvents(res, async event => {
     events.push(event);
@@ -77,7 +77,7 @@ try {
     }
     assert.equal(result.matchedTitle, result.requestedTitle);
     for (const asset of [result.infoCard, result.visual]) {
-      const file = await readFile(path.join(rootDirectory,'exports',season,asset.filename));
+      const file = await readFile(path.join(rootDirectory,asset.relativePath));
       assert.ok(file.length > 0, asset.filename);
       const served = await fetch(origin + asset.url);
       assert.ok(served.ok, asset.url);

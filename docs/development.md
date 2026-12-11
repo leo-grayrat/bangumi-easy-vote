@@ -54,7 +54,7 @@ node tests/integration/yuc-live-validation.mjs 202607 sample
 
 浏览器场景验收：`node --test tests/integration/workspace-browser.mjs`（需要 Chrome；Linux 使用系统 DejaVu Sans，其他环境可通过 `BANGUMI_VOTE_TEST_FONT` 指定本地字体文件）。
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
+联网验证会写入 `.local/questionnaire-assets/` 和 `validation-results/`。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
 
 ## Windows 安装包
 
@@ -69,4 +69,4 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 
 ### 浏览器依赖
 
-固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `web/src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。
+固定版本的 decimal.js 和 Cropper.js 发行文件及许可证位于 `web/src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

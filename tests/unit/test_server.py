@@ -10,7 +10,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/"server"))
 from app import create_app
 import http_client
 import requests
-from yuc.importer import match_title,import_events,basename
+from yuc.importer import match_title,import_events
 import poster_store
 import tmdb_client
 from yuc.renderer import parse_source
@@ -21,6 +21,31 @@ class ServerTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
         self.client = create_app(self.root).test_client()
+
+    def test_questionnaire_storage(self):
+        base = "/api/questionnaire/projects/survey"
+        self.assertIsNone(self.client.get(base).json["project"])
+        a = self.client.post(base+"/assets",data=b"visual",content_type="image/png").json["asset"]
+        duplicate = self.client.post(base+"/assets",data=b"visual",content_type="image/png").json["asset"]
+        self.assertEqual(a,duplicate)
+        b = self.client.post(base+"/assets",data=b"card",content_type="image/png").json["asset"]
+        project = {"id":"survey","title":"问卷","entries":[{"id":"1","visualAssetId":a["id"],"infoCardAssetId":b["id"],"selectedAssetId":a["id"]},{"id":"2","visualAssetId":a["id"]}]}
+        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        self.assertEqual(self.client.get(base).json["project"],project)
+        self.assertEqual(len(list((self.root/".local/questionnaire-assets/survey").iterdir())),2)
+        with self.client.get(a["url"]) as image:
+            self.assertEqual(image.data,b"visual")
+        self.assertEqual(self.client.get(a["url"].replace("/survey/","/another/")).status_code,404)
+        project["entries"].pop(0)
+        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        self.assertEqual(self.client.get(b["url"]).status_code,404)
+        with self.client.get(a["url"]) as image:
+            self.assertEqual(image.status_code,200)
+        project["entries"].clear()
+        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        self.assertEqual(self.client.get(a["url"]).status_code,404)
+        self.assertEqual(self.client.post(base+"/assets",data=b"x",content_type="text/plain").status_code,400)
+        self.assertFalse((self.root/"exports").exists())
 
     def test_storage_compatibility(self):
         response = self.client.post("/api/poster/assets?scope=project-demo&filename=test.png",
@@ -62,7 +87,7 @@ class ServerTests(unittest.TestCase):
                          data=b"123",content_type="image/png").status_code,400)
 
     def test_vendor_modules_are_served_as_javascript(self):
-        for name in ("idb/index.js","decimal/decimal.mjs"):
+        for name in ("decimal/decimal.mjs",):
             file = self.root/"web/src/vendor"/name
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_text("export {}",encoding="utf-8")
@@ -74,8 +99,7 @@ class ServerTests(unittest.TestCase):
         with self.client.get("/src/vendor/cropper/cropper.css") as res:
             self.assertEqual(res.status_code,200)
             self.assertEqual(res.mimetype,"text/css")
-        (self.root/"web/src/vendor/idb/package.json").write_text("{}",encoding="utf-8")
-        self.assertEqual(self.client.get("/src/vendor/idb/package.json").status_code,404)
+        self.assertEqual(self.client.get("/src/vendor/idb/index.js").status_code,404)
 
     def test_catalog_match(self):
         source = "<html><body><article><div><img src='/a.png' width='180'></div><div><table width='500'><tr><td><p class='title_cn_r'>A &amp; B<br>第二季</p></td></tr></table></div></article></body></html>"
@@ -102,7 +126,7 @@ class ServerTests(unittest.TestCase):
                    "visual_path":visual,"png":b"card"}
         with patch("yuc.importer.Resources",return_value=resource), \
              patch("yuc.importer.render_results",side_effect=render):
-            events = list(import_events(self.root,url,[{"entryId":"missing","title":"Absent"},
+            events = list(import_events(self.root,"test-project",url,[{"entryId":"missing","title":"Absent"},
                                                        {"entryId":"a","title":"Card"}]))
         self.assertEqual([e["type"] for e in events],
             ["catalog","entry-start","entry-result","entry-start","entry-result","complete"])
@@ -112,6 +136,8 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(response.data,b"card")
         with self.client.get(results[1]["visual"]["url"]) as response:
             self.assertEqual(response.data,b"visual")
+        self.assertFalse((self.root/"exports").exists())
+        self.assertEqual(len(list((self.root/".local/questionnaire-assets/test-project").iterdir())),2)
         resource.get.assert_called_once_with(url,persistent=False)
         resource.close.assert_called_once()
 
@@ -125,7 +151,6 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(match_title(catalog,"碧蓝之海 第2期"))
         self.assertIsNone(match_title(catalog,"碧蓝"))
         self.assertEqual(match_title(catalog,"Clevatess").title,"Clevatess 第2期")
-        self.assertEqual(basename(11,"标题:测试/版本?"),"12-标题-测试-版本-")
     def test_legacy_state_and_static_files(self):
         path = self.root/".local/poster-projects/project-demo.json"
         path.parent.mkdir(parents=True)
@@ -223,7 +248,7 @@ class ServerTests(unittest.TestCase):
             list(http_client.bounded_blocks(response,5))
 
     def test_concurrent_import_is_rejected_without_blocking_and_lock_released(self):
-        data = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
+        data = {"projectId":"test-project","sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
         expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
         with patch("app.import_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/yuc/import-stream",json=data,buffered=False) as active:
@@ -239,7 +264,7 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
 
     def test_stream_contract(self):
-        request = {"sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
+        request = {"projectId":"test-project","sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
         expected = [{"type":"catalog","total":1},{"type":"complete","result":{"results":[]}}]
         with patch("app.import_events",return_value=iter(expected)):
             response = self.client.post("/api/yuc/import-stream",json=request)

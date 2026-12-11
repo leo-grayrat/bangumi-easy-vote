@@ -13,6 +13,8 @@ import requests
 import http_client
 
 import poster_store as store
+import questionnaire_store as questionnaire
+from local_store import safe_name
 import tmdb_client as tmdb
 from yuc.importer import import_events, normalize_entries, validate_source
 
@@ -89,7 +91,7 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
+        allowed = (package,name) in {("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
         if not allowed:
             abort(404)
         return local_file(root / "web" / "src" / "vendor" / package,name)
@@ -106,6 +108,26 @@ def create_app(root=None):
                 or pathlib.PurePosixPath(name).suffix.lower() not in store.EXTENSIONS):
             abort(404)
         return local_file(root / "exports" / season,name)
+
+    @app.route("/api/questionnaire/projects/<project_id>",methods=["GET","PUT"])
+    def questionnaire_project(project_id):
+        if request.method == "GET":
+            return jsonify(project=questionnaire.load_project(root,project_id))
+        project = body(1024*1024).get("project")
+        if not isinstance(project,dict):
+            raise ValueError("缺少问卷项目。")
+        questionnaire.save_project(root,project_id,project)
+        return jsonify(saved=True)
+
+    @app.post("/api/questionnaire/projects/<project_id>/assets")
+    def questionnaire_upload(project_id):
+        request.max_content_length = 25*1024*1024
+        return jsonify(asset=questionnaire.save_asset(root,project_id,request.content_type or "",request.get_data())),201
+
+    @app.get("/api/questionnaire/projects/<project_id>/assets/<asset_id>")
+    def questionnaire_image(project_id,asset_id):
+        path = questionnaire.asset_path(root,project_id,asset_id)
+        return local_file(path.parent,path.name,cache=True)
 
     @app.post("/api/poster/assets")
     def upload():
@@ -174,11 +196,11 @@ def create_app(root=None):
         data = body()
         source = data.get("sourceUrl")
         validate_source(source)
-        return source, normalize_entries(data)
+        return safe_name(data.get("projectId")), source, normalize_entries(data)
 
     @app.post("/api/yuc/import-stream")
     def import_stream():
-        source, entries = import_input()
+        project_id, source, entries = import_input()
         if not import_lock.acquire(blocking=False):
             return jsonify(error="已有 YUC 导入正在进行，请稍后重试。"),409
 
@@ -192,7 +214,7 @@ def create_app(root=None):
         @stream_with_context
         def generate():
             try:
-                for event in import_events(root,source,entries):
+                for event in import_events(root,project_id,source,entries):
                     yield json.dumps(event,ensure_ascii=False)+"\n"
             except Exception as error:
                 yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"

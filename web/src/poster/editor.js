@@ -12,7 +12,7 @@ import {
 import {mountPosterCrop} from './crop.js';
 import {loadTrendIcons} from './assets.js';
 import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './renderer.js';
-import {openProjectStore} from '../project-store.js';
+import {projectStore} from '../project-store.js';
 import {createTmdbPicker} from './tmdb-picker.js';
 import {
   cachePosterImage,
@@ -218,8 +218,7 @@ async function loadSourceProjectContext() {
   updateProjectLinks(projectId);
 
   try {
-    const store = await openProjectStore();
-    const source = await store.loadProject(projectId);
+    const source = await projectStore.loadProject(projectId);
     elements.sourceProjectName.textContent = source?.title
       ? `当前问卷项目：${source.title}。${storageNote}`
       : `未找到对应问卷项目。${storageNote}`;
