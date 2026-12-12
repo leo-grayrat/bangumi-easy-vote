@@ -111,15 +111,12 @@ function normalizeProviderIds(input = {}) {
 function normalizeImageAsset(input) {
   if (!input || typeof input !== 'object') return null;
   const assetId = String(input.assetId ?? input.asset_id ?? '').trim();
-  const scope = String(input.scope ?? '').trim();
-  if (!assetId || !scope) return null;
+  if (!assetId) return null;
   return {
     assetId,
-    scope,
     fileName: String(input.fileName ?? input.filename ?? '').trim(),
     source: input.source === 'tmdb' ? 'tmdb' : 'local',
     contentType: String(input.contentType ?? input.content_type ?? '').trim(),
-    relativePath: String(input.relativePath ?? input.relative_path ?? '').trim(),
   };
 }
 
@@ -506,4 +503,27 @@ export function serializePosterProject(project) {
   const fontSources = serializableFontSources(normalized.style.fontSources);
   const style = {...normalized.style, fontSources};
   return JSON.stringify({...normalized, style, items}, null, 2);
+}
+
+/** The workspace contains only ranking data and references, never copied visual settings. */
+export function normalizePosterWorkspace(input) {
+  const project = normalizePosterProject(input);
+  project.items = project.items.map(({imageAsset,imageName,imageUrl,crop,brightness,...item})=>item);
+  return project;
+}
+
+export function materializePosterProject(workspace,visuals) {
+  const byId = new Map(visuals.map(v=>[v.visualId,v]));
+  const items = workspace.items.map(item=>{
+    const visual = byId.get(item.visualId);
+    return visual ? {...item,imageAsset:visual.asset,imageName:visual.asset.fileName,
+      crop:visual.crop,brightness:visual.brightness} : item;
+  });
+  return normalizePosterProject({...workspace,items});
+}
+
+export function serializePosterWorkspace(workspace) {
+  const project = normalizePosterWorkspace(workspace);
+  project.style.fontSources = serializableFontSources(project.style.fontSources);
+  return project;
 }

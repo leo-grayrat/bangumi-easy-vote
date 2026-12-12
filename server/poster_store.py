@@ -1,87 +1,130 @@
-"""Poster persistence compatible with the existing .local data layout."""
-import pathlib
+"""Six independent ranking states and one shared visual library."""
+import hashlib
 import re
-import uuid
-from local_store import read_json, write_json
+import threading
+import logging
+from image_format import image_extension
+from local_store import read_json, write_json, write_bytes, revision, RevisionConflict, safe_name
 
 MODES = {"red","black","controversy","favorite","midseason-change","bgm-deviation"}
-EXTENSIONS = {".png",".jpg",".jpeg",".webp",".gif",".avif"}
-MIME_EXTENSIONS = {"image/png":".png","image/jpeg":".jpg","image/webp":".webp",
-                   "image/gif":".gif","image/avif":".avif"}
-
-def scope_name(value):
-    value = str(value or "").strip()
-    if value in (".","..") or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}",value):
-        raise ValueError("海报素材作用域无效。")
-    return value
+MIME_TYPES = {".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",
+              ".gif":"image/gif",".avif":"image/avif"}
+WRITE_LOCK = threading.Lock()
 
 def safe_mode(value):
     if value not in MODES:
         raise ValueError("海报项目榜单类型无效。")
     return value
 
-def asset_path(root, scope, asset_id):
-    scope = scope_name(scope)
-    if not re.fullmatch(r"[a-fA-F0-9-]+\.(?:png|jpe?g|webp|gif|avif)",asset_id,re.I):
+def asset_path(root,asset_id):
+    if not re.fullmatch(r"[a-f0-9]{64}\.(?:png|jpg|webp|gif|avif)",asset_id):
         raise ValueError("海报素材路径无效。")
     base = root / ".local" / "poster-assets"
-    path = base / scope / asset_id
+    path = base / asset_id
     if not path.resolve().is_relative_to(base.resolve()):
         raise ValueError("海报素材路径无效。")
     return path
 
-def save_asset(root,scope,filename,mime,source,data):
-    scope = scope_name(scope)
-    mime = mime.split(";",1)[0].strip().lower()
-    extension = pathlib.Path(filename).suffix.lower()
-    if extension not in EXTENSIONS:
-        extension = MIME_EXTENSIONS.get(mime)
-    if not extension or not mime.startswith("image/"):
-        raise ValueError("只支持 PNG、JPEG、WebP、GIF 或 AVIF 图片。")
-    if not data:
-        raise ValueError("图片文件为空。")
-    asset_id = str(uuid.uuid4()) + (".jpg" if extension == ".jpeg" else extension)
-    path = asset_path(root,scope,asset_id)
-    path.parent.mkdir(parents=True,exist_ok=True)
-    path.write_bytes(data)
-    return {"assetId":asset_id,"scope":scope,"fileName":filename.strip() or asset_id,
-            "source":"tmdb" if source == "tmdb" else "local","contentType":mime,
-            "relativePath":path.relative_to(root).as_posix()}
+def save_asset(root,filename,mime,source,data):
+    extension = image_extension(data,MIME_TYPES)
+    mime = MIME_TYPES[extension]
+    asset_id = hashlib.sha256(data).hexdigest()+extension
+    path = asset_path(root,asset_id)
+    if not path.is_file():
+        write_bytes(path,data)
+    return {"assetId":asset_id,"fileName":filename.strip() or asset_id,
+            "source":"tmdb" if source == "tmdb" else "local","contentType":mime}
 
-def json_path(root,scope,mode=None,visuals=False):
-    scope = scope_name(scope)
-    directory = root / ".local" / ("poster-visuals" if visuals else "poster-projects")
-    name = f"{scope}--{safe_mode(mode)}.json" if mode is not None else f"{scope}.json"
-    path = directory / name
-    if not path.resolve().is_relative_to(directory.resolve()):
-        raise ValueError("海报存档路径无效。")
-    return path
+def state_path(root,mode):
+    return root / ".local" / "poster-projects" / (safe_mode(mode)+".json")
 
-def load_state(root,scope,mode):
-    path = json_path(root,scope,safe_mode(mode))
-    missing = object()
-    state = read_json(path,missing)
-    if state is not missing:
-        return state
-    legacy = read_json(json_path(root,scope))
-    return legacy if isinstance(legacy,dict) and legacy.get("mode") == mode else None
+def load_state(root,mode):
+    path = state_path(root,mode)
+    if not path.exists():
+        return None
+    state = read_json(path)
+    if not isinstance(state,dict) or state.get("mode") != mode or not isinstance(state.get("items"),list):
+        raise ValueError("海报存档格式无效。")
+    return state
 
-def save_state(root,scope,mode,project):
-    path = json_path(root,scope,safe_mode(mode))
-    write_json(path,project)
-    return {"scope":scope_name(scope),"mode":mode,"relativePath":path.relative_to(root).as_posix()}
+def valid_visual_id(value):
+    if not isinstance(value,str) or value != value.strip() or safe_name(value) != value:
+        raise ValueError("视觉方案标识无效。")
+    return value
 
-def load_visuals(root,scope):
-    value = read_json(json_path(root,scope,visuals=True),[])
-    if isinstance(value,list):
-        return value
-    if isinstance(value,dict) and isinstance(value.get("visuals"),list):
-        return value["visuals"]
-    return []
+def save_state(root,mode,project,expected_revision):
+    if project.get("mode") != mode or not isinstance(project.get("items"),list):
+        raise ValueError("海报榜单数据无效。")
+    with WRITE_LOCK:
+        if revision(load_state(root,mode)) != expected_revision:
+            raise RevisionConflict("榜单已在其他页面修改，请保留当前编辑内容后刷新。")
+        visuals = {v["visualId"] for v in load_visuals(root)}
+        for item in project["items"]:
+            if not isinstance(item,dict) or any(key in item for key in ("imageAsset","imageName","imageUrl","crop","brightness")):
+                raise ValueError("海报条目应仅引用视觉方案。")
+            visual_id = item.get("visualId","")
+            if not isinstance(visual_id,str) or (visual_id and valid_visual_id(visual_id) not in visuals):
+                raise ValueError("海报引用的视觉方案无效或不存在。")
+        write_json(state_path(root,mode),project)
+        return revision(project)
 
-def save_visuals(root,scope,visuals):
-    if not isinstance(visuals,list):
-        raise ValueError("视觉方案列表必须是数组。")
-    path = json_path(root,scope,visuals=True)
-    write_json(path,{"version":1,"visuals":visuals})
-    return {"scope":scope_name(scope),"relativePath":path.relative_to(root).as_posix()}
+def load_visuals(root):
+    path = root / ".local" / "poster-visuals.json"
+    if not path.exists():
+        return []
+    value = read_json(path)
+    if not isinstance(value,list):
+        raise ValueError("视觉方案库格式无效。")
+    seen = set()
+    for visual in value:
+        validate_visual(root,visual)
+        if visual["visualId"] in seen:
+            raise ValueError("视觉方案标识重复。")
+        seen.add(visual["visualId"])
+    return value
+
+def validate_visual(root,visual):
+    if not isinstance(visual,dict):
+        raise ValueError("视觉方案无效。")
+    valid_visual_id(visual.get("visualId"))
+    asset = visual.get("asset")
+    if not isinstance(asset,dict) or not isinstance(asset.get("assetId"),str):
+        raise ValueError("视觉方案素材无效。")
+    return asset_path(root,asset["assetId"])
+
+def save_visual(root,visual_id,visual,expected_revision):
+    if not isinstance(visual,dict) or visual.get("visualId") != valid_visual_id(visual_id):
+        raise ValueError("视觉方案标识无效。")
+    path = validate_visual(root,visual)
+    with WRITE_LOCK:
+        visuals = load_visuals(root)
+        index = next((i for i,v in enumerate(visuals) if v["visualId"] == visual_id),None)
+        previous = visuals[index] if index is not None else None
+        if revision(previous) != expected_revision:
+            raise RevisionConflict("视觉方案已在其他页面修改，请保留当前编辑内容后刷新。")
+        if (previous is None or previous["asset"]["assetId"] != visual["asset"]["assetId"]) and not path.is_file():
+            raise ValueError("视觉方案素材不存在。")
+        if index is None:
+            visuals.append(visual)
+        else:
+            visuals[index] = visual
+        write_json(root / ".local" / "poster-visuals.json",visuals)
+        return revision(visual)
+
+def collect_unused_assets(root):
+    directory = root / ".local" / "poster-assets"
+    if not directory.is_dir():
+        return
+    try:
+        used = {v["asset"]["assetId"] for v in load_visuals(root)}
+        for asset in directory.iterdir():
+            if asset.is_symlink() or not asset.is_file():
+                continue
+            try:
+                asset_path(root,asset.name)
+            except ValueError:
+                continue
+            if asset.name not in used:
+                asset.unlink()
+    except (ValueError,OSError):
+        logging.getLogger(__name__).warning("跳过无法安全清理的海报素材目录",exc_info=True)

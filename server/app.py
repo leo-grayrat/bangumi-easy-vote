@@ -138,38 +138,39 @@ def create_app(root=None):
     @app.post("/api/poster/assets")
     def upload():
         request.max_content_length = 25*1024*1024
-        asset = store.save_asset(root,request.args.get("scope",""),request.args.get("filename",""),
+        asset = store.save_asset(root,request.args.get("filename",""),
                                  request.content_type or "",request.args.get("source","local"),request.get_data())
         return jsonify(asset=asset),201
 
-    @app.route("/api/poster/assets/<scope>/<asset_id>",methods=["GET","DELETE"])
-    def poster_asset(scope,asset_id):
-        path = store.asset_path(root,scope,asset_id)
-        if request.method == "DELETE":
-            try:
-                path.unlink()
-                deleted = True
-            except FileNotFoundError:
-                deleted = False
-            return jsonify(deleted=deleted)
+    @app.get("/api/poster/assets/<asset_id>")
+    def poster_asset(asset_id):
+        path = store.asset_path(root,asset_id)
         return local_file(path.parent,path.name,cache=True)
 
     @app.route("/api/poster/state",methods=["GET","PUT"])
     def state():
-        scope,mode = request.args.get("scope",""),request.args.get("mode","")
+        mode = request.args.get("mode","")
         if request.method == "GET":
-            return jsonify(project=store.load_state(root,scope,mode))
-        project = body(1024*1024).get("project")
-        if not isinstance(project,dict):
-            raise ValueError("缺少海报项目数据。")
-        return jsonify(stored=store.save_state(root,scope,mode,project))
+            project = store.load_state(root,mode)
+            return jsonify(project=project,revision=revision(project))
+        data = body(1024*1024)
+        if not isinstance(data.get("project"),dict) or "revision" not in data:
+            raise ValueError("缺少海报项目或版本。")
+        saved = store.save_state(root,mode,data["project"],data["revision"])
+        return jsonify(stored=True,revision=saved)
 
-    @app.route("/api/poster/visuals",methods=["GET","PUT"])
+    @app.get("/api/poster/visuals")
     def visuals():
-        scope = request.args.get("scope","")
-        if request.method == "GET":
-            return jsonify(visuals=store.load_visuals(root,scope))
-        return jsonify(stored=store.save_visuals(root,scope,body(1024*1024).get("visuals")))
+        visuals = store.load_visuals(root)
+        return jsonify(visuals=visuals,revisions={v["visualId"]:revision(v) for v in visuals})
+
+    @app.put("/api/poster/visuals/<visual_id>")
+    def save_visual(visual_id):
+        data = body()
+        if "revision" not in data:
+            raise ValueError("缺少视觉方案版本。")
+        saved = store.save_visual(root,visual_id,data.get("visual"),data["revision"])
+        return jsonify(stored=True,revision=saved)
 
     @app.post("/api/tmdb/search")
     def tmdb_search():
@@ -250,7 +251,9 @@ def main():
         print("环境配置完成。",flush=True)
         return
     server = create_server(create_app(args.root),host="127.0.0.1",port=args.port,threads=4)
-    questionnaire.collect_unused_assets(pathlib.Path(args.root or pathlib.Path(__file__).resolve().parents[1]).resolve())
+    root = pathlib.Path(args.root or pathlib.Path(__file__).resolve().parents[1]).resolve()
+    questionnaire.collect_unused_assets(root)
+    store.collect_unused_assets(root)
     url = f"http://127.0.0.1:{server.effective_port}/"
     print("番组投票台："+url,flush=True)
     if not args.no_browser:
