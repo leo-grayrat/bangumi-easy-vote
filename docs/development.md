@@ -52,7 +52,7 @@ python tests/integration/test_yuc_renderer.py
 node tests/integration/yuc-live-validation.mjs 202607 sample
 ```
 
-浏览器场景验收：`node --test tests/integration/workspace-browser.mjs`（需要 Chrome；Linux 使用系统 DejaVu Sans，其他环境可通过 `BANGUMI_VOTE_TEST_FONT` 指定本地字体文件）。
+浏览器场景验收：`node --test tests/integration/workspace-browser.mjs`（需要 Chrome；默认通过 `fc-match` 查找 DejaVu Sans；Windows 等未安装 `fc-match` 的环境必须将 `BANGUMI_VOTE_TEST_FONT` 设为有效的本地字体文件路径）。
 
 联网验证会写入 `.local/questionnaire-assets/` 和 `validation-results/`。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
 
@@ -60,11 +60,11 @@ node tests/integration/yuc-live-validation.mjs 202607 sample
 
 Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并检查排版环境。
 
-Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时保留 .local 和 runtime 中的运行环境。
+Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时只保留 `.local/` 和 `runtime/uv-cache/`、`runtime/managed-python/`，新版自带的 Pango 和来源及许可清单不应被旧文件覆盖。
 
 ## 批量重构验收
 
-子 PR 可以先合入临时集成分支。快速检查在 Linux 上运行工作台单元测试、Python 语法、本地模拟 YUC 渲染和真实浏览器交互；调查 Skill 的统计测试单独运行。Windows YUC 联网验收负责两个真实季度的完整导入和图片检查，不重复运行通用单元测试。Windows 发行验收负责原生库及对应源码、首次安装、离线重启、安装目录内的后端存储与渲染，以及从解压包进行一次小规模真实导入。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
+子 PR 可以先合入临时集成分支。快速检查在 Linux 上运行工作台单元测试、Python 语法、本地模拟 YUC 渲染和真实浏览器交互；调查 Skill 的统计测试单独运行。Windows YUC 联网验收负责两个真实季度的完整导入和图片检查，不重复运行通用单元测试。Windows 发行验收负责原生库及对应源码、首次安装、离线重启、安装目录内的后端存储与渲染，实际解压包中三个工作台的浏览器启动与海报绘制，以及一次小规模真实导入。浏览器验收使用测试机已安装的 Chrome；不将浏览器或 Playwright 打入安装包。完整 Windows 打包和 YUC 实际季度导入仅在 master、手动运行或推送 `validate/**` 验收分支时执行。验收分支应指向待验收的集成提交；该分支不会发布 Release。最终通过后再合入 master。CodeRabbit 按需手动触发，不修改仓库自动审查设置。
 
 
 ### 浏览器依赖
