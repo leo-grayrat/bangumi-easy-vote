@@ -230,7 +230,15 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
 
 scenario("local font upload loads a real font and exports its filename",async page=>{
   await openPoster(page,"browser-font");
-  const fontPath=process.env.BANGUMI_VOTE_TEST_FONT || execFileSync('fc-match',['-f','%{file}','DejaVu Sans'],{encoding:'utf8'}).trim();
+  let fontPath=process.env.BANGUMI_VOTE_TEST_FONT;
+  if(!fontPath){
+    try{
+      fontPath=execFileSync('fc-match',['-f','%{file}','DejaVu Sans'],{encoding:'utf8'}).trim();
+    }catch(error){
+      throw new Error('Cannot find a test font using fc-match. Set BANGUMI_VOTE_TEST_FONT to an existing local font file.',{cause:error});
+    }
+  }
+  assert.ok(fontPath,'Set BANGUMI_VOTE_TEST_FONT to an existing local font file.');
   const filename=path.basename(fontPath);
   const role=page.locator('.poster-style-row').filter({has:page.getByText('主标题',{exact:true})});
   await role.locator('input[type=file]').setInputFiles(fontPath);

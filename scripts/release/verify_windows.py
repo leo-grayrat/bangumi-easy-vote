@@ -29,7 +29,8 @@ def digest(file):
 
 
 def smoke(node, directory, env, first=False):
-    run(node, SMOKE, directory, *(["--first-launch"] if first else []), cwd=directory, env=env)
+    flags = ["--first-launch"] if first else ["--browser-check"]
+    run(node, SMOKE, directory, *flags, cwd=directory, env=env)
 
 
 def uv_command(directory, env, *args):
