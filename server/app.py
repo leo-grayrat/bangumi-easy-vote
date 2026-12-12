@@ -14,7 +14,7 @@ import http_client
 
 import poster_store as store
 import questionnaire_store as questionnaire
-from local_store import safe_name
+from local_store import safe_name, revision, RevisionConflict
 import tmdb_client as tmdb
 from yuc.importer import import_events, normalize_entries, validate_source
 
@@ -37,6 +37,10 @@ def create_app(root=None):
         response.headers.setdefault("Cache-Control","no-store")
         response.headers.setdefault("X-Content-Type-Options","nosniff")
         return response
+
+    @app.errorhandler(RevisionConflict)
+    def stale_revision(error):
+        return jsonify(error=str(error)),409
 
     @app.errorhandler(ValueError)
     def bad_input(error):
@@ -105,12 +109,16 @@ def create_app(root=None):
     @app.route("/api/questionnaire/projects/<project_id>",methods=["GET","PUT"])
     def questionnaire_project(project_id):
         if request.method == "GET":
-            return jsonify(project=questionnaire.load_project(root,project_id))
-        project = body(1024*1024).get("project")
+            project = questionnaire.load_project(root,project_id)
+            return jsonify(project=project,revision=revision(project))
+        data = body(1024*1024)
+        project = data.get("project")
         if not isinstance(project,dict):
             raise ValueError("缺少问卷项目。")
-        questionnaire.save_project(root,project_id,project)
-        return jsonify(saved=True)
+        if "revision" not in data:
+            raise ValueError("缺少问卷版本。")
+        saved = questionnaire.save_project(root,project_id,project,data["revision"])
+        return jsonify(saved=True,revision=saved)
 
     @app.post("/api/questionnaire/projects/<project_id>/assets")
     def questionnaire_upload(project_id):
@@ -242,6 +250,7 @@ def main():
         print("环境配置完成。",flush=True)
         return
     server = create_server(create_app(args.root),host="127.0.0.1",port=args.port,threads=4)
+    questionnaire.collect_unused_assets(pathlib.Path(args.root or pathlib.Path(__file__).resolve().parents[1]).resolve())
     url = f"http://127.0.0.1:{server.effective_port}/"
     print("番组投票台："+url,flush=True)
     if not args.no_browser:
