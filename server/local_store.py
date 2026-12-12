@@ -1,9 +1,19 @@
 """Small shared helpers for local file persistence."""
+import hashlib
 import json
 import os
 import pathlib
 import re
 import tempfile
+
+class RevisionConflict(ValueError):
+    """A different page has already saved a newer version."""
+
+def revision(value):
+    if value is None:
+        return None
+    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                                     separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
 
 def safe_name(value):
     value = str(value or "").strip()

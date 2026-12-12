@@ -187,6 +187,7 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   await card.locator('input[type=file]').setInputFiles({name:'crop.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
   const edit=card.getByRole('button',{name:'调整裁切'});
   await edit.click();
+  await page.locator('#poster-crop-dialog').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
   const frame=page.locator('.poster-crop-viewport');
   const bounds=await frame.boundingBox();
@@ -271,11 +272,45 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
   assert.ok(Number(await page.locator('#crop-zoom').inputValue())>1.9);
   await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
+
+  // Hold the actual visual write open, fail it, and verify navigation cannot lose the edit.
+  let release,started;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const requestStarted=new Promise(resolve=>{started=resolve;});
+  const routePattern='**/api/poster/visuals/*';
+  await page.route(routePattern,async route=>{
+    started();
+    await gate;
+    await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'injected visual save failure'})});
+  });
+  await page.locator('[data-item-id=crop-test]').getByRole('button',{name:'调整裁切'}).click();
+  await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
+  await page.locator('#crop-zoom').evaluate(e=>{e.value='3';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.locator('#poster-crop-dialog').getByRole('button',{name:'完成'}).click();
+  await requestStarted;
+  const questionLink=page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'题目',exact:true});
+  await questionLink.click();
+  release();
+  await page.getByText(/injected visual save failure/).first().waitFor();
+  assert.equal(new URL(page.url()).pathname,'/poster.html');
+  await page.unroute(routePattern);
+  await questionLink.click();
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  const recovered=await page.evaluate(async()=> (await (await fetch('/api/poster/visuals')).json()).visuals[0].crop.zoom);
+  assert.ok(recovered>2.9,'failed visual save must remain available for retry');
 });
 
 scenario("local font upload loads a real font and exports its filename",async page=>{
   await openPoster(page,"browser-font");
-  const fontPath=process.env.BANGUMI_VOTE_TEST_FONT || execFileSync('fc-match',['-f','%{file}','DejaVu Sans'],{encoding:'utf8'}).trim();
+  let fontPath=process.env.BANGUMI_VOTE_TEST_FONT;
+  if(!fontPath){
+    try{
+      fontPath=execFileSync('fc-match',['-f','%{file}','DejaVu Sans'],{encoding:'utf8'}).trim();
+    }catch(error){
+      throw new Error('Cannot find a test font using fc-match. Set BANGUMI_VOTE_TEST_FONT to an existing local font file.',{cause:error});
+    }
+  }
+  assert.ok(fontPath,'Set BANGUMI_VOTE_TEST_FONT to an existing local font file.');
   const filename=path.basename(fontPath);
   const role=page.locator('.poster-style-row').filter({has:page.getByText('主标题',{exact:true})});
   await role.locator('input[type=file]').setInputFiles(fontPath);

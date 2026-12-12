@@ -1,5 +1,7 @@
 """API compatibility tests for the replacement backend (no real network)."""
 import json
+from io import BytesIO
+from PIL import Image
 import pathlib
 import sys
 import tempfile
@@ -12,8 +14,14 @@ import http_client
 import requests
 from yuc.importer import match_title,import_events
 import poster_store
+import questionnaire_store
 import tmdb_client
 from yuc.renderer import parse_source
+
+def png(color):
+    stream = BytesIO()
+    Image.new("RGB",(2,2),color).save(stream,format="PNG")
+    return stream.getvalue()
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
@@ -24,57 +32,86 @@ class ServerTests(unittest.TestCase):
 
     def test_questionnaire_storage(self):
         base = "/api/questionnaire/projects/survey"
-        self.assertIsNone(self.client.get(base).json["project"])
-        a = self.client.post(base+"/assets",data=b"visual",content_type="image/png").json["asset"]
-        duplicate = self.client.post(base+"/assets",data=b"visual",content_type="image/png").json["asset"]
+        initial = self.client.get(base).json
+        self.assertIsNone(initial["project"])
+        a = self.client.post(base+"/assets",data=png("red"),content_type="image/png").json["asset"]
+        duplicate = self.client.post(base+"/assets",data=png("red"),content_type="application/octet-stream").json["asset"]
         self.assertEqual(a,duplicate)
-        b = self.client.post(base+"/assets",data=b"card",content_type="image/png").json["asset"]
+        b = self.client.post(base+"/assets",data=png("blue"),content_type="image/png").json["asset"]
         project = {"id":"survey","title":"问卷","entries":[{"id":"1","visualAssetId":a["id"],"infoCardAssetId":b["id"],"selectedAssetId":a["id"]},{"id":"2","visualAssetId":a["id"]}]}
-        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        def save(expected):
+            return self.client.put(base,json={"project":project,"revision":expected})
+        first = save(initial["revision"])
+        self.assertEqual(first.status_code,200)
         self.assertEqual(self.client.get(base).json["project"],project)
         self.assertEqual(len(list((self.root/".local/questionnaire-assets/survey").iterdir())),2)
-        with self.client.get(a["url"]) as image:
-            self.assertEqual(image.data,b"visual")
         with self.client.get(a["url"]+"?download=01-test.png") as download:
             self.assertIn("filename=01-test.png",download.headers["Content-Disposition"])
-            self.assertEqual(download.data,b"visual")
+            self.assertEqual(download.data,png("red"))
         self.assertEqual(self.client.get(a["url"].replace("/survey/","/another/")).status_code,404)
         project["entries"].pop(0)
-        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        second = save(first.json["revision"])
+        self.assertEqual(second.status_code,200)
+        self.assertEqual(self.client.get(b["url"]).status_code,200)
+        # A stale page cannot undo the newer project; unreferenced assets remain
+        # available to outstanding uploads until a subsequent startup.
+        self.assertEqual(save(first.json["revision"]).status_code,409)
+        questionnaire_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get(b["url"]).status_code,404)
-        with self.client.get(a["url"]) as image:
-            self.assertEqual(image.status_code,200)
+        self.assertEqual(self.client.get(a["url"]).status_code,200)
         project["entries"].clear()
-        self.assertEqual(self.client.put(base,json={"project":project}).status_code,200)
+        self.assertEqual(save(second.json["revision"]).status_code,200)
+        self.assertEqual(self.client.get(a["url"]).status_code,200)
+        questionnaire_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get(a["url"]).status_code,404)
-        self.assertEqual(self.client.post(base+"/assets",data=b"x",content_type="text/plain").status_code,400)
+        self.assertEqual(self.client.post(base+"/assets",data=b"x",content_type="image/png").status_code,400)
         self.assertFalse((self.root/"exports").exists())
 
     def test_global_visual_store(self):
-        response = self.client.post("/api/poster/assets?filename=test.png",
-                                    data=b"1234",content_type="image/png")
-        self.assertEqual(response.status_code,201)
-        asset = response.json["asset"]
-        duplicate = self.client.post("/api/poster/assets?filename=other.png",
-                                     data=b"1234",content_type="image/png").json["asset"]
-        self.assertEqual(asset["assetId"],duplicate["assetId"])
-        asset_url = "/api/poster/assets/"+asset["assetId"]
-        with self.client.get(asset_url) as restored:
-            self.assertEqual(restored.data,b"1234")
+        a = self.client.post("/api/poster/assets?filename=test.png",data=png("red"),
+                             content_type="image/png").json["asset"]
+        duplicate = self.client.post("/api/poster/assets?filename=other.png",data=png("red"),
+                                     content_type="application/octet-stream").json["asset"]
+        self.assertEqual(a["assetId"],duplicate["assetId"])
+        url = "/api/poster/assets/"+a["assetId"]
+        with self.client.get(url) as restored:
+            self.assertEqual(restored.data,png("red"))
         self.assertEqual(len(list((self.root/".local/poster-assets").iterdir())),1)
-        visual = {"visualId":"shared","asset":asset,"crop":{"zoom":1}}
-        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[visual]}).status_code,200)
+        self.assertEqual(self.client.post("/api/poster/assets",data=b"invalid",content_type="image/png").status_code,400)
+        visual = {"visualId":"shared","asset":a,"crop":{"zoom":1}}
+        other = {"visualId":"other","asset":a,"crop":{"zoom":1}}
+        def save(v,expected):
+            return self.client.put("/api/poster/visuals/"+v["visualId"],json={"visual":v,"revision":expected})
+        first = save(visual,None)
+        second = save(other,None)
+        self.assertEqual(first.status_code,200)
+        self.assertEqual(second.status_code,200)
         for mode in ("red","black","controversy","favorite","midseason-change","bgm-deviation"):
-            url = f"/api/poster/state?mode={mode}"
+            state_url = f"/api/poster/state?mode={mode}"
             project = {"mode":mode,"items":[{"id":mode,"visualId":"shared"}]}
-            self.assertEqual(self.client.put(url,json={"project":project}).status_code,200)
-            self.assertEqual(self.client.get(url).json["project"],project)
+            self.assertEqual(self.client.put(state_url,json={"project":project,"revision":None}).status_code,200)
+            self.assertEqual(self.client.get(state_url).json["project"],project)
+            self.assertEqual(self.client.put(state_url,json={"project":project,"revision":None}).status_code,409)
         visual["crop"]["zoom"] = 2
-        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[visual]}).status_code,200)
-        self.assertEqual(self.client.get("/api/poster/visuals").json["visuals"],[visual])
-        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[]}).status_code,400)
-        invalid = {"mode":"red","items":[{"visualId":"shared","crop":{"zoom":1}}]}
-        self.assertEqual(self.client.put("/api/poster/state?mode=red",json={"project":invalid}).status_code,400)
+        other["crop"]["zoom"] = 3
+        self.assertEqual(save(visual,first.json["revision"]).status_code,200)
+        self.assertEqual(save(other,second.json["revision"]).status_code,200)
+        self.assertEqual(self.client.get("/api/poster/visuals").json["visuals"],[visual,other])
+        visual["crop"]["zoom"] = 4
+        self.assertEqual(save(visual,first.json["revision"]).status_code,409)
+        self.assertEqual(self.client.get("/api/poster/visuals").json["visuals"][0]["crop"]["zoom"],2)
+        self.assertEqual(save({"visualId":" v ","asset":a},None).status_code,400)
+        missing = {"visualId":"missing","asset":{"assetId":"0"*64+".png"}}
+        self.assertEqual(save(missing,None).status_code,400)
+        self.assertEqual(self.client.put("/api/poster/visuals",json={"visuals":[]}).status_code,405)
+        state_url = "/api/poster/state?mode=red"
+        current = self.client.get(state_url).json["revision"]
+        for item in ({"visualId":"shared","crop":{"zoom":1}},{"visualId":["shared"]}):
+            self.assertEqual(self.client.put(state_url,json={"project":{"mode":"red","items":[item]},"revision":current}).status_code,400)
+        unused = self.client.post("/api/poster/assets",data=png("blue"),content_type="image/png").json["asset"]
+        poster_store.collect_unused_assets(self.root)
+        self.assertEqual(self.client.get("/api/poster/assets/"+unused["assetId"]).status_code,404)
+        self.assertEqual(self.client.get(url).status_code,200)
 
     def test_missing_and_malformed_state(self):
         url = "/api/poster/state?mode=red"
@@ -83,12 +120,12 @@ class ServerTests(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{",encoding="utf-8")
         self.assertNotEqual(self.client.get(url).status_code,200)
-        self.assertNotEqual(self.client.put(url,json={"project":{"mode":"red","items":[]}}).status_code,200)
+        self.assertNotEqual(self.client.put(url,json={"project":{"mode":"red","items":[]},"revision":None}).status_code,200)
         self.assertEqual(path.read_text(encoding="utf-8"),"{")
         library = self.root / ".local" / "poster-visuals.json"
         library.write_text("null",encoding="utf-8")
         self.assertNotEqual(self.client.get("/api/poster/visuals").status_code,200)
-        self.assertNotEqual(self.client.put("/api/poster/visuals",json={"visuals":[]}).status_code,200)
+        self.assertNotEqual(self.client.put("/api/poster/visuals/v",json={"visual":{"visualId":"v","asset":{"assetId":"0"*64+".png"}},"revision":None}).status_code,200)
         self.assertEqual(library.read_text(encoding="utf-8"),"null")
 
     def test_static_allowlist(self):
@@ -102,7 +139,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get("/secret.txt").status_code,404)
         self.assertEqual(self.client.get("/.local/poster-projects/demo.json").status_code,404)
         self.assertEqual(self.client.post("/api/poster/assets?filename=a.png",
-                         data=b"123",content_type="text/plain").status_code,400)
+                         data=b"123",content_type="image/png").status_code,400)
 
     def test_vendor_modules_are_served_as_javascript(self):
         for name in ("decimal/decimal.mjs",):
@@ -139,9 +176,9 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(card.title,"Card")
             self.assertIs(card.table,doc.xpath("//table")[0])
             visual = self.root/"visual.png"
-            visual.write_bytes(b"visual")
-            yield {"index":1,"status":"ok","contentType":"image/png","visualUrl":"https://yuc.wiki/a.png",
-                   "visual_path":visual,"png":b"card"}
+            visual.write_bytes(png("red"))
+            yield {"index":1,"status":"ok","contentType":"application/octet-stream","visualUrl":"https://yuc.wiki/a.png",
+                   "visual_path":visual,"png":png("blue")}
         with patch("yuc.importer.Resources",return_value=resource), \
              patch("yuc.importer.render_results",side_effect=render):
             events = list(import_events(self.root,"test-project",url,[{"entryId":"missing","title":"Absent"},
@@ -151,9 +188,9 @@ class ServerTests(unittest.TestCase):
         results = events[-1]["result"]["results"]
         self.assertEqual([r["status"] for r in results],["not-found","ok"])
         with self.client.get(results[1]["infoCard"]["url"]) as response:
-            self.assertEqual(response.data,b"card")
+            self.assertEqual(response.data,png("blue"))
         with self.client.get(results[1]["visual"]["url"]) as response:
-            self.assertEqual(response.data,b"visual")
+            self.assertEqual(response.data,png("red"))
         self.assertFalse((self.root/"exports").exists())
         self.assertEqual(len(list((self.root/".local/questionnaire-assets/test-project").iterdir())),2)
         resource.get.assert_called_once_with(url,persistent=False)
@@ -185,7 +222,7 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(res.status_code,200)
         self.assertEqual(self.client.get("/exports/202607/old.png").status_code,404)
         with self.assertRaises(ValueError):
-            poster_store.asset_path(self.root,"../bad.png")
+            poster_store.asset_path(self.root,"../a.png")
     def test_tmdb_routes(self):
         with patch("app.tmdb.search",return_value=[{"id":42,"name":"作品"}]) as search, \
              patch("app.tmdb.artwork",return_value={"series":{"id":42},"episodes":[]}) as artwork:

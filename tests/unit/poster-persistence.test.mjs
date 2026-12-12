@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cachePosterImage,loadPosterVisuals,loadPosterWorkspace,posterAssetUrl,savePosterVisuals,savePosterWorkspace} from '../../web/src/poster/persistence.js';
+import {cachePosterImage,loadPosterVisuals,loadPosterWorkspace,posterAssetUrl,savePosterVisual,savePosterWorkspace} from '../../web/src/poster/persistence.js';
 
 test('poster image upload retains the original binary without questionnaire scope',async()=>{
   const file=new File(['image'],'foo.png',{type:'image/png'});
@@ -12,30 +12,46 @@ test('poster image upload retains the original binary without questionnaire scop
   assert.equal(posterAssetUrl(asset),'/api/poster/assets/id.png');
 });
 
-test('independent ranking state and shared visuals use ordinary queued saves',async()=>{
+test('visual saves send only the changed plan and subsequent ranking saves wait for completion',async()=>{
   const calls=[];
+  let release,started;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const firstStarted=new Promise(resolve=>{started=resolve;});
   const fetchImpl=async(url,options={})=>{
-    calls.push([url,options]);
-    if(options.method==='PUT') return Response.json({stored:true});
-    return Response.json(url.includes('/visuals')?{visuals:[]}:{project:{mode:'red',items:[]}});
+    if(options.method==='PUT'){
+      calls.push([url,options]);
+      if(calls.length===1){started();await gate;}
+      return Response.json({stored:true,revision:'saved-'+calls.length});
+    }
+    return Response.json(url.includes('/visuals')?{visuals:[{visualId:'v'}],revisions:{v:'previous-v'}}:{project:{mode:'red',items:[]},revision:'previous-red'});
   };
-  const visuals=[{visualId:'v'}];
-  await Promise.all([savePosterVisuals(visuals,fetchImpl),savePosterWorkspace('red',{mode:'red',items:[]},fetchImpl)]);
-  assert.deepEqual(calls.map(([u])=>u),['/api/poster/visuals','/api/poster/state?mode=red']);
+  await loadPosterVisuals(fetchImpl);
+  await loadPosterWorkspace('red',fetchImpl);
+  const visual={visualId:'v',crop:{zoom:2}};
+  const first=savePosterVisual(visual,fetchImpl);
+  const second=savePosterWorkspace('red',{mode:'red',items:[]},fetchImpl);
+  await firstStarted;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+  release();
+  await Promise.all([first,second]);
+  assert.deepEqual(calls.map(([u])=>u),['/api/poster/visuals/v','/api/poster/state?mode=red']);
   assert.equal(calls[0][1].keepalive,undefined);
-  assert.equal(calls[1][1].keepalive,undefined);
-  assert.deepEqual(JSON.parse(calls[0][1].body),{visuals});
-  assert.deepEqual(await loadPosterWorkspace('red',fetchImpl),{mode:'red',items:[]});
-  assert.deepEqual(await loadPosterVisuals(fetchImpl),[]);
+  assert.deepEqual(JSON.parse(calls[0][1].body),{visual,revision:'previous-v'});
+  assert.equal(JSON.parse(calls[1][1].body).revision,'previous-red');
+  await savePosterVisual({...visual,crop:{zoom:3}},fetchImpl);
+  assert.equal(JSON.parse(calls[2][1].body).revision,'saved-1');
 });
 
 test('malformed visual responses are not treated as an empty library',async()=>{
-  await assert.rejects(loadPosterVisuals(async()=>Response.json({visuals:null})),/格式无效/);
+  for(const body of [{visuals:null},{visuals:[{visualId:'v'}],revisions:{}}]){
+    await assert.rejects(loadPosterVisuals(async()=>Response.json(body)),/格式无效/);
+  }
 });
 
 test('missing or malformed state responses never become a new sample',async()=>{
-  assert.equal(await loadPosterWorkspace('red',async()=>Response.json({project:null})),null);
-  for(const response of [Response.json({}),Response.json({project:{mode:'black',items:[]}}),new Response('not JSON')]){
+  assert.equal(await loadPosterWorkspace('red',async()=>Response.json({project:null,revision:null})),null);
+  for(const response of [Response.json({}),Response.json({project:{mode:'black',items:[]}}),new Response('not JSON'),Response.json({project:null})]){
     await assert.rejects(loadPosterWorkspace('red',async()=>response),/格式无效/);
   }
 });

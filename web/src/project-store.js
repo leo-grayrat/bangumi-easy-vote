@@ -12,19 +12,24 @@ export const questionnaireAssetUrl = (projectId, assetId) =>
 
 export class ProjectStore {
   #pending = Promise.resolve();
+  #revisions = new Map();
   constructor(fetchImpl = globalThis.fetch) { this.fetch = (...args) => fetchImpl(...args); }
 
   async loadProject(id) {
-    const {project} = await json(await this.fetch(projectUrl(id), {cache:'no-store'}));
+    const {project,revision} = await json(await this.fetch(projectUrl(id), {cache:'no-store'}));
+    this.#revisions.set(id,revision);
     return project === null ? null : normalizeProjectRecord(project);
   }
 
   saveProject(project) {
-    const body = JSON.stringify({project:normalizeProjectRecord(project)});
+    const snapshot = normalizeProjectRecord(project);
+    const id = project.id;
     const save = this.#pending.catch(()=>{}).then(async()=>{
-      await json(await this.fetch(projectUrl(project.id),{
+      const body = JSON.stringify({project:snapshot,revision:this.#revisions.get(id) ?? null});
+      const result = await json(await this.fetch(projectUrl(id),{
         method:'PUT',headers:{'content-type':'application/json'},body,
       }));
+      this.#revisions.set(id,result.revision);
     });
     this.#pending = save;
     return save;

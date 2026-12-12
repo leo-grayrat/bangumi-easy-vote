@@ -36,7 +36,7 @@ export function mountPosterCrop(element, sourceImage, initialCrop, {ready, chang
     if (rect.width > 0 && rect.height > 0) change(cropFromRectangle(iw, ih, rect));
   }
 
-  function setCrop(crop) {
+  function setCrop(crop,notify = true) {
     if (!active || destroyed) return;
     const rect = cropTransform(iw, ih, width, height, {
       ...crop, zoom: clamp(crop.zoom, 1, maxZoom),
@@ -50,7 +50,7 @@ export function mountPosterCrop(element, sourceImage, initialCrop, {ready, chang
       top: box.top - rect.sy * ratio,
     });
     applying = false;
-    publish();
+    if (notify) publish();
   }
 
   cropper = new Cropper(element, {
@@ -83,7 +83,7 @@ export function mountPosterCrop(element, sourceImage, initialCrop, {ready, chang
           height: boxHeight,
         });
         active = true;
-        setCrop(initialCrop);
+        setCrop(initialCrop,false);
         ready();
       });
     },

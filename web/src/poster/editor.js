@@ -20,8 +20,7 @@ import {
   loadPosterVisuals,
   loadPosterWorkspace,
   posterAssetUrl,
-  hasPosterSaves,
-  savePosterVisuals,
+  savePosterVisual,
   savePosterWorkspace,
 } from './persistence.js';
 
@@ -148,6 +147,11 @@ let statusTimer = null;
 let tmdbPicker = null;
 let stateSaveTimer = null;
 let visualSaveTimer = null;
+let stateDirty = false;
+let stateSaving = null;
+let visualSaving = null;
+const dirtyVisuals = new Map();
+let selectingVisual = false;
 let persistenceReady = false;
 let switchingMode = false;
 
@@ -235,45 +239,65 @@ function serializableProjectObject() {
 
 async function persistProjectState({silent = true} = {}) {
   if (!persistenceReady) return;
+  stateDirty = true;
+  const snapshot = serializableProjectObject();
+  const request = savePosterWorkspace(snapshot.mode,snapshot);
+  stateSaving = request;
   try {
-    await savePosterWorkspace(project.mode, serializableProjectObject());
+    await request;
+    if (stateSaving === request && JSON.stringify(snapshot) === JSON.stringify(serializableProjectObject())) stateDirty = false;
     if (!silent) setStatus('已保存到本地', true);
   } catch (error) {
     if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
     throw error;
+  } finally {
+    if (stateSaving === request) stateSaving = null;
   }
 }
 
-async function persistVisualPlans({silent = true} = {}) {
-  if (!persistenceReady) return;
-  try {
-    await savePosterVisuals(visualPlans);
-    if (!silent) setStatus('视觉方案已保存', true);
-  } catch (error) {
-    if (!silent) setMessage(elements.outputMessage, `视觉方案保存失败：${error.message}`, true);
-    throw error;
-  }
+function persistVisualPlans() {
+  if (visualSaving) return visualSaving;
+  if (!dirtyVisuals.size) return Promise.resolve();
+  const save = async () => {
+    while (dirtyVisuals.size) {
+      const [id,visual] = dirtyVisuals.entries().next().value;
+      const snapshot = JSON.stringify(visual);
+      await savePosterVisual(JSON.parse(snapshot));
+      if (JSON.stringify(dirtyVisuals.get(id)) === snapshot) dirtyVisuals.delete(id);
+    }
+  };
+  visualSaving = save().finally(()=>{visualSaving = null;});
+  return visualSaving;
 }
 
 function scheduleProjectSave(delay = 180) {
   if (!persistenceReady) return;
+  stateDirty = true;
   if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
   stateSaveTimer = window.setTimeout(() => {
     stateSaveTimer = null;
-    persistProjectState().catch((error) => {
-      setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
-    });
+    persistProjectState().catch(error=>setMessage(elements.outputMessage,`本地海报保存失败：${error.message}`,true));
   }, delay);
 }
 
-function scheduleVisualSave(delay = 180) {
+function scheduleVisualSave(visual,delay = 180) {
+  dirtyVisuals.set(visual.visualId,visual);
   if (visualSaveTimer) window.clearTimeout(visualSaveTimer);
-  visualSaveTimer = window.setTimeout(() => {
+  visualSaveTimer = window.setTimeout(()=>{
     visualSaveTimer = null;
-    persistVisualPlans().catch((error) => {
-      setMessage(elements.outputMessage, `视觉方案保存失败：${error.message}`, true);
-    });
-  }, delay);
+    persistVisualPlans().catch(error=>setMessage(elements.outputMessage,`视觉方案保存失败：${error.message}`,true));
+  },delay);
+}
+
+async function flushPending(allowSelection = false) {
+  if (!persistenceReady) return;
+  if (selectingVisual && !allowSelection) throw new Error('图片正在保存，请完成后再切换页面。');
+  if (visualSaveTimer !== null) window.clearTimeout(visualSaveTimer);
+  if (stateSaveTimer !== null) window.clearTimeout(stateSaveTimer);
+  visualSaveTimer = stateSaveTimer = null;
+  await persistVisualPlans();
+  if (stateSaving) await stateSaving;
+  if (stateDirty) await persistProjectState();
 }
 
 function renderNow(save = true) {
@@ -346,12 +370,15 @@ function uniqueVisualLabel(item, requested) {
   return `${base} (${suffix})`;
 }
 
-async function attachCachedAsset(item, asset) {
+async function decodeCachedAsset(asset) {
   const url = posterAssetUrl(asset);
   if (!url) throw new Error('本地图片引用无效。');
-  const image = await decodeImageUrl(url);
+  return decodeImageUrl(url);
+}
+
+function publishImage(item,image) {
   if (cropItemId === item.id && elements.cropDialog.open) elements.cropDialog.close();
-  resources.images.set(item.id, image);
+  resources.images.set(item.id,image);
   selectedItemId = item.id;
 }
 
@@ -359,10 +386,10 @@ async function restoreProjectImages() {
   const missing = [];
   for (const item of project.items) {
     if (!item.visualId) continue;
-    const visual = activeVisual(item);
     try {
+      const visual = activeVisual(item);
       if (!visual) throw new Error('视觉方案不存在');
-      await attachCachedAsset(item, visual.asset);
+      publishImage(item,await decodeCachedAsset(visual.asset));
     } catch {
       missing.push(item);
     }
@@ -370,27 +397,53 @@ async function restoreProjectImages() {
   return missing;
 }
 
-async function attachImage(item, file, {source = 'local', label = ''} = {}) {
-  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
-  const asset = await cachePosterImage(file,source);
-  await attachCachedAsset(item,asset);
-  const visual = normalizePosterVisual({
-    animeTitle:item.title,providerIds:item.providerIds,
-    label:uniqueVisualLabel(item,label || file.name || asset.fileName),asset,
-  });
-  visualPlans.push(visual);
-  await persistVisualPlans({silent:true});
-  item.visualId = visual.visualId;
-  await persistProjectState({silent:true});
-  return visual;
+async function withVisualSelection(item,operation) {
+  if (selectingVisual) throw new Error('已有图片正在保存。');
+  selectingVisual = true;
+  elements.workspace.inert = true;
+  try {
+    await flushPending(true);
+    if (!project.items.includes(item)) throw new Error('原榜单条目已切换。');
+    return await operation();
+  } finally {
+    selectingVisual = false;
+    elements.workspace.inert = false;
+  }
 }
 
-async function useVisualPlan(item, visual) {
+async function commitVisualSelection(item,visual,image) {
+  const snapshot = serializableProjectObject();
+  const target = snapshot.items.find(candidate=>candidate.id===item.id);
+  target.visualId = visual.visualId;
+  if (visual.providerIds?.tmdb) target.providerIds = {...visual.providerIds};
+  await savePosterWorkspace(snapshot.mode,snapshot);
+  item.visualId = target.visualId;
+  item.providerIds = target.providerIds;
+  publishImage(item,image);
+}
+
+async function attachImage(item,file,{source='local',label=''}={}) {
+  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
+  return withVisualSelection(item,async()=>{
+    const asset = await cachePosterImage(file,source);
+    const image = await decodeCachedAsset(asset);
+    const visual = normalizePosterVisual({
+      animeTitle:item.title,providerIds:item.providerIds,
+      label:uniqueVisualLabel(item,label || file.name || asset.fileName),asset,
+    });
+    await savePosterVisual(visual);
+    visualPlans.push(visual);
+    await commitVisualSelection(item,visual,image);
+    return visual;
+  });
+}
+
+async function useVisualPlan(item,visual) {
   if (!visual?.asset) throw new Error('这个视觉方案没有可用的本地图片。');
-  await attachCachedAsset(item,visual.asset);
-  item.visualId = visual.visualId;
-  if (visual.providerIds?.tmdb) item.providerIds = {...visual.providerIds};
-  await persistProjectState({silent:true});
+  await withVisualSelection(item,async()=>{
+    const image = await decodeCachedAsset(visual.asset);
+    await commitVisualSelection(item,visual,image);
+  });
   renderEntryList();
   renderNow(false);
 }
@@ -490,9 +543,11 @@ function renderVisualLibrary() {
     saveName.addEventListener('click', async () => {
       const next = rename.value.trim();
       if (!next || next === visual.label) return;
+      if (selectingVisual) return;
       visual.label = next;
+      dirtyVisuals.set(visual.visualId,visual);
       try {
-        await persistVisualPlans({silent:true});
+        await persistVisualPlans();
         renderVisualLibrary();
         renderEntryList();
         setStatus('方案名称已保存', true);
@@ -527,7 +582,7 @@ function imageStatusText(item) {
 function imageInputFor(item) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'image/*';
+  input.accept = '.png,.jpg,.jpeg,.webp,.gif,.avif';
   input.className = 'poster-hidden-file';
   input.id = `poster-image-${item.id}`;
   input.addEventListener('change', async () => {
@@ -538,7 +593,7 @@ function imageInputFor(item) {
       await attachImage(item, file, {source: 'local', label:file.name});
       setMessage(elements.dataMessage, '');
       renderEntryList();
-      renderNow();
+      renderNow(false);
       setStatus('图片与视觉方案已缓存', true);
     } catch (error) {
       setMessage(elements.dataMessage, `图片读取或缓存失败：${error.message}`, true);
@@ -813,7 +868,7 @@ function openCrop(item) {
       if (!elements.cropDialog.open || cropItemId !== item.id || resources.images.get(item.id) !== image) return;
       visual.crop = crop;
       elements.cropZoom.value = String(crop.zoom);
-      scheduleVisualSave();
+      scheduleVisualSave(visual);
       renderNow(false);
     },
   });
@@ -822,6 +877,7 @@ function openCrop(item) {
 async function applyProject(raw, message = '') {
   clearImageResources();
   project = normalizePosterWorkspace(raw);
+  stateDirty = false;
   selectedItemId = displayRows()[0]?.item.id || project.items[0]?.id || '';
   cropItemId = '';
   visualItemId = '';
@@ -841,11 +897,7 @@ async function loadBuiltin(mode, {saveCurrent = true} = {}) {
   try {
     setStatus(`正在载入${modeLabel(targetMode)}`);
     if (saveCurrent && persistenceReady) {
-      if (stateSaveTimer) {
-        window.clearTimeout(stateSaveTimer);
-        stateSaveTimer = null;
-      }
-      await persistProjectState({silent:true});
+      await flushPending();
     }
     const response = await fetch(SAMPLE_PATHS[targetMode], {cache: 'no-store'});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -870,17 +922,9 @@ async function switchMode(mode) {
   elements.mode.disabled = true;
   setStatus(`正在切换到${modeLabel(targetMode)}`);
   try {
-    if (stateSaveTimer) {
-      window.clearTimeout(stateSaveTimer);
-      stateSaveTimer = null;
-    }
-    await persistProjectState({silent:true});
-    if (visualSaveTimer !== null) {
-      window.clearTimeout(visualSaveTimer);
-      visualSaveTimer = null;
-      await persistVisualPlans({silent:true});
-    }
+    await flushPending();
     const saved = await loadPosterWorkspace(targetMode);
+    visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
     if (saved) {
       await applyProject(saved, `已恢复${modeLabel(targetMode)}上次的完整编辑状态。`);
       rememberMode(targetMode);
@@ -888,6 +932,10 @@ async function switchMode(mode) {
     } else {
       await loadBuiltin(targetMode, {saveCurrent:false});
     }
+  } catch (error) {
+    setMessage(elements.dataMessage, `榜单切换失败：${error.message}`, true);
+    setStatus('榜单切换失败', true);
+    throw error;
   } finally {
     switchingMode = false;
     elements.mode.disabled = false;
@@ -899,8 +947,10 @@ async function importProjectFile(file) {
   const text = await file.text();
   const parsed = JSON.parse(text);
   const target = normalizePosterWorkspace(parsed);
+  await flushPending();
+  if (target.mode !== project.mode) await loadPosterWorkspace(target.mode);
+  visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
   if (target.items.some(item=>item.visualId && !activeVisual(item))) throw new Error('导入文件引用了不存在的本地视觉方案。');
-  if (persistenceReady && target.mode !== project.mode) await persistProjectState({silent:true});
   await applyProject(target, '已载入项目 JSON；同一台电脑上的视觉方案引用、图片、裁切和缩放会从本地库恢复。');
   rememberMode(project.mode);
   await persistProjectState({silent: true});
@@ -1021,22 +1071,9 @@ function bindControls() {
     cropSession?.destroy();
     cropSession = null;
     cropItemId = '';
-    scheduleVisualSave(0);
+    if (dirtyVisuals.size) void persistVisualPlans().catch(error=>setMessage(elements.outputMessage,error.message,true));
   });
 
-  async function flushPending() {
-    if (!persistenceReady) return;
-    if (visualSaveTimer !== null) {
-      window.clearTimeout(visualSaveTimer);
-      visualSaveTimer = null;
-      await persistVisualPlans({silent:true});
-    }
-    if (stateSaveTimer !== null) {
-      window.clearTimeout(stateSaveTimer);
-      stateSaveTimer = null;
-      await persistProjectState({silent:true});
-    }
-  }
   document.addEventListener('visibilitychange',()=>{
     if (document.visibilityState === 'hidden') void flushPending().catch(error=>setMessage(elements.outputMessage,error.message,true));
   });
@@ -1046,9 +1083,6 @@ function bindControls() {
       event.preventDefault();
       try {
         await flushPending();
-        if (hasPosterSaves()) {
-          await persistProjectState({silent:true});
-        }
         window.location.href=link.href;
       } catch(error) {
         setMessage(elements.outputMessage,error.message,true);
@@ -1056,7 +1090,7 @@ function bindControls() {
     });
   });
   window.addEventListener('beforeunload',event=>{
-    if (stateSaveTimer !== null || visualSaveTimer !== null || hasPosterSaves()) {
+    if (stateDirty || stateSaving || dirtyVisuals.size || visualSaving || selectingVisual) {
       void flushPending().catch(()=>{});
       event.preventDefault();
       event.returnValue='';
@@ -1071,7 +1105,7 @@ async function init() {
       onUseImage: async (item, file, metadata = {}) => {
         await attachImage(item, file, {source: 'tmdb', label:metadata.label || file.name});
         renderEntryList();
-        renderNow();
+        renderNow(false);
         openCrop(item);
       },
       onMappingChange: (item) => {
@@ -1083,9 +1117,9 @@ async function init() {
     await loadSourceProjectContext();
     resources.trendIcons = await loadTrendIcons();
 
-    visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
     const initialMode = readLastMode();
     const saved = await loadPosterWorkspace(initialMode);
+    visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
     persistenceReady = true;
 
     if (saved) {

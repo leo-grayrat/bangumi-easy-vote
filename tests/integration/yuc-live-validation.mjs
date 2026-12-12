@@ -89,6 +89,16 @@ try {
       }
     }
   }
+  const projectId='validation-'+season;
+  const projectUrl=origin+'/api/questionnaire/projects/'+projectId;
+  const previous=await (await fetch(projectUrl)).json();
+  const saved=await fetch(projectUrl,{
+    method:'PUT',headers:{'content-type':'application/json'},
+    body:JSON.stringify({revision:previous.revision,project:{id:projectId,entries:completed.results
+      .filter(r=>r.status==='ok').map(r=>({id:r.entryId,title:r.matchedTitle,
+        visualAssetId:r.visual.id,infoCardAssetId:r.infoCard.id,selectedAssetId:r.infoCard.id}))}}),
+  });
+  assert.ok(saved.ok,await saved.text());
   report.success = completed.results.filter(r=>r.status==='ok').length;
   assert.equal(report.success, entries.length, 'not all selected cards exported');
   if (mode === 'all' && entries.length > 24) {

@@ -12,18 +12,22 @@ async function responseJson(response) {
   return body;
 }
 
+const workspaceRevisions = new Map();
+const visualRevisions = new Map();
 let pending = Promise.resolve();
-let savesInFlight = 0;
-export function hasPosterSaves() { return savesInFlight > 0; }
 
-function saveJson(url,body,fetchImpl) {
-  const payload = JSON.stringify(body);
-  savesInFlight += 1;
-  const save = pending.catch(()=>{}).then(async()=>responseJson(await fetchImpl(url,{
-    method:'PUT',headers:{'content-type':'application/json'},body:payload,
-  })));
+function saveJson(url,key,value,revisions,fetchImpl) {
+  const snapshot = JSON.stringify(value);
+  const save = pending.catch(()=>{}).then(async()=>{
+    const result = await responseJson(await fetchImpl(url,{
+      method:'PUT',headers:{'content-type':'application/json'},
+      body:JSON.stringify({[key]:JSON.parse(snapshot),revision:revisions.get(value.mode ?? value.visualId) ?? null}),
+    }));
+    if (typeof result.revision !== 'string') throw new Error('海报保存响应格式无效。');
+    revisions.set(value.mode ?? value.visualId,result.revision);
+  });
   pending = save;
-  return save.finally(()=>{savesInFlight -= 1;});
+  return save;
 }
 
 export function posterAssetUrl(asset) {
@@ -45,19 +49,28 @@ export async function loadPosterWorkspace(mode,fetchImpl=globalThis.fetch) {
   if (body.project !== null && (!body.project || body.project.mode !== mode || !Array.isArray(body.project.items))) {
     throw new Error('海报存档响应格式无效。');
   }
+  if (body.project === null ? body.revision !== null : typeof body.revision !== 'string') {
+    throw new Error('海报存档版本格式无效。');
+  }
+  workspaceRevisions.set(mode,body.revision);
   return body.project;
 }
 
 export function savePosterWorkspace(mode,project,fetchImpl=globalThis.fetch) {
-  return saveJson('/api/poster/state?mode='+encodeURIComponent(mode),{project},fetchImpl);
+  return saveJson('/api/poster/state?mode='+encodeURIComponent(mode),'project',project,workspaceRevisions,fetchImpl);
 }
 
 export async function loadPosterVisuals(fetchImpl=globalThis.fetch) {
   const body = await responseJson(await fetchImpl('/api/poster/visuals',{cache:'no-store'}));
-  if (!Array.isArray(body.visuals)) throw new Error('视觉方案库格式无效。');
+  if (!Array.isArray(body.visuals) || !body.revisions ||
+      body.visuals.some(v=>typeof body.revisions[v.visualId] !== 'string')) {
+    throw new Error('视觉方案库格式无效。');
+  }
+  visualRevisions.clear();
+  for (const visual of body.visuals) visualRevisions.set(visual.visualId,body.revisions[visual.visualId]);
   return body.visuals;
 }
 
-export function savePosterVisuals(visuals,fetchImpl=globalThis.fetch) {
-  return saveJson('/api/poster/visuals',{visuals},fetchImpl);
+export function savePosterVisual(visual,fetchImpl=globalThis.fetch) {
+  return saveJson('/api/poster/visuals/'+encodeURIComponent(visual.visualId),'visual',visual,visualRevisions,fetchImpl);
 }

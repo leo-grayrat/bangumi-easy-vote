@@ -96,11 +96,13 @@ async function saveImage(entry, kind, file) {
   }
 
   setStatus('正在保存图片');
+  const previous = {...entry};
   try {
     const asset = await projectStore.saveAsset(project.id,file);
     assignImageAsset(entry,kind,asset.id);
     await projectStore.saveProject(project);
   } catch (error) {
+    Object.assign(entry,previous);
     setStatus(`保存失败：${error.message}`);
     return;
   }
@@ -159,7 +161,12 @@ async function importYucImages() {
   }
 
   syncEntryTitlesFromInputs();
-  await projectStore.saveProject(project);
+  try {
+    await projectStore.saveProject(project);
+  } catch (error) {
+    setStatus(`保存失败：${error.message}`);
+    return;
+  }
   elements.fetchYucImages.disabled = true;
   elements.yucSourceUrl.disabled = true;
   setEntryTitleInputsDisabled(true);
@@ -216,6 +223,7 @@ async function importYucImages() {
           errorCount += 1;
           showImportStatus(entry.id, { type: 'error', message: result.message || '图片生成失败' });
         } else {
+          const previous = {...entry};
           const titleChanged = applyMatchedTitle(entry, result.matchedTitle);
           const titleInput = elements.entryList.querySelector(
             `[data-entry-id="${CSS.escape(entry.id)}"] .image-entry-title-input`,
@@ -233,9 +241,8 @@ async function importYucImages() {
                 : `已保存两张图片（${successCount} 部成功）`,
             });
           } catch (error) {
-            if (titleChanged) {
-              await projectStore.saveProject(project);
-            }
+            Object.assign(entry,previous);
+            if (titleInput) titleInput.value = entry.title;
             errorCount += 1;
             showImportStatus(entry.id, { type: 'error', message: `保存失败：${error.message}` });
           }
@@ -275,7 +282,7 @@ function makeUploadControl(entry, kind) {
   const input = document.createElement('input');
   input.className = 'image-file-input';
   input.type = 'file';
-  input.accept = 'image/*';
+  input.accept = '.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.ico';
   input.addEventListener('change', () => void saveImage(entry, kind, input.files?.[0]));
   label.append(input);
   return label;
