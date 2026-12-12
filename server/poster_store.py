@@ -1,10 +1,8 @@
 """Poster persistence compatible with the existing .local data layout."""
-import json
-import os
 import pathlib
 import re
-import tempfile
 import uuid
+from local_store import read_json, write_json
 
 MODES = {"red","black","controversy","favorite","midseason-change","bgm-deviation"}
 EXTENSIONS = {".png",".jpg",".jpeg",".webp",".gif",".avif"}
@@ -58,26 +56,6 @@ def json_path(root,scope,mode=None,visuals=False):
     if not path.resolve().is_relative_to(directory.resolve()):
         raise ValueError("海报存档路径无效。")
     return path
-
-def read_json(path,default=None):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return default
-
-def write_json(path,data):
-    path.parent.mkdir(parents=True,exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=path.parent,
-                                         delete=False) as stream:
-            temporary = pathlib.Path(stream.name)
-            json.dump(data,stream,ensure_ascii=False,indent=2,allow_nan=False)
-            stream.write("\n")
-        os.replace(temporary,path)
-    finally:
-        if temporary:
-            temporary.unlink(missing_ok=True)
 
 def load_state(root,scope,mode):
     path = json_path(root,scope,safe_mode(mode))

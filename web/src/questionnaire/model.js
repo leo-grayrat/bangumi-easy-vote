@@ -114,8 +114,9 @@ export function assignImageAsset(entry, kind, assetId, { select = false } = {}) 
   }
 
   const field = kind === 'visual' ? 'visualAssetId' : 'infoCardAssetId';
+  const previous = entry[field];
   entry[field] = normalizedAssetId;
-  if (select || !entry.selectedAssetId) {
+  if (select || !entry.selectedAssetId || entry.selectedAssetId === previous) {
     entry.selectedAssetId = normalizedAssetId;
   }
 

@@ -13,6 +13,8 @@ import requests
 import http_client
 
 import poster_store as store
+import questionnaire_store as questionnaire
+from local_store import safe_name, revision, RevisionConflict
 import tmdb_client as tmdb
 from yuc.importer import import_events, normalize_entries, validate_source
 
@@ -35,6 +37,10 @@ def create_app(root=None):
         response.headers.setdefault("Cache-Control","no-store")
         response.headers.setdefault("X-Content-Type-Options","nosniff")
         return response
+
+    @app.errorhandler(RevisionConflict)
+    def stale_revision(error):
+        return jsonify(error=str(error)),409
 
     @app.errorhandler(ValueError)
     def bad_input(error):
@@ -89,7 +95,7 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package,name) in {("idb","index.js"),("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
+        allowed = (package,name) in {("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
         if not allowed:
             abort(404)
         return local_file(root / "web" / "src" / "vendor" / package,name)
@@ -100,12 +106,34 @@ def create_app(root=None):
             abort(404)
         return local_file(root / "web" / "samples",name)
 
-    @app.get("/exports/<season>/<path:name>")
-    def export_file(season,name):
-        if (not re.fullmatch(r"(?:20\d{4}|yuc-export)",season) or "\\" in name
-                or pathlib.PurePosixPath(name).suffix.lower() not in store.EXTENSIONS):
-            abort(404)
-        return local_file(root / "exports" / season,name)
+    @app.route("/api/questionnaire/projects/<project_id>",methods=["GET","PUT"])
+    def questionnaire_project(project_id):
+        if request.method == "GET":
+            project = questionnaire.load_project(root,project_id)
+            return jsonify(project=project,revision=revision(project))
+        data = body(1024*1024)
+        project = data.get("project")
+        if not isinstance(project,dict):
+            raise ValueError("缺少问卷项目。")
+        if "revision" not in data:
+            raise ValueError("缺少问卷版本。")
+        saved = questionnaire.save_project(root,project_id,project,data["revision"])
+        return jsonify(saved=True,revision=saved)
+
+    @app.post("/api/questionnaire/projects/<project_id>/assets")
+    def questionnaire_upload(project_id):
+        request.max_content_length = 25*1024*1024
+        return jsonify(asset=questionnaire.save_asset(root,project_id,request.content_type or "",request.get_data())),201
+
+    @app.get("/api/questionnaire/projects/<project_id>/assets/<asset_id>")
+    def questionnaire_image(project_id,asset_id):
+        path = questionnaire.asset_path(root,project_id,asset_id)
+        filename = request.args.get("download")
+        if filename is not None:
+            if not filename or len(filename)>160 or re.search(r'[\\/\x00-\x1f]',filename) or pathlib.Path(filename).suffix.lower()!=path.suffix:
+                raise ValueError("下载文件名无效。")
+            return send_from_directory(path.parent,path.name,as_attachment=True,download_name=filename)
+        return local_file(path.parent,path.name,cache=True)
 
     @app.post("/api/poster/assets")
     def upload():
@@ -174,11 +202,11 @@ def create_app(root=None):
         data = body()
         source = data.get("sourceUrl")
         validate_source(source)
-        return source, normalize_entries(data)
+        return safe_name(data.get("projectId")), source, normalize_entries(data)
 
     @app.post("/api/yuc/import-stream")
     def import_stream():
-        source, entries = import_input()
+        project_id, source, entries = import_input()
         if not import_lock.acquire(blocking=False):
             return jsonify(error="已有 YUC 导入正在进行，请稍后重试。"),409
 
@@ -192,7 +220,7 @@ def create_app(root=None):
         @stream_with_context
         def generate():
             try:
-                for event in import_events(root,source,entries):
+                for event in import_events(root,project_id,source,entries):
                     yield json.dumps(event,ensure_ascii=False)+"\n"
             except Exception as error:
                 yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"
@@ -222,6 +250,7 @@ def main():
         print("环境配置完成。",flush=True)
         return
     server = create_server(create_app(args.root),host="127.0.0.1",port=args.port,threads=4)
+    questionnaire.collect_unused_assets(pathlib.Path(args.root or pathlib.Path(__file__).resolve().parents[1]).resolve())
     url = f"http://127.0.0.1:{server.effective_port}/"
     print("番组投票台："+url,flush=True)
     if not args.no_browser:

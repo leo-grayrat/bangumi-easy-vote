@@ -54,13 +54,15 @@ node tests/integration/yuc-live-validation.mjs 202607 sample
 
 浏览器场景验收：`node --test tests/integration/workspace-browser.mjs`（需要 Chrome；默认通过 `fc-match` 查找 DejaVu Sans；Windows 等未安装 `fc-match` 的环境必须将 `BANGUMI_VOTE_TEST_FONT` 设为有效的本地字体文件路径）。
 
-联网验证会写入 exports/ 和 validation-results/。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
+问卷素材按内容保存；同一次运行期间不删除素材，下次启动时才回收未引用的图片。旧页面保存使用版本检查，冲突时提示刷新。请不要同时启动同一程序目录的多个服务进程。
+
+联网验证会写入 `.local/questionnaire-assets/` 和 `validation-results/`。设置 BANGUMI_VOTE_YUC_PROFILE=1 可查看 YUC 请求与阶段耗时。实现细节见 server/yuc/renderer.py 和 server/http_client.py。
 
 ## Windows 安装包
 
 Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并检查排版环境。
 
-Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时只保留 `.local/`、`exports/` 和 `runtime/uv-cache/`、`runtime/managed-python/`，新版自带的 Pango 和来源及许可清单不应被旧文件覆盖。
+Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时只保留 `.local/` 和 `runtime/uv-cache/`、`runtime/managed-python/`，新版自带的 Pango 和来源及许可清单不应被旧文件覆盖。
 
 ## 批量重构验收
 
@@ -69,4 +71,4 @@ Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原
 
 ### 浏览器依赖
 
-固定版本的 idb、decimal.js 和 Cropper.js 发行文件及许可证位于 `web/src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。
+固定版本的 decimal.js 和 Cropper.js 发行文件及许可证位于 `web/src/vendor/`，源码启动和便携包无需 npm 或 CDN。开发者更新依赖时执行 `npm install`、`npm run vendor`，提交锁文件与生成的发行文件；运行测试前执行 `npm ci`。

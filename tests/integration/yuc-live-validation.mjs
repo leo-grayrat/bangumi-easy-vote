@@ -51,7 +51,7 @@ try {
   const origin = await originReady;
   const res = await fetch(origin + '/api/yuc/import-stream', {
     method: 'POST', headers: {'content-type':'application/json'},
-    body: JSON.stringify({sourceUrl, entries: requested}), signal: AbortSignal.timeout(360000),
+    body: JSON.stringify({sourceUrl,projectId:'validation-'+season, entries: requested}), signal: AbortSignal.timeout(360000),
   });
   await readYucImportEvents(res, async event => {
     events.push(event);
@@ -77,7 +77,7 @@ try {
     }
     assert.equal(result.matchedTitle, result.requestedTitle);
     for (const asset of [result.infoCard, result.visual]) {
-      const file = await readFile(path.join(rootDirectory,'exports',season,asset.filename));
+      const file = await readFile(path.join(rootDirectory,asset.relativePath));
       assert.ok(file.length > 0, asset.filename);
       const served = await fetch(origin + asset.url);
       assert.ok(served.ok, asset.url);
@@ -89,6 +89,16 @@ try {
       }
     }
   }
+  const projectId='validation-'+season;
+  const projectUrl=origin+'/api/questionnaire/projects/'+projectId;
+  const previous=await (await fetch(projectUrl)).json();
+  const saved=await fetch(projectUrl,{
+    method:'PUT',headers:{'content-type':'application/json'},
+    body:JSON.stringify({revision:previous.revision,project:{id:projectId,entries:completed.results
+      .filter(r=>r.status==='ok').map(r=>({id:r.entryId,title:r.matchedTitle,
+        visualAssetId:r.visual.id,infoCardAssetId:r.infoCard.id,selectedAssetId:r.infoCard.id}))}}),
+  });
+  assert.ok(saved.ok,await saved.text());
   report.success = completed.results.filter(r=>r.status==='ok').length;
   assert.equal(report.success, entries.length, 'not all selected cards exported');
   if (mode === 'all' && entries.length > 24) {
