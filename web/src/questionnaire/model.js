@@ -1,3 +1,13 @@
+export function cleanInline(value, fallback = '') {
+  const cleaned = String(value ?? '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\r\n\u00A0\u3000\t]+/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+
+  return cleaned || fallback;
+}
+
 let fallbackId = 0;
 
 const SUPPORTED_PLATFORMS = new Set(['wjx', 'tencent']);
@@ -209,7 +219,7 @@ function parsePlaceholders(prompt) {
   return { names, malformed };
 }
 
-function validateQuestionTemplate(template, errors, warnings) {
+function validateQuestionTemplate(template, entries, errors, warnings) {
   if (!QUESTION_TYPES.has(template?.type)) {
     errors.push(issue('unsupported-question-type', '请选择支持的题型。'));
   }
@@ -219,20 +229,25 @@ function validateQuestionTemplate(template, errors, warnings) {
   }
 
   const choiceTypes = new Set(['single', 'multiple', 'dropdown']);
-  if (choiceTypes.has(template?.type) && (!Array.isArray(template?.options) || template.options.length < 2)) {
+  const options = template?.expansion === 'allAsOptions'
+    ? entries.map(entry => cleanInline(entry?.title))
+    : (Array.isArray(template?.options) ? template.options.map(option => cleanInline(option)) : []);
+  if (choiceTypes.has(template?.type) && options.filter(Boolean).length < 2) {
     errors.push(issue('too-few-options', '选择题至少需要两个选项。'));
   }
 
   if (
     template?.type === 'scale' &&
-    (!Number.isFinite(template?.scale?.min) ||
-      !Number.isFinite(template?.scale?.max) ||
+    (!Number.isInteger(template?.scale?.min) ||
+      !Number.isInteger(template?.scale?.max) ||
       template.scale.min > template.scale.max)
   ) {
-    errors.push(issue('invalid-scale-range', '量表最小值不能大于最大值。'));
+    errors.push(issue('invalid-scale-range', '量表边界必须为整数，且最小值不能大于最大值。'));
   }
 
-  const placeholders = parsePlaceholders(template?.prompt);
+  const prompt = cleanInline(template?.prompt);
+  if (!prompt) errors.push(issue('blank-prompt', '题干不能为空。'));
+  const placeholders = parsePlaceholders(prompt);
   if (placeholders.malformed) {
     errors.push(issue('invalid-placeholder-syntax', '占位符必须是完整的 {title} 或 {index}。'));
   }
@@ -273,13 +288,13 @@ export function validateProject(project) {
     errors.push(issue('unsupported-platform', '请选择问卷星或腾讯问卷。'));
   }
 
-  validateQuestionTemplate(project?.questionTemplate, errors, warnings);
+  validateQuestionTemplate(project?.questionTemplate, entries, errors, warnings);
 
   const seenTitles = new Map();
   let entriesWithImages = 0;
 
   for (const entry of entries) {
-    const title = String(entry?.title ?? '').trim();
+    const title = cleanInline(entry?.title);
 
     if (!title) {
       errors.push(issue('blank-title', '有动画条目尚未填写标题。', entry?.id));
