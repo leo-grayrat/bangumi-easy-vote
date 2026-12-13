@@ -110,6 +110,9 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   card.append(heading, credentialBox, searchRow, status, searchResults, assets, attribution);
   dialog.append(card);
+  dialog.addEventListener('cancel', event => {
+    if (busy) event.preventDefault();
+  });
   document.body.append(dialog);
 
   function setStatus(message, error = false) {
@@ -267,11 +270,12 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   async function useImage(asset, filename, label) {
     if (!currentItem || busy) return;
+    const item = currentItem;
     setBusy(true);
     setStatus('正在下载原图并导入海报…');
     try {
       const file = await fetchTmdbImageFile(asset.filePath, filename);
-      await onUseImage(currentItem, file, {label, source:'tmdb'});
+      await onUseImage(item, file, {label, source:'tmdb'});
       setStatus('图片已导入。');
       dialog.close();
     } catch (error) {
@@ -291,6 +295,7 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   return {
     async open(item) {
+      if (busy) return;
       currentItem = item;
       credentialInput.value = readTmdbCredential();
       searchInput.value = item?.title || '';
@@ -303,7 +308,7 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
       else await search(searchInput.value);
     },
     close() {
-      dialog.close();
+      if (!busy) dialog.close();
     },
   };
 }
