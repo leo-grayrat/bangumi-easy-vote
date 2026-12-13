@@ -183,19 +183,30 @@ function wrapText(ctx, text, maxWidth, maxLines) {
 
 function titleLines(ctx, item, style) {
   const maxWidth = POSTER_LAYOUT.visualWidth - 44;
-  if (item.titleLines?.length) return {lines: item.titleLines.slice(0, 2), size: style.fontSizes.anime};
-  for (const size of [style.fontSizes.anime, style.fontSizes.animeSmall]) {
+  const maxHeight = POSTER_LAYOUT.rowHeight - 16;
+  const manual = item.titleLines?.length ? item.titleLines.slice(0, 2) : null;
+  function fit(preferred, ratio, count) {
+    const size = Math.min(preferred, Math.floor(maxHeight / (ratio * count)));
     ctx.font = fontString(800, size, style.fontFamilies.anime);
-    if (ctx.measureText(item.title).width <= maxWidth) return {lines: [item.title], size};
-    const lines = wrapText(ctx, item.title, maxWidth, 2);
-    if (lines.length <= 2) return {lines, size};
+    return {size, lineHeight: Math.ceil(size * ratio)};
   }
-  return {lines: wrapText(ctx, item.title, maxWidth, 2), size: style.fontSizes.animeSmall};
+
+  if (manual) return {lines: manual, ...fit(style.fontSizes.anime, 39 / 36, manual.length)};
+
+  const sizes = [[style.fontSizes.anime, 39 / 36], [style.fontSizes.animeSmall, 34 / 31]];
+  for (const [preferred, ratio] of sizes) {
+    const single = fit(preferred, ratio, 1);
+    if (ctx.measureText(item.title).width <= maxWidth) return {lines: [item.title], ...single};
+    const double = fit(preferred, ratio, 2);
+    const lines = wrapText(ctx, item.title, maxWidth, Infinity);
+    if (lines.length <= 2) return {lines, ...double};
+  }
+  const last = fit(style.fontSizes.animeSmall, 34 / 31, 2);
+  return {lines: wrapText(ctx, item.title, maxWidth, 2), ...last};
 }
 
 function drawAnimeTitle(ctx, item, x, y, style) {
-  const {lines, size} = titleLines(ctx, item, style);
-  const lineHeight = size >= style.fontSizes.anime ? 39 : 34;
+  const {lines, size, lineHeight} = titleLines(ctx, item, style);
   const top = y + POSTER_LAYOUT.rowHeight - 16 - lineHeight * lines.length;
   ctx.font = fontString(800, size, style.fontFamilies.anime);
   ctx.textAlign = 'left';
