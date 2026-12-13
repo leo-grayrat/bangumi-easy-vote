@@ -55,7 +55,10 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get(b["url"]).status_code,200)
         # A stale page cannot undo the newer project; unreferenced assets remain
         # available to outstanding uploads until a subsequent startup.
+        self.assertEqual(save(first.json["revision"]).status_code,200)  # Retry after a lost response.
+        project["title"] = "stale edit"
         self.assertEqual(save(first.json["revision"]).status_code,409)
+        project["title"] = "问卷"
         questionnaire_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get(b["url"]).status_code,404)
         self.assertEqual(self.client.get(a["url"]).status_code,200)
