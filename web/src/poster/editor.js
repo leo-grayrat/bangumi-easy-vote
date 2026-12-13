@@ -101,16 +101,9 @@ const elements = {
   entryCount: document.querySelector('#poster-entry-count'),
   entryList: document.querySelector('#poster-entry-list'),
   headerLineGap: document.querySelector('#header-line-gap'),
-  loadBlack: document.querySelector('#load-black-sample'),
-  loadBgmDeviation: document.querySelector('#load-bgm-deviation-sample'),
-  loadControversy: document.querySelector('#load-controversy-sample'),
-  loadFavorite: document.querySelector('#load-favorite-sample'),
   loadError: document.querySelector('#load-error'),
-  loadMidseasonChange: document.querySelector('#load-midseason-change-sample'),
-  loadRed: document.querySelector('#load-red-sample'),
   minusYOffset: document.querySelector('#minus-y-offset'),
-  mode: document.querySelector('#poster-mode'),
-  modeLabel: document.querySelector('#poster-mode-label'),
+  modeButtons: [...document.querySelectorAll('[data-poster-mode]')],
   outputMessage: document.querySelector('#poster-output-message'),
   projectFile: document.querySelector('#poster-project-file'),
   resetCrop: document.querySelector('#reset-crop'),
@@ -223,8 +216,12 @@ function syncThresholdControls() {
 }
 
 function syncProjectControls() {
-  elements.mode.value = project.mode;
-  elements.modeLabel.textContent = modeLabel(project.mode);
+  for (const button of elements.modeButtons) {
+    const active = button.dataset.posterMode === project.mode;
+    button.setAttribute('aria-pressed', String(active));
+    button.classList.toggle('bgm-button--primary', active);
+    button.classList.toggle('bgm-button--secondary', !active);
+  }
   elements.title.value = project.title;
   elements.subtitle.value = project.subtitle;
   elements.headerLineGap.value = String(project.style.headerLineGap);
@@ -922,7 +919,7 @@ async function switchMode(mode) {
   if (selectingVisual) throw new Error('图片正在保存，请完成后再切换榜单。');
   switchingMode = true;
   elements.workspace.inert = true;
-  elements.mode.disabled = true;
+  for (const button of elements.modeButtons) button.disabled = true;
   setStatus(`正在切换到${modeLabel(targetMode)}`);
   try {
     await flushPending();
@@ -942,7 +939,7 @@ async function switchMode(mode) {
   } finally {
     switchingMode = false;
     elements.workspace.inert = false;
-    elements.mode.disabled = false;
+    for (const button of elements.modeButtons) button.disabled = false;
     syncProjectControls();
   }
 }
@@ -1010,12 +1007,9 @@ function updateThreshold(direction, value) {
 }
 
 function bindControls() {
-  elements.loadRed.addEventListener('click', () => switchMode('red').catch(() => {}));
-  elements.loadBlack.addEventListener('click', () => switchMode('black').catch(() => {}));
-  elements.loadControversy.addEventListener('click', () => switchMode('controversy').catch(() => {}));
-  elements.loadFavorite.addEventListener('click', () => switchMode('favorite').catch(() => {}));
-  elements.loadMidseasonChange.addEventListener('click', () => switchMode('midseason-change').catch(() => {}));
-  elements.loadBgmDeviation.addEventListener('click', () => switchMode('bgm-deviation').catch(() => {}));
+  for (const button of elements.modeButtons) {
+    button.addEventListener('click', () => switchMode(button.dataset.posterMode).catch(() => {}));
+  }
   elements.projectFile.addEventListener('change', async () => {
     const file = elements.projectFile.files?.[0];
     if (!file) return;
@@ -1026,15 +1020,6 @@ function bindControls() {
       setMessage(elements.dataMessage, `JSON 读取失败：${error.message}`, true);
     } finally {
       elements.projectFile.value = '';
-    }
-  });
-  elements.mode.addEventListener('change', async () => {
-    try {
-      await switchMode(elements.mode.value);
-    } catch (error) {
-      setMessage(elements.dataMessage, `榜单切换失败：${error.message}`, true);
-      syncProjectControls();
-      setStatus('榜单切换失败', true);
     }
   });
   elements.title.addEventListener('input', () => {
