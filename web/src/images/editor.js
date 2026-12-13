@@ -26,6 +26,21 @@ const elements = {
 };
 
 let project;
+let busy = false;
+
+async function runImageAction(action) {
+  if (busy) return;
+  busy = true;
+  elements.workspace.inert = true;
+  try {
+    await action();
+  } catch (error) {
+    setStatus(`操作失败：${error.message}`);
+  } finally {
+    busy = false;
+    elements.workspace.inert = false;
+  }
+}
 const importStatuses = new Map();
 
 function showImportStatus(entryId, status) {
@@ -95,14 +110,19 @@ async function saveImage(entry, kind, file) {
     return;
   }
 
+  if (file.size > 25 * 1024 * 1024) {
+    setStatus('图片大小不能超过 25 MiB');
+    return;
+  }
   setStatus('正在保存图片');
-  const previous = {...entry};
+  let previous;
   try {
     const asset = await projectStore.saveAsset(project.id,file);
+    previous = {...entry};
     assignImageAsset(entry,kind,asset.id);
     await projectStore.saveProject(project);
   } catch (error) {
-    Object.assign(entry,previous);
+    if (previous) Object.assign(entry,previous);
     setStatus(`保存失败：${error.message}`);
     return;
   }
@@ -283,7 +303,10 @@ function makeUploadControl(entry, kind) {
   input.className = 'image-file-input';
   input.type = 'file';
   input.accept = '.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.ico';
-  input.addEventListener('change', () => void saveImage(entry, kind, input.files?.[0]));
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (file) void runImageAction(()=>saveImage(entry,kind,file));
+  });
   label.append(input);
   return label;
 }
@@ -326,7 +349,7 @@ async function makeImageSlot(entry, kind) {
     useButton.type = 'button';
     useButton.disabled = selected;
     useButton.textContent = selected ? '问卷使用中' : '设为问卷图片';
-    useButton.addEventListener('click', () => void selectAsset(entry, kind));
+    useButton.addEventListener('click', () => void runImageAction(()=>selectAsset(entry,kind)));
     actions.append(useButton);
   }
 
@@ -338,7 +361,8 @@ async function makeImageSlot(entry, kind) {
   slot.addEventListener('drop', (event) => {
     event.preventDefault();
     slot.classList.remove('image-slot--dragging');
-    void saveImage(entry, kind, event.dataTransfer?.files?.[0]);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void runImageAction(()=>saveImage(entry,kind,file));
   });
 
   slot.append(heading, preview, actions);
@@ -367,7 +391,7 @@ async function makeEntryCard(entry, index) {
     importStatuses.delete(entry.id);
     setStatus('尚未保存');
   });
-  titleInput.addEventListener('change', () => void saveEntryTitle(entry, titleInput));
+  titleInput.addEventListener('change', () => void saveEntryTitle(entry, titleInput).catch(error=>setStatus(`保存失败：${error.message}`)));
   titleInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') titleInput.blur();
     if (event.key === 'Escape') {
@@ -424,8 +448,11 @@ async function initialize() {
 
     updateProjectLinks(project.id);
     elements.yucSourceUrl.value = localStorage.getItem(YUC_SOURCE_KEY) || elements.yucSourceUrl.value;
-    elements.fetchYucImages.addEventListener('click', () => void importYucImages());
-    elements.downloadSelectedImages.addEventListener('click', () => void downloadSelectedImages());
+    elements.fetchYucImages.addEventListener('click', () => void runImageAction(importYucImages));
+    elements.downloadSelectedImages.addEventListener('click', () => void runImageAction(downloadSelectedImages));
+    document.querySelectorAll('[data-project-link]').forEach(link=>link.addEventListener('click',event=>{
+      if (busy) event.preventDefault();
+    }));
     const appliedDefaults = project.entries.map((entry) => ensureDefaultImageSelection(entry)).some(Boolean);
     if (appliedDefaults) {
       await persistProject();

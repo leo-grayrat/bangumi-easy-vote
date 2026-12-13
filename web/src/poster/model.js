@@ -508,7 +508,12 @@ export function serializePosterProject(project) {
 /** The workspace contains only ranking data and references, never copied visual settings. */
 export function normalizePosterWorkspace(input) {
   const project = normalizePosterProject(input);
-  project.items = project.items.map(({imageAsset,imageName,imageUrl,crop,brightness,...item})=>item);
+  const seen = new Set();
+  project.items = project.items.map(({imageAsset,imageName,imageUrl,crop,brightness,...item})=>{
+    while (seen.has(item.id)) item.id = nextId();
+    seen.add(item.id);
+    return item;
+  });
   return project;
 }
 

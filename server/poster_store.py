@@ -56,7 +56,7 @@ def save_state(root,mode,project,expected_revision):
     if project.get("mode") != mode or not isinstance(project.get("items"),list):
         raise ValueError("海报榜单数据无效。")
     with WRITE_LOCK:
-        if revision(load_state(root,mode)) != expected_revision:
+        if revision(load_state(root,mode)) not in (expected_revision,revision(project)):
             raise RevisionConflict("榜单已在其他页面修改，请保留当前编辑内容后刷新。")
         visuals = {v["visualId"] for v in load_visuals(root)}
         for item in project["items"]:
@@ -100,7 +100,7 @@ def save_visual(root,visual_id,visual,expected_revision):
         visuals = load_visuals(root)
         index = next((i for i,v in enumerate(visuals) if v["visualId"] == visual_id),None)
         previous = visuals[index] if index is not None else None
-        if revision(previous) != expected_revision:
+        if revision(previous) not in (expected_revision,revision(visual)):
             raise RevisionConflict("视觉方案已在其他页面修改，请保留当前编辑内容后刷新。")
         if (previous is None or previous["asset"]["assetId"] != visual["asset"]["assetId"]) and not path.is_file():
             raise ValueError("视觉方案素材不存在。")
@@ -113,7 +113,7 @@ def save_visual(root,visual_id,visual,expected_revision):
 
 def collect_unused_assets(root):
     directory = root / ".local" / "poster-assets"
-    if not directory.is_dir():
+    if not directory.is_dir() or not (root / ".local" / "poster-visuals.json").is_file():
         return
     try:
         used = {v["asset"]["assetId"] for v in load_visuals(root)}

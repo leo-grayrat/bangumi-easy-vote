@@ -50,7 +50,7 @@ def save_project(root,project_id,project,expected_revision):
         raise ValueError("问卷标识或条目无效。")
     with WRITE_LOCK:
         old = load_project(root,project_id)
-        if revision(old) != expected_revision:
+        if revision(old) not in (expected_revision,revision(project)):
             raise RevisionConflict("问卷已在其他页面修改，请保留需要的编辑内容后刷新页面。")
         for asset_id in references(project):
             if not asset_path(root,project_id,asset_id).is_file():
@@ -67,7 +67,10 @@ def collect_unused_assets(root):
         if not folder.is_dir() or folder.is_symlink():
             continue
         try:
-            used = references(load_project(root,folder.name))
+            project = load_project(root,folder.name)
+            if project is None:
+                continue
+            used = references(project)
             for asset in folder.iterdir():
                 if asset.is_symlink() or not asset.is_file():
                     continue

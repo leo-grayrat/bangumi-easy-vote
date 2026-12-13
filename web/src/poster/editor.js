@@ -398,7 +398,7 @@ async function restoreProjectImages() {
 }
 
 async function withVisualSelection(item,operation) {
-  if (selectingVisual) throw new Error('已有图片正在保存。');
+  if (switchingMode || selectingVisual) throw new Error('正在切换榜单或保存图片，请完成后再操作。');
   selectingVisual = true;
   elements.workspace.inert = true;
   try {
@@ -413,7 +413,8 @@ async function withVisualSelection(item,operation) {
 
 async function commitVisualSelection(item,visual,image) {
   const snapshot = serializableProjectObject();
-  const target = snapshot.items.find(candidate=>candidate.id===item.id);
+  const target = snapshot.items[project.items.indexOf(item)];
+  if (!target) throw new Error('原榜单条目已切换。');
   target.visualId = visual.visualId;
   if (visual.providerIds?.tmdb) target.providerIds = {...visual.providerIds};
   await savePosterWorkspace(snapshot.mode,snapshot);
@@ -918,7 +919,9 @@ async function switchMode(mode) {
     syncProjectControls();
     return;
   }
+  if (selectingVisual) throw new Error('图片正在保存，请完成后再切换榜单。');
   switchingMode = true;
+  elements.workspace.inert = true;
   elements.mode.disabled = true;
   setStatus(`正在切换到${modeLabel(targetMode)}`);
   try {
@@ -938,22 +941,30 @@ async function switchMode(mode) {
     throw error;
   } finally {
     switchingMode = false;
+    elements.workspace.inert = false;
     elements.mode.disabled = false;
     syncProjectControls();
   }
 }
 
 async function importProjectFile(file) {
-  const text = await file.text();
-  const parsed = JSON.parse(text);
-  const target = normalizePosterWorkspace(parsed);
-  await flushPending();
-  if (target.mode !== project.mode) await loadPosterWorkspace(target.mode);
-  visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
-  if (target.items.some(item=>item.visualId && !activeVisual(item))) throw new Error('导入文件引用了不存在的本地视觉方案。');
-  await applyProject(target, '已载入项目 JSON；同一台电脑上的视觉方案引用、图片、裁切和缩放会从本地库恢复。');
-  rememberMode(project.mode);
-  await persistProjectState({silent: true});
+  if (switchingMode || selectingVisual) throw new Error('正在切换榜单或保存图片。');
+  switchingMode = true;
+  elements.workspace.inert = true;
+  try {
+    const target = normalizePosterWorkspace(JSON.parse(await file.text()));
+    if (target.items.some(item=>item.visualId && !activeVisual(item))) {
+      throw new Error('导入文件引用了不存在的本地视觉方案。');
+    }
+    await flushPending();
+    if (target.mode !== project.mode) await loadPosterWorkspace(target.mode);
+    await applyProject(target, '已载入项目 JSON；同一台电脑上的视觉方案引用、图片、裁切和缩放会从本地库恢复。');
+    rememberMode(project.mode);
+    await persistProjectState({silent: true});
+  } finally {
+    switchingMode = false;
+    elements.workspace.inert = false;
+  }
 }
 
 function safeFilename(extension) {
@@ -1082,6 +1093,7 @@ function bindControls() {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       try {
+        if (switchingMode) return;
         await flushPending();
         window.location.href=link.href;
       } catch(error) {

@@ -964,9 +964,9 @@ SD 的上箭头在源码中优先判断，因此为避免上下界重合时歧�
 
 | 本地路径 | 内容 |
 |---|---|
-| `.local/poster-assets/<作用域>/` | 原始图片 |
-| `.local/poster-visuals/<作用域>.json` | 跨榜单视觉方案库 |
-| `.local/poster-projects/<作用域>--<榜单>.json` | 独立榜单编辑状态 |
+| `.local/poster-assets/` | 原始图片 |
+| `.local/poster-visuals.json` | 跨榜单视觉方案库 |
+| `.local/poster-projects/<榜单>.json` | 独立榜单编辑状态 |
 
 项目 JSON 包括统计数值、`style`、`titleLines`、`visualId`、`imageAsset`、`crop`（`zoom`、`offsetX`、`offsetY`）、`brightness`、`providerIds.tmdb` 等；不嵌入图片或字体二进制。
 

@@ -55,7 +55,10 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get(b["url"]).status_code,200)
         # A stale page cannot undo the newer project; unreferenced assets remain
         # available to outstanding uploads until a subsequent startup.
+        self.assertEqual(save(first.json["revision"]).status_code,200)  # Retry after a lost response.
+        project["title"] = "stale edit"
         self.assertEqual(save(first.json["revision"]).status_code,409)
+        project["title"] = "问卷"
         questionnaire_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get(b["url"]).status_code,404)
         self.assertEqual(self.client.get(a["url"]).status_code,200)
@@ -91,11 +94,13 @@ class ServerTests(unittest.TestCase):
             project = {"mode":mode,"items":[{"id":mode,"visualId":"shared"}]}
             self.assertEqual(self.client.put(state_url,json={"project":project,"revision":None}).status_code,200)
             self.assertEqual(self.client.get(state_url).json["project"],project)
-            self.assertEqual(self.client.put(state_url,json={"project":project,"revision":None}).status_code,409)
+            self.assertEqual(self.client.put(state_url,json={"project":project,"revision":None}).status_code,200)
+            self.assertEqual(self.client.put(state_url,json={"project":{**project,"title":"stale edit"},"revision":None}).status_code,409)
         visual["crop"]["zoom"] = 2
         other["crop"]["zoom"] = 3
         self.assertEqual(save(visual,first.json["revision"]).status_code,200)
         self.assertEqual(save(other,second.json["revision"]).status_code,200)
+        self.assertEqual(save(visual,first.json["revision"]).status_code,200)
         self.assertEqual(self.client.get("/api/poster/visuals").json["visuals"],[visual,other])
         visual["crop"]["zoom"] = 4
         self.assertEqual(save(visual,first.json["revision"]).status_code,409)
@@ -123,9 +128,15 @@ class ServerTests(unittest.TestCase):
         self.assertNotEqual(self.client.put(url,json={"project":{"mode":"red","items":[]},"revision":None}).status_code,200)
         self.assertEqual(path.read_text(encoding="utf-8"),"{")
         library = self.root / ".local" / "poster-visuals.json"
+        asset = self.client.post("/api/poster/assets",data=png("red"),content_type="image/png").json["asset"]
+        data = {"visual":{"visualId":"v","asset":asset},"revision":None}
+        self.assertEqual(self.client.put("/api/poster/visuals/v",json=data).status_code,200)
+        library.unlink()
+        poster_store.collect_unused_assets(self.root)
+        self.assertEqual(self.client.get("/api/poster/assets/"+asset["assetId"]).status_code,200)
         library.write_text("null",encoding="utf-8")
         self.assertNotEqual(self.client.get("/api/poster/visuals").status_code,200)
-        self.assertNotEqual(self.client.put("/api/poster/visuals/v",json={"visual":{"visualId":"v","asset":{"assetId":"0"*64+".png"}},"revision":None}).status_code,200)
+        self.assertNotEqual(self.client.put("/api/poster/visuals/v",json=data).status_code,200)
         self.assertEqual(library.read_text(encoding="utf-8"),"null")
 
     def test_static_allowlist(self):

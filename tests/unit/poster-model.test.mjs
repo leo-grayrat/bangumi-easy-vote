@@ -413,3 +413,9 @@ test('workspace stores only a visual reference and materializes current shared p
   assert.equal(serializePosterWorkspace(workspace).items[0].visualId,'v');
   assert.equal('crop' in serializePosterWorkspace(workspace).items[0],false);
 });
+
+test('workspace assigns distinct IDs to imported duplicate entries',()=>{
+  const workspace=normalizePosterWorkspace({items:[{id:'same',title:'A'},{id:'same',title:'B'}]});
+  assert.equal(new Set(workspace.items.map(item=>item.id)).size,2);
+  assert.deepEqual(serializePosterWorkspace(workspace).items.map(item=>item.id),workspace.items.map(item=>item.id));
+});
