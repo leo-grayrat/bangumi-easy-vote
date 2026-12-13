@@ -1,3 +1,5 @@
+import { cleanInline } from './model.js';
+
 const SUPPORTED_PLATFORMS = new Set(['wjx', 'tencent']);
 const SUPPORTED_TYPES = new Set(['single', 'multiple', 'dropdown', 'scale', 'shortText', 'longText']);
 const SUPPORTED_EXPANSIONS = new Set(['perAnime', 'allAsOptions']);
@@ -21,16 +23,6 @@ export function sanitizeImportText(text) {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-}
-
-function cleanInline(value, fallback = '') {
-  const cleaned = String(value ?? '')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/[\r\n\u00A0\u3000\t]+/g, ' ')
-    .replace(/ {2,}/g, ' ')
-    .trim();
-
-  return cleaned || fallback;
 }
 
 function cleanEntries(project) {
@@ -83,7 +75,7 @@ function cleanQuestionTemplate(project) {
 
 function interpolate(prompt, entry, index) {
   return cleanInline(
-    prompt.replaceAll('{title}', entry.title).replaceAll('{index}', String(index + 1)),
+    prompt.replace(/\{(title|index)\}/g, (_, name) => name === 'title' ? entry.title : String(index + 1)),
   );
 }
 
