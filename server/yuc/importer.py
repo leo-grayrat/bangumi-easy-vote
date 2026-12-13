@@ -1,15 +1,15 @@
 """YUC import: parse the source once and render selected cards in process."""
 import pathlib
 import re
-import shutil
 import tempfile
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from contextlib import closing
 import json
 import os
 import sys
 import time
+from questionnaire_store import save_asset
 from .renderer import Resources, normalize_title, parse_source, render_results
 
 def validate_source(value):
@@ -47,24 +47,10 @@ def normalize_entries(body):
         result.append(entry)
     return result
 
-def basename(index, title):
-    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).rstrip(". ").strip()
-    return f"{index+1:02d}-{safe or '未命名动画'}"
-
-def image_extension(content_type, url):
-    for mime, extension in (("png",".png"),("webp",".webp"),("gif",".gif"),
-                            ("jpeg",".jpg"),("jpg",".jpg")):
-        if mime in content_type.lower():
-            return extension
-    suffix = pathlib.PurePosixPath(urlsplit(url).path).suffix.lower()
-    return suffix if suffix in {".png",".webp",".gif",".jpg",".jpeg"} else ".jpg"
-
-def import_events(root, source_url, entries):
+def import_events(root, project_id, source_url, entries):
     url = validate_source(source_url)
     season_match = re.search(r"/(20\d{4})(?:/|$)", url.path)
     season = season_match[1] if season_match else "yuc-export"
-    output = root / "exports" / season
-    output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bangumi-yuc-") as work:
         with closing(Resources(pathlib.Path(work) / "resources",
                                root / ".local" / "yuc-public-resources",source_url)) as resources:
@@ -105,14 +91,9 @@ def import_events(root, source_url, entries):
                                     raise ValueError(failure)
                                 if value["status"] != "ok":
                                     raise ValueError(value["message"])
-                                name = basename(index,title)
-                                visual = name + "-视觉图" + image_extension(value["contentType"],value["visualUrl"])
-                                card = name + "-资料卡.png"
-                                shutil.copyfile(value["visual_path"],output / visual)
-                                (output / card).write_bytes(value["png"])
-                                def asset(name):
-                                    return {"filename":name,"url":f"/exports/{quote(season)}/{quote(name)}"}
-                                result.update(status="ok",matchedTitle=title,visual=asset(visual),infoCard=asset(card))
+                                visual = save_asset(root,project_id,value["contentType"],value["visual_path"].read_bytes())
+                                card = save_asset(root,project_id,"image/png",value["png"])
+                                result.update(status="ok",matchedTitle=title,visual=visual,infoCard=card)
                             except Exception as error:
                                 result.update(status="error",matchedTitle=title,message=str(error))
                         results.append(result)
@@ -121,4 +102,4 @@ def import_events(root, source_url, entries):
                     if os.environ.get("BANGUMI_VOTE_YUC_PROFILE") == "1":
                         print("YUC_PROFILE "+json.dumps(resources.profile,ensure_ascii=False),file=sys.stderr)
             yield {"type":"complete","result":{"catalogSize":len(catalog),
-                   "outputDirectory":str(output),"results":results,"season":season}}
+                   "results":results,"season":season}}

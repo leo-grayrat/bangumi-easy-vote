@@ -1,7 +1,7 @@
 import {recentProjectId, updateProjectLinks} from '../project-context.js';
 import { applyMatchedTitle, assignImageAsset, ensureDefaultImageSelection } from '../questionnaire/model.js';
 import { selectedImageDownloadFilename } from './downloads.js';
-import { openProjectStore } from '../project-store.js';
+import { projectStore, questionnaireAssetUrl } from '../project-store.js';
 import { readYucImportEvents } from './yuc-stream.js';
 
 const YUC_SOURCE_KEY = 'bangumi-easy-vote:yuc-source-url';
@@ -25,9 +25,22 @@ const elements = {
   yucSourceUrl: document.querySelector('#yuc-source-url'),
 };
 
-let projectStore;
 let project;
-const previewUrls = new Set();
+let busy = false;
+
+async function runImageAction(action) {
+  if (busy) return;
+  busy = true;
+  elements.workspace.inert = true;
+  try {
+    await action();
+  } catch (error) {
+    setStatus(`操作失败：${error.message}`);
+  } finally {
+    busy = false;
+    elements.workspace.inert = false;
+  }
+}
 const importStatuses = new Map();
 
 function showImportStatus(entryId, status) {
@@ -42,13 +55,6 @@ function showImportStatus(entryId, status) {
 
 function setStatus(message) {
   elements.saveStatus.textContent = message;
-}
-
-function clearPreviewUrls() {
-  for (const url of previewUrls) {
-    URL.revokeObjectURL(url);
-  }
-  previewUrls.clear();
 }
 
 async function persistProject() {
@@ -85,19 +91,6 @@ function setEntryTitleInputsDisabled(disabled) {
   });
 }
 
-async function storeImageAsset(entry, kind, { blob, filename, mimeType }, { select = false } = {}) {
-  const oldAssetId = kind === 'visual' ? entry.visualAssetId : entry.infoCardAssetId;
-  const assetId = await projectStore.saveAsset({
-    animeEntryId: entry.id,
-    kind,
-    filename,
-    mimeType,
-    blob,
-  });
-  assignImageAsset(entry, kind, assetId, { select });
-  return { assetId, oldAssetId };
-}
-
 async function selectAsset(entry, kind) {
   const assetId = kind === 'visual' ? entry.visualAssetId : entry.infoCardAssetId;
   if (!assetId || entry.selectedAssetId === assetId) {
@@ -117,32 +110,25 @@ async function saveImage(entry, kind, file) {
     return;
   }
 
+  if (file.size > 25 * 1024 * 1024) {
+    setStatus('图片大小不能超过 25 MiB');
+    return;
+  }
   setStatus('正在保存图片');
-  const { assetId, oldAssetId } = await storeImageAsset(entry, kind, {
-    blob: file,
-    filename: file.name,
-    mimeType: file.type,
-  });
-  await projectStore.saveProject(project);
-
-  if (oldAssetId && oldAssetId !== assetId) {
-    await projectStore.deleteAsset(oldAssetId);
+  let previous;
+  try {
+    const asset = await projectStore.saveAsset(project.id,file);
+    previous = {...entry};
+    assignImageAsset(entry,kind,asset.id);
+    await projectStore.saveProject(project);
+  } catch (error) {
+    if (previous) Object.assign(entry,previous);
+    setStatus(`保存失败：${error.message}`);
+    return;
   }
 
   setStatus('已保存');
   await renderEntries();
-}
-
-async function fetchImageFile(asset) {
-  const response = await fetch(asset.url);
-  if (!response.ok) {
-    throw new Error(`图片读取失败：HTTP ${response.status}`);
-  }
-  const blob = await response.blob();
-  if (!blob.type.startsWith('image/')) {
-    throw new Error('服务器返回的不是图片。');
-  }
-  return { blob, filename: asset.filename, mimeType: blob.type };
 }
 
 async function downloadSelectedImages() {
@@ -154,29 +140,22 @@ async function downloadSelectedImages() {
     if (appliedDefaults) {
       await persistProject();
     }
-    const selected = await Promise.all(project.entries.map(async (entry, index) => {
-      if (!entry.selectedAssetId) return null;
-      const asset = await projectStore.loadAsset(entry.selectedAssetId);
-      if (!asset?.blob) return null;
-      return { entry, index, asset };
-    }));
-    const ready = selected.filter(Boolean);
+    const ready = project.entries.flatMap((entry,index)=>entry.selectedAssetId?[{entry,index}]:[]);
 
     for (const item of ready) {
       const link = document.createElement('a');
-      const url = URL.createObjectURL(item.asset.blob);
-      link.href = url;
-      link.download = selectedImageDownloadFilename({
+      const filename = selectedImageDownloadFilename({
         index: item.index,
         total: project.entries.length,
         title: item.entry.title,
-        sourceFilename: item.asset.filename,
+        sourceFilename: item.entry.selectedAssetId,
       });
+      link.href = questionnaireAssetUrl(project.id,item.entry.selectedAssetId)+'?'+new URLSearchParams({download:filename});
+      link.download = filename;
       link.hidden = true;
       document.body.append(link);
       link.click();
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
     }
 
     const missing = project.entries.length - ready.length;
@@ -202,7 +181,12 @@ async function importYucImages() {
   }
 
   syncEntryTitlesFromInputs();
-  await projectStore.saveProject(project);
+  try {
+    await projectStore.saveProject(project);
+  } catch (error) {
+    setStatus(`保存失败：${error.message}`);
+    return;
+  }
   elements.fetchYucImages.disabled = true;
   elements.yucSourceUrl.disabled = true;
   setEntryTitleInputsDisabled(true);
@@ -220,6 +204,7 @@ async function importYucImages() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         sourceUrl,
+        projectId: project.id,
         entries: project.entries.map((entry) => ({ entryId: entry.id, title: entry.title })),
       }),
     });
@@ -258,22 +243,16 @@ async function importYucImages() {
           errorCount += 1;
           showImportStatus(entry.id, { type: 'error', message: result.message || '图片生成失败' });
         } else {
+          const previous = {...entry};
           const titleChanged = applyMatchedTitle(entry, result.matchedTitle);
           const titleInput = elements.entryList.querySelector(
             `[data-entry-id="${CSS.escape(entry.id)}"] .image-entry-title-input`,
           );
           if (titleInput) titleInput.value = entry.title;
           try {
-            const [visual, infoCard] = await Promise.all([
-              fetchImageFile(result.visual),
-              fetchImageFile(result.infoCard),
-            ]);
-            const visualSaved = await storeImageAsset(entry, 'visual', visual);
-            const cardSaved = await storeImageAsset(entry, 'infoCard', infoCard, { select: true });
+            assignImageAsset(entry,'visual',result.visual.id);
+            assignImageAsset(entry,'infoCard',result.infoCard.id,{select:true});
             await projectStore.saveProject(project);
-            for (const assetId of [visualSaved.oldAssetId, cardSaved.oldAssetId].filter(Boolean)) {
-              await projectStore.deleteAsset(assetId);
-            }
             successCount += 1;
             showImportStatus(entry.id, {
               type: 'success',
@@ -282,9 +261,8 @@ async function importYucImages() {
                 : `已保存两张图片（${successCount} 部成功）`,
             });
           } catch (error) {
-            if (titleChanged) {
-              await projectStore.saveProject(project);
-            }
+            Object.assign(entry,previous);
+            if (titleInput) titleInput.value = entry.title;
             errorCount += 1;
             showImportStatus(entry.id, { type: 'error', message: `保存失败：${error.message}` });
           }
@@ -303,7 +281,7 @@ async function importYucImages() {
     });
 
     if (!completeResult) throw new Error('导出连接提前结束。');
-    elements.yucFetchSummary.textContent = `完成：成功 ${successCount} 部，未匹配 ${notFoundCount} 部，失败 ${errorCount} 部。原图已保存到 exports/${completeResult.season}/。`;
+    elements.yucFetchSummary.textContent = `完成：成功 ${successCount} 部，未匹配 ${notFoundCount} 部，失败 ${errorCount} 部。图片已保存，按需下载已选图片。`;
     setStatus('已保存');
     await renderEntries();
   } catch (error) {
@@ -324,8 +302,11 @@ function makeUploadControl(entry, kind) {
   const input = document.createElement('input');
   input.className = 'image-file-input';
   input.type = 'file';
-  input.accept = 'image/*';
-  input.addEventListener('change', () => void saveImage(entry, kind, input.files?.[0]));
+  input.accept = '.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.ico';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (file) void runImageAction(()=>saveImage(entry,kind,file));
+  });
   label.append(input);
   return label;
 }
@@ -346,17 +327,11 @@ async function makeImageSlot(entry, kind) {
   preview.className = `image-slot__preview image-slot__preview--${kind}`;
 
   if (assetId) {
-    const asset = await projectStore.loadAsset(assetId);
-    if (asset?.blob) {
-      const url = URL.createObjectURL(asset.blob);
-      previewUrls.add(url);
-      const image = document.createElement('img');
-      image.src = url;
-      image.alt = `${entry.title}的${SLOT_LABELS[kind]}`;
-      preview.append(image);
-    } else {
-      preview.textContent = '图片记录已丢失，请重新选择';
-    }
+    const image = document.createElement('img');
+    image.src = questionnaireAssetUrl(project.id,assetId);
+    image.alt = `${entry.title}的${SLOT_LABELS[kind]}`;
+    image.addEventListener('error',()=>{preview.textContent='图片记录已丢失，请重新选择';});
+    preview.append(image);
   } else {
     preview.textContent = kind === 'visual' ? '放入竖版视觉图' : '放入横版资料卡';
   }
@@ -374,7 +349,7 @@ async function makeImageSlot(entry, kind) {
     useButton.type = 'button';
     useButton.disabled = selected;
     useButton.textContent = selected ? '问卷使用中' : '设为问卷图片';
-    useButton.addEventListener('click', () => void selectAsset(entry, kind));
+    useButton.addEventListener('click', () => void runImageAction(()=>selectAsset(entry,kind)));
     actions.append(useButton);
   }
 
@@ -386,7 +361,8 @@ async function makeImageSlot(entry, kind) {
   slot.addEventListener('drop', (event) => {
     event.preventDefault();
     slot.classList.remove('image-slot--dragging');
-    void saveImage(entry, kind, event.dataTransfer?.files?.[0]);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void runImageAction(()=>saveImage(entry,kind,file));
   });
 
   slot.append(heading, preview, actions);
@@ -415,7 +391,7 @@ async function makeEntryCard(entry, index) {
     importStatuses.delete(entry.id);
     setStatus('尚未保存');
   });
-  titleInput.addEventListener('change', () => void saveEntryTitle(entry, titleInput));
+  titleInput.addEventListener('change', () => void saveEntryTitle(entry, titleInput).catch(error=>setStatus(`保存失败：${error.message}`)));
   titleInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') titleInput.blur();
     if (event.key === 'Escape') {
@@ -443,7 +419,6 @@ async function makeEntryCard(entry, index) {
 }
 
 async function renderEntries() {
-  clearPreviewUrls();
   elements.entryList.replaceChildren();
   elements.projectName.textContent = project.title || '未命名问卷';
   elements.entryCount.textContent = `${project.entries.length} 部`;
@@ -463,7 +438,6 @@ async function renderEntries() {
 
 async function initialize() {
   try {
-    projectStore = await openProjectStore();
     const requestedId = new URLSearchParams(window.location.search).get('project')?.trim() || '';
     const projectId = requestedId || recentProjectId();
     project = projectId ? await projectStore.loadProject(projectId) : null;
@@ -474,8 +448,11 @@ async function initialize() {
 
     updateProjectLinks(project.id);
     elements.yucSourceUrl.value = localStorage.getItem(YUC_SOURCE_KEY) || elements.yucSourceUrl.value;
-    elements.fetchYucImages.addEventListener('click', () => void importYucImages());
-    elements.downloadSelectedImages.addEventListener('click', () => void downloadSelectedImages());
+    elements.fetchYucImages.addEventListener('click', () => void runImageAction(importYucImages));
+    elements.downloadSelectedImages.addEventListener('click', () => void runImageAction(downloadSelectedImages));
+    document.querySelectorAll('[data-project-link]').forEach(link=>link.addEventListener('click',event=>{
+      if (busy) event.preventDefault();
+    }));
     const appliedDefaults = project.entries.map((entry) => ensureDefaultImageSelection(entry)).some(Boolean);
     if (appliedDefaults) {
       await persistProject();
@@ -489,9 +466,5 @@ async function initialize() {
     setStatus('载入失败');
   }
 }
-
-window.addEventListener('beforeunload', () => {
-  clearPreviewUrls();
-});
 
 void initialize();

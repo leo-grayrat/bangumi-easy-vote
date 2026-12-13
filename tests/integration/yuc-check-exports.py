@@ -9,13 +9,12 @@ failures = []
 for report_path in sorted(out.glob("20*.json")):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     season = report["season"]
-    directory = pathlib.Path("exports") / season
     cards = []
     for result in report.get("results", []):
         if result["status"] != "ok":
             continue
         try:
-            with Image.open(directory / result["infoCard"]["filename"]) as im, Image.open(directory / result["visual"]["filename"]) as orig:
+            with Image.open(pathlib.Path(result["infoCard"]["relativePath"])) as im, Image.open(pathlib.Path(result["visual"]["relativePath"])) as orig:
                 card = im.convert("RGB")
                 source = orig.convert("RGB")
                 assert abs(card.width - 2267) <= 2, card.size

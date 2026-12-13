@@ -56,6 +56,8 @@ jobs:
         with:
           name: yuc-windows-validation
           path: |
-            exports/
+            .local/questionnaire-assets/
+            !.local/questionnaire-assets/**/.*
             validation-results/
+          include-hidden-files: true
           retention-days: 7

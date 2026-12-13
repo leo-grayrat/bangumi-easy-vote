@@ -6,7 +6,7 @@ import {
   validateProject,
 } from './model.js';
 import { expandQuestions, generateImportText } from './generators.js';
-import { openProjectStore } from '../project-store.js';
+import { projectStore } from '../project-store.js';
 
 const SAVE_DELAY_MS = 250;
 
@@ -64,11 +64,11 @@ const messageElements = {
   type: elements.questionTypeMessage,
 };
 
-let projectStore;
 let state;
 let generatedText = '';
 let saveTimer = null;
 let editRevision = 0;
+let savedRevision = 0;
 let copyResetTimer = null;
 let entryActionError = '';
 
@@ -114,10 +114,12 @@ async function persistProject(revision) {
   setSaveStatus('正在保存');
   try {
     await projectStore.saveProject(state);
+    savedRevision = revision;
     rememberProjectId(state.id);
     setSaveStatus(revision === editRevision ? '已保存' : '有未保存更改');
   } catch (error) {
     setSaveStatus(`保存失败：${error.message}`);
+    throw error;
   }
 }
 
@@ -130,18 +132,14 @@ function scheduleSave() {
   }
   saveTimer = window.setTimeout(() => {
     saveTimer = null;
-    void persistProject(revision);
+    void persistProject(revision).catch(()=>{});
   }, SAVE_DELAY_MS);
 }
 
-function flushPendingSave() {
-  if (!saveTimer) {
-    return;
-  }
-
-  window.clearTimeout(saveTimer);
+async function flushPendingSave() {
+  if (saveTimer) window.clearTimeout(saveTimer);
   saveTimer = null;
-  void persistProject(editRevision);
+  if (savedRevision !== editRevision) await persistProject(editRevision);
 }
 
 function issueTarget(issue) {
@@ -584,15 +582,32 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      flushPendingSave();
+      void flushPendingSave().catch(()=>{});
     }
   });
-  window.addEventListener('beforeunload', flushPendingSave);
+  document.querySelectorAll('[data-project-link]').forEach(link=>{
+    link.addEventListener('click',async event=>{
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      try {
+        await flushPendingSave();
+        window.location.href=link.href;
+      } catch {
+        // Keep the editor open on save failure.
+      }
+    });
+  });
+  window.addEventListener('beforeunload',event=>{
+    if (savedRevision !== editRevision) {
+      void flushPendingSave().catch(()=>{});
+      event.preventDefault();
+      event.returnValue='';
+    }
+  });
 }
 
 async function initialize() {
   try {
-    projectStore = await openProjectStore();
     const requestedId = new URLSearchParams(window.location.search).get('project')?.trim() || '';
     const candidateId = requestedId || recentProjectId();
     const storedProject = candidateId ? await projectStore.loadProject(candidateId) : null;

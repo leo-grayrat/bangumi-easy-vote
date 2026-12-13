@@ -48,6 +48,10 @@ function scenario(name,run){
     try{
       await run(page);
       assert.deepEqual(errors,[]);
+    }catch(error){
+      const detail=await page.locator('#load-error').textContent().catch(()=>null);
+      if(detail) error.message+='\nWorkspace: '+detail;
+      throw error;
     }finally{
       await context.close();
     }
@@ -250,6 +254,31 @@ scenario("local font upload loads a real font and exports its filename",async pa
   const exported=JSON.parse(await readFile(await json.path(),'utf8'));
   assert.equal(exported.style.fontFamilies.headerTitle,family);
   assert.deepEqual(exported.style.fontSources.headerTitle,{filename});
+});
+
+scenario("questionnaire images use one disk asset and survive reload",async page=>{
+  await page.goto(origin+'/index.html?project=browser-images');
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  await page.locator('#bulk-titles').fill('Test anime');
+  await page.locator('#add-titles').click();
+  await page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'图片',exact:true}).click();
+  await page.locator('#image-workspace').waitFor({state:'visible'});
+  const slot=page.locator('.image-slot[data-kind=visual]');
+  const png=Buffer.from(await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=10;c.height=10;
+    return c.toDataURL().split(',')[1];
+  }),'base64');
+  await slot.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
+  await slot.locator('img').waitFor();
+  const url=await slot.locator('img').getAttribute('src');
+  assert.match(url,/^\/api\/questionnaire\/projects\/browser-images\/assets\//);
+  await page.reload();
+  await page.locator('#image-workspace').waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('.image-slot[data-kind=visual] img')?.naturalWidth===10);
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download-selected-images').click()]);
+  assert.deepEqual(await readFile(await download.path()),png);
+  assert.equal(download.suggestedFilename(),'01-Test anime.png');
+  assert.equal(await page.evaluate(async()=>(await indexedDB.databases()).length),0);
 });
 
 scenario("workspace navigation preserves project identity",async page=>{
