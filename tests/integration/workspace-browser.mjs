@@ -300,6 +300,43 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   assert.ok(recovered>2.9,'failed visual save must remain available for retry');
 });
 
+scenario("TMDB image download stays bound to the selected entry",async page=>{
+  await openPoster(page,"browser-tmdb");
+  const png=Buffer.from(await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=10;c.height=10;
+    return c.toDataURL().split(',')[1];
+  }),'base64');
+  let releaseDownload;
+  const downloadGate=new Promise(resolve=>{releaseDownload=resolve;});
+  await page.route('**/api/tmdb/assets',route=>route.fulfill({json:{
+    series:{id:1,name:'A'},backdrops:[{filePath:'/a.png',width:10,height:10}],
+  }}));
+  await page.route('**/api/tmdb/image?**',async route=>{
+    if(new URL(route.request().url()).searchParams.get('size')==='original') await downloadGate;
+    await route.fulfill({contentType:'image/png',body:png});
+  });
+  try{
+    await page.evaluate(async()=>{
+      const {createTmdbPicker}=await import('/src/poster/tmdb-picker.js');
+      window.tmdbApplied=[];
+      window.testPicker=createTmdbPicker({onUseImage:async item=>{window.tmdbApplied.push(item.title);}});
+      await window.testPicker.open({title:'A',providerIds:{tmdb:1}});
+    });
+    const dialog=page.locator('.poster-tmdb-dialog').last();
+    await dialog.locator('[data-tmdb-action=image]').click();
+    await dialog.getByRole('button',{name:'关闭',exact:true}).waitFor();
+    assert.ok(await dialog.getByRole('button',{name:'关闭',exact:true}).isDisabled());
+    await page.keyboard.press('Escape');
+    assert.ok(await dialog.isVisible());
+    await page.evaluate(async()=>{await window.testPicker.open({title:'B',providerIds:{tmdb:2}});});
+    releaseDownload();
+    await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(()=>window.tmdbApplied),['A']);
+  }finally{
+    releaseDownload();
+  }
+});
+
 scenario("local font upload loads a real font and exports its filename",async page=>{
   await openPoster(page,"browser-font");
   let fontPath=process.env.BANGUMI_VOTE_TEST_FONT;
