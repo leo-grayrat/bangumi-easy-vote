@@ -68,7 +68,8 @@ async function openPoster(page,scope=''){
 
 scenario("six ranking modes preserve independent saved titles and thresholds",async page=>{
   await openPoster(page,"browser-modes");
-  const modeSelect=page.locator('#poster-mode');
+  assert.equal(await page.locator('#poster-mode').count(),0);
+  assert.equal(await page.locator('[data-poster-mode]').count(),6);
   const title=page.locator('#poster-title');
   await title.fill('Saved red title');
   await page.locator('#threshold-up').fill('0.9');
@@ -76,9 +77,10 @@ scenario("six ranking modes preserve independent saved titles and thresholds",as
   for(const mode of modes){
     await page.locator('#load-'+mode+'-sample').click();
     await page.waitForFunction(mode=>{
-      const select=document.querySelector('#poster-mode');
-      return select.value===mode&&!select.disabled;
+      const button=document.querySelector('[data-poster-mode="'+mode+'"]');
+      return button.getAttribute('aria-pressed')==='true'&&!button.disabled&&!document.querySelector('#poster-workspace').inert;
     },mode);
+    assert.equal(await page.locator('[data-poster-mode][aria-pressed=true]').count(),1,mode);
     assert.equal(await page.locator('.poster-entry-card').count(),10,mode);
     if(mode==='favorite'){
       assert.ok(await page.getByText('TOP5 人数',{exact:true}).first().isVisible());
@@ -95,10 +97,10 @@ scenario("six ranking modes preserve independent saved titles and thresholds",as
   }
   assert.equal(await title.inputValue(),'Saved red title');
   assert.equal(await page.locator('#threshold-up').inputValue(),'0.9');
-  await modeSelect.selectOption('favorite');
-  await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='favorite'&&!document.querySelector('#poster-mode').disabled);
-  await modeSelect.selectOption('red');
-  await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='red'&&!document.querySelector('#poster-mode').disabled);
+  await page.locator('#load-favorite-sample').click();
+  await page.waitForFunction(()=>document.querySelector('[data-poster-mode="favorite"]').getAttribute('aria-pressed')==='true'&&!document.querySelector('#poster-workspace').inert);
+  await page.locator('#load-red-sample').click();
+  await page.waitForFunction(()=>document.querySelector('[data-poster-mode="red"]').getAttribute('aria-pressed')==='true'&&!document.querySelector('#poster-workspace').inert);
 });
 
 scenario("renderer places rank differences and matching arrows in their own rows",async page=>{
@@ -323,7 +325,7 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   assert.equal(other.items[0].visualId,persisted.items[0].visualId);
   assert.deepEqual(await page.evaluate(async()=> (await (await fetch('/api/poster/state?mode=red')).json()).project),persisted);
   await page.locator('#load-red-sample').click();
-  await page.waitForFunction(()=>document.querySelector('#poster-mode').value==='red'&&!document.querySelector('#poster-mode').disabled);
+  await page.waitForFunction(()=>document.querySelector('[data-poster-mode="red"]').getAttribute('aria-pressed')==='true'&&!document.querySelector('#poster-workspace').inert);
   await page.locator('[data-item-id=crop-test]').getByRole('button',{name:'调整裁切'}).click();
   await page.waitForFunction(()=>!document.querySelector('#crop-zoom').disabled);
   assert.ok(Number(await page.locator('#crop-zoom').inputValue())>1.9);
