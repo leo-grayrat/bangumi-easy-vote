@@ -105,6 +105,7 @@ jobs:
           ordered = sorted(candidates.items(), key=priority)
           print(f"Historical survey candidates: {len(ordered)}")
           native_tag = None
+          historical_vid = None
           for index, (vid, name) in enumerate(ordered[:10], start=1):
               detail = call("1000001", vid=vid, get_questions=True, get_items=False, showtitle=True)
               fields = collections.Counter()
@@ -136,6 +137,7 @@ jobs:
                           escaped[field] += len(images(html.unescape(value)))
               direct = {field: count for field, count in fields.items() if count}
               if direct or escaped:
+                  historical_vid = vid
                   print(f"Historical match {index}: animation-related={not priority((vid, name))[0]}, "
                         f"questions={len(historical_questions)}, image tags by field={direct}, escaped={dict(escaped)}")
                   break
@@ -165,6 +167,29 @@ jobs:
           detail = call("1000001", vid=draft_vid, get_questions=True, get_items=True, get_exts=True, showtitle=True)
           if not detail:
               raise SystemExit("Could not read the test draft.")
+          def format_summary(data):
+              counts = collections.Counter()
+              for question in questions(data):
+                  for field in ("q_title", "prompt"):
+                      value = question.get(field)
+                      if not isinstance(value, str):
+                          continue
+                      for attrs in images(value):
+                          allowed = {"src", "data-src", "data-original", "data-url", "alt", "style",
+                                     "width", "height", "class", "loading", "data-lazy-src", "srcset"}
+                          keys = ",".join(sorted(key if key in allowed else "other" for key in attrs))
+                          counts[f"{field}[{keys}]"] += 1
+              return dict(counts)
+
+          for sample, vid in (("test draft", draft_vid), ("historical survey", historical_vid)):
+              if vid is None:
+                  continue
+              for setting in (False, True, None):
+                  options = {"showtitle": setting} if setting is not None else {}
+                  sample_data = call("1000001", vid=vid, get_questions=True, get_items=False, get_exts=True, **options)
+                  print(f"Title format probe {sample} showtitle={setting}: {format_summary(sample_data)}")
+                  time.sleep(0.35)
+
           for question in questions(detail):
               for field, value in question.items():
                   if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
@@ -234,6 +259,8 @@ jobs:
               match = re.fullmatch(r"/(?:m|vm|jq)/([A-Za-z0-9_-]+)\\.aspx", short_path)
               if shortened.get("success") is True and match and not match[1].isdigit():
                   short_id = match[1]
+              path_type = "preview" if match else "short redirect" if re.fullmatch(r"/[A-Za-z0-9_-]+", short_path) else "other"
+              print(f"Short link response: success={shortened.get('success') is True}, path type={path_type}")
               print(f"Short link mapped to usable preview ID: {bool(match and not match[1].isdigit())}")
           except (OSError, ValueError, TypeError) as error:
               print(f"Short link: {type(error).__name__}")
