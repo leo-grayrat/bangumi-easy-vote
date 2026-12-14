@@ -6,6 +6,12 @@ import {
   validateProject,
 } from './model.js';
 import { expandQuestions, generateImportText } from './generators.js';
+import {
+  checkWjxDraftSupport,
+  createWjxDraft,
+  readWjxCredential,
+  saveWjxCredential,
+} from './wjx-client.js';
 import { projectStore } from '../project-store.js';
 
 const SAVE_DELAY_MS = 250;
@@ -14,7 +20,9 @@ const elements = {
   addTitles: document.querySelector('#add-titles'),
   bulkTitles: document.querySelector('#bulk-titles'),
   clearEntries: document.querySelector('#clear-entries'),
+  clearWjxCredential: document.querySelector('#clear-wjx-credential'),
   copyText: document.querySelector('#copy-text'),
+  createWjxDraft: document.querySelector('#create-wjx-draft'),
   downloadText: document.querySelector('#download-text'),
   editorWorkspace: document.querySelector('#editor-workspace'),
   entriesMessage: document.querySelector('#entries-message'),
@@ -25,6 +33,7 @@ const elements = {
   expansionMessage: document.querySelector('#expansion-message'),
   generatedText: document.querySelector('#generated-text'),
   loadError: document.querySelector('#load-error'),
+  openImagesWorkspace: document.querySelector('#open-images-workspace'),
   options: document.querySelector('#question-options'),
   optionsField: document.querySelector('#question-options-field'),
   optionsMessage: document.querySelector('#question-options-message'),
@@ -44,12 +53,25 @@ const elements = {
   questionTypeLabel: document.querySelector('#question-type-label'),
   questionTypeMessage: document.querySelector('#question-type-message'),
   saveStatus: document.querySelector('#save-status'),
+  saveWjxCredential: document.querySelector('#save-wjx-credential'),
   scaleFields: document.querySelector('#scale-fields'),
   scaleMax: document.querySelector('#scale-max'),
   scaleMaxLabel: document.querySelector('#scale-max-label'),
   scaleMessage: document.querySelector('#scale-message'),
   scaleMin: document.querySelector('#scale-min'),
   scaleMinLabel: document.querySelector('#scale-min-label'),
+  wjxCredential: document.querySelector('#wjx-credential'),
+  wjxCredentialDetails: document.querySelector('#wjx-credential-details'),
+  wjxCredentialHint: document.querySelector('#wjx-credential-hint'),
+  wjxDraftMessage: document.querySelector('#wjx-draft-message'),
+  wjxDraftPanel: document.querySelector('#wjx-draft-panel'),
+  wjxDraftProgress: document.querySelector('#wjx-draft-progress'),
+  wjxDraftResult: document.querySelector('#wjx-draft-result'),
+  wjxDraftResultText: document.querySelector('#wjx-draft-result-text'),
+  wjxDraftSummary: document.querySelector('#wjx-draft-summary'),
+  wjxEditLink: document.querySelector('#wjx-edit-link'),
+  wjxFillLink: document.querySelector('#wjx-fill-link'),
+  wjxImageCoverage: document.querySelector('#wjx-image-coverage'),
 };
 
 const messageElements = {
@@ -71,6 +93,9 @@ let editRevision = 0;
 let savedRevision = 0;
 let copyResetTimer = null;
 let entryActionError = '';
+let creatingDraft = false;
+let wjxDraftError = '';
+let failedDraftEntryId = '';
 
 function createProjectId() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -142,6 +167,15 @@ async function flushPendingSave() {
   if (savedRevision !== editRevision) await persistProject(editRevision);
 }
 
+function clearDraftFeedback() {
+  wjxDraftError = '';
+  failedDraftEntryId = '';
+  if (elements.wjxDraftResult) {
+    elements.wjxDraftResult.hidden = true;
+    elements.wjxDraftResult.classList.remove('wjx-draft__result--warning');
+  }
+}
+
 function issueTarget(issue) {
   switch (issue.code) {
     case 'blank-project-title':
@@ -195,10 +229,15 @@ function resetInvalidState() {
   controls.forEach((control) => control.setAttribute('aria-invalid', 'false'));
 }
 
+function findEntryInput(entryId) {
+  if (!entryId) return null;
+  return elements.entryList.querySelector(`[data-entry-id="${CSS.escape(entryId)}"] .bgm-input`);
+}
+
 function markTargetInvalid(target, issue) {
   const controlsByTarget = {
     entries: issue.entryId
-      ? [elements.entryList.querySelector(`[data-entry-id="${CSS.escape(issue.entryId)}"] .bgm-input`)]
+      ? [findEntryInput(issue.entryId)]
       : [...elements.entryList.querySelectorAll('.entry-row .bgm-input')],
     expansion: [elements.expansion],
     options: [elements.options],
@@ -229,6 +268,9 @@ function renderValidation(validation, generatorError) {
     grouped.get(issueTarget(issue)).warnings.push(issue.message);
   });
 
+  if (failedDraftEntryId) {
+    findEntryInput(failedDraftEntryId)?.setAttribute('aria-invalid', 'true');
+  }
   if (entryActionError) {
     grouped.get('entries').errors.unshift(entryActionError);
   }
@@ -239,6 +281,31 @@ function renderValidation(validation, generatorError) {
   for (const [target, messages] of grouped) {
     setFieldMessage(messageElements[target], messages.errors, messages.warnings);
   }
+}
+
+function renderWjxDraftPanel(validation) {
+  if (!elements.wjxDraftPanel) return;
+  const support = checkWjxDraftSupport(state);
+  elements.wjxDraftPanel.hidden = !support.visible;
+  if (!support.visible) return;
+
+  elements.wjxImageCoverage.textContent = `${support.withImageCount}/${support.totalEntries} 配图`;
+
+  const errors = [];
+  const warnings = [];
+  if (wjxDraftError) {
+    errors.push(wjxDraftError);
+  } else if (!support.supported && support.reason) {
+    warnings.push(support.reason);
+  } else if (support.totalEntries > 0 && support.withImageCount === 0) {
+    warnings.push('当前尚未为动画选择图片；可直接建纯文字草稿，或先前往“图片”页获取视觉图与资料卡。');
+  } else if (support.missingImageCount > 0) {
+    warnings.push(`有 ${support.missingImageCount} 部动画尚未设置配图，对应题目将以纯文字生成。`);
+  }
+
+  setFieldMessage(elements.wjxDraftMessage, errors, warnings);
+  elements.createWjxDraft.disabled =
+    creatingDraft || validation.errors.length > 0 || !support.supported;
 }
 
 function questionTypeName(type) {
@@ -254,13 +321,14 @@ function questionTypeName(type) {
 }
 
 function questionMeta(question) {
+  const imageSuffix = question.selectedAssetId ? ' · 已选配图' : '';
   if (question.type === 'scale') {
-    return `${questionTypeName(question.type)} · ${question.scale.min}–${question.scale.max}`;
+    return `${questionTypeName(question.type)} · ${question.scale.min}–${question.scale.max}${imageSuffix}`;
   }
   if (['single', 'multiple', 'dropdown'].includes(question.type)) {
-    return `${questionTypeName(question.type)} · ${question.options.length} 个选项`;
+    return `${questionTypeName(question.type)} · ${question.options.length} 个选项${imageSuffix}`;
   }
-  return questionTypeName(question.type);
+  return `${questionTypeName(question.type)}${imageSuffix}`;
 }
 
 function renderQuestionPreview(questions) {
@@ -300,10 +368,11 @@ function renderOutput() {
   elements.generatedText.value = generatedText;
   const blocked = validation.errors.length > 0 || Boolean(generatorError) || !generatedText;
   elements.generatedText.setAttribute('aria-invalid', String(blocked));
-  elements.copyText.disabled = blocked;
-  elements.downloadText.disabled = blocked;
+  elements.copyText.disabled = blocked || creatingDraft;
+  elements.downloadText.disabled = blocked || creatingDraft;
   renderQuestionPreview(questions);
   renderValidation(validation, generatorError);
+  renderWjxDraftPanel(validation);
 }
 
 function makeEntryButton(label, disabled, onClick) {
@@ -325,6 +394,7 @@ function moveEntry(index, offset) {
   [state.entries[index], state.entries[target]] = [state.entries[target], state.entries[index]];
   syncEntryOrder();
   entryActionError = '';
+  clearDraftFeedback();
   renderEntries();
   renderOutput();
   scheduleSave();
@@ -334,6 +404,7 @@ function removeEntry(index) {
   state.entries.splice(index, 1);
   syncEntryOrder();
   entryActionError = '';
+  clearDraftFeedback();
   renderEntries();
   renderOutput();
   scheduleSave();
@@ -356,10 +427,12 @@ function makeEntryRow(entry, index) {
   input.className = 'bgm-input';
   input.type = 'text';
   input.value = entry.title;
+  input.disabled = creatingDraft;
   input.setAttribute('aria-label', `第 ${index + 1} 部动画标题`);
   input.addEventListener('input', (event) => {
     entry.title = event.currentTarget.value;
     entryActionError = '';
+    clearDraftFeedback();
     renderOutput();
     scheduleSave();
   });
@@ -369,9 +442,9 @@ function makeEntryRow(entry, index) {
   const actions = document.createElement('div');
   actions.className = 'entry-row__actions';
   actions.append(
-    makeEntryButton('上移', index === 0, () => moveEntry(index, -1)),
-    makeEntryButton('下移', index === state.entries.length - 1, () => moveEntry(index, 1)),
-    makeEntryButton('删除', false, () => removeEntry(index)),
+    makeEntryButton('上移', creatingDraft || index === 0, () => moveEntry(index, -1)),
+    makeEntryButton('下移', creatingDraft || index === state.entries.length - 1, () => moveEntry(index, 1)),
+    makeEntryButton('删除', creatingDraft, () => removeEntry(index)),
   );
 
   row.append(title, actions);
@@ -381,7 +454,7 @@ function makeEntryRow(entry, index) {
 function renderEntries() {
   elements.entryList.replaceChildren();
   elements.entryCount.textContent = `${state.entries.length} 部`;
-  elements.clearEntries.disabled = state.entries.length === 0;
+  elements.clearEntries.disabled = creatingDraft || state.entries.length === 0;
 
   if (state.entries.length === 0) {
     const empty = document.createElement('p');
@@ -396,6 +469,31 @@ function renderEntries() {
   });
 }
 
+function setEditorInputsLocked(locked) {
+  const controls = [
+    elements.projectTitle,
+    elements.platform,
+    elements.projectDescription,
+    elements.expansion,
+    elements.questionType,
+    elements.prompt,
+    elements.options,
+    elements.scaleMin,
+    elements.scaleMax,
+    elements.scaleMinLabel,
+    elements.scaleMaxLabel,
+    elements.bulkTitles,
+    elements.addTitles,
+    elements.wjxCredential,
+    elements.saveWjxCredential,
+    elements.clearWjxCredential,
+  ];
+  controls.filter(Boolean).forEach((control) => {
+    control.disabled = locked;
+  });
+  renderEntries();
+}
+
 function renderRelevantTemplateFields() {
   const type = state.questionTemplate.type;
   const isChoice = ['single', 'multiple', 'dropdown'].includes(type);
@@ -404,6 +502,15 @@ function renderRelevantTemplateFields() {
   elements.expansionLabel.textContent = selectedLabel(elements.expansion);
   elements.questionTypeLabel.textContent = selectedLabel(elements.questionType);
   elements.platformLabel.textContent = selectedLabel(elements.platform);
+}
+
+function renderWjxCredentialState() {
+  if (!elements.wjxCredential) return;
+  const saved = readWjxCredential();
+  elements.wjxCredential.value = saved;
+  if (elements.wjxCredentialDetails) {
+    elements.wjxCredentialDetails.open = !saved;
+  }
 }
 
 function renderProject() {
@@ -419,6 +526,7 @@ function renderProject() {
   elements.scaleMinLabel.value = state.questionTemplate.scale.minLabel;
   elements.scaleMaxLabel.value = state.questionTemplate.scale.maxLabel;
 
+  renderWjxCredentialState();
   renderRelevantTemplateFields();
   renderEntries();
   renderOutput();
@@ -438,6 +546,7 @@ function addTitles() {
   );
   elements.bulkTitles.value = '';
   entryActionError = '';
+  clearDraftFeedback();
   renderEntries();
   renderOutput();
   scheduleSave();
@@ -450,6 +559,7 @@ function clearEntries() {
 
   state.entries = [];
   entryActionError = '';
+  clearDraftFeedback();
   renderEntries();
   renderOutput();
   scheduleSave();
@@ -499,9 +609,114 @@ async function copyText() {
   }
 }
 
+function showDraftResultCard({ text, editUrl, fillUrl = '', warning = false }) {
+  elements.wjxDraftResultText.textContent = text;
+  elements.wjxEditLink.href = editUrl;
+  if (fillUrl) {
+    elements.wjxFillLink.href = fillUrl;
+    elements.wjxFillLink.hidden = false;
+  } else {
+    elements.wjxFillLink.hidden = true;
+    elements.wjxFillLink.removeAttribute('href');
+  }
+  elements.wjxDraftResult.classList.toggle('wjx-draft__result--warning', warning);
+  elements.wjxDraftResult.hidden = false;
+}
+
+async function generateWjxDraft() {
+  if (creatingDraft) return;
+  const validation = validateProject(state);
+  const support = checkWjxDraftSupport(state);
+  if (validation.errors.length > 0 || !support.supported) {
+    renderOutput();
+    return;
+  }
+
+  clearDraftFeedback();
+  creatingDraft = true;
+  setEditorInputsLocked(true);
+  renderOutput();
+  elements.wjxDraftProgress.max = Math.max(1, support.withImageCount + 2);
+  elements.wjxDraftProgress.value = 0;
+  elements.wjxDraftProgress.hidden = false;
+  elements.wjxDraftSummary.textContent = '正在保存本地项目并检查问卷星权限……';
+
+  try {
+    await flushPendingSave();
+    const revision = projectStore.projectRevision(state.id);
+    const result = await createWjxDraft({
+      projectId: state.id,
+      revision,
+      credential: elements.wjxCredential?.value ?? '',
+      onEvent: (event) => {
+        if (event.type === 'preflight') {
+          elements.wjxDraftProgress.max = Math.max(1, event.imageCount + 2);
+          elements.wjxDraftProgress.value = 0;
+          elements.wjxDraftSummary.textContent = event.imageCount > 0
+            ? `鉴权通过，准备上传 ${event.imageCount} 道题目的已选配图……`
+            : '鉴权通过，当前无配图，准备创建问卷草稿……';
+        } else if (event.type === 'upload-start') {
+          elements.wjxDraftSummary.textContent =
+            `正在上传配图 ${event.index}/${event.total}（第 ${event.ordinal} 题：《${event.animeTitle}》）……`;
+        } else if (event.type === 'upload-ok') {
+          elements.wjxDraftProgress.value = event.index;
+        } else if (event.type === 'creating') {
+          elements.wjxDraftProgress.value = Math.max(
+            elements.wjxDraftProgress.value,
+            elements.wjxDraftProgress.max - 2,
+          );
+          elements.wjxDraftSummary.textContent =
+            `正在向问卷星提交未发布草稿（共 ${event.totalQuestions} 题）……`;
+        } else if (event.type === 'verifying') {
+          elements.wjxDraftProgress.value = Math.max(
+            elements.wjxDraftProgress.value,
+            elements.wjxDraftProgress.max - 1,
+          );
+          elements.wjxDraftSummary.textContent =
+            `草稿 #${event.vid} 已创建，正在读回核对题数、选项与图片地址……`;
+        }
+      },
+    });
+
+    elements.wjxDraftProgress.hidden = true;
+    elements.wjxDraftSummary.textContent = '';
+    showDraftResultCard({
+      text: `未发布草稿 #${result.vid} 已生成并通过读回核验（共 ${result.questionCount} 题，其中 ${result.imageCount} 题带图）。请在已登录问卷星的浏览器中打开后台检查与发布。`,
+      editUrl: result.editUrl,
+      fillUrl: result.fillUrl || '',
+      warning: false,
+    });
+  } catch (error) {
+    elements.wjxDraftProgress.hidden = true;
+    elements.wjxDraftSummary.textContent = '';
+    wjxDraftError = error.message;
+    failedDraftEntryId = error.entryId || '';
+    if (error.editUrl && error.vid) {
+      showDraftResultCard({
+        text: `草稿 #${error.vid} 已提交到问卷星，但自动读回核验未通过；请前往问卷星后台检查或删除该草稿。`,
+        editUrl: error.editUrl,
+        warning: true,
+      });
+    }
+    if (error.stage === 'auth-preflight' && elements.wjxCredentialDetails) {
+      elements.wjxCredentialDetails.open = true;
+    }
+  } finally {
+    creatingDraft = false;
+    setEditorInputsLocked(false);
+    renderOutput();
+    if (failedDraftEntryId) {
+      const targetInput = findEntryInput(failedDraftEntryId);
+      targetInput?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      targetInput?.focus?.({ preventScroll: true });
+    }
+  }
+}
+
 function updateProject(mutator, { renderRelevant = false } = {}) {
   mutator();
   entryActionError = '';
+  clearDraftFeedback();
   if (renderRelevant) {
     renderRelevantTemplateFields();
   }
@@ -514,6 +729,21 @@ function bindEvents() {
   elements.clearEntries.addEventListener('click', clearEntries);
   elements.copyText.addEventListener('click', () => void copyText());
   elements.downloadText.addEventListener('click', downloadText);
+  elements.createWjxDraft?.addEventListener('click', () => void generateWjxDraft());
+
+  elements.saveWjxCredential?.addEventListener('click', () => {
+    const value = elements.wjxCredential.value;
+    saveWjxCredential(value);
+    elements.wjxCredentialHint.textContent = value.trim()
+      ? '问卷星 API Key 已保存在本机浏览器。'
+      : '本地凭据已清空；将尝试使用服务器环境变量 WJX_API_KEY。';
+  });
+  elements.clearWjxCredential?.addEventListener('click', () => {
+    elements.wjxCredential.value = '';
+    saveWjxCredential('');
+    elements.wjxCredentialHint.textContent =
+      '已清除本机保存的 API Key；仅保存在当前浏览器 localStorage。';
+  });
 
   elements.projectTitle.addEventListener('input', (event) => {
     updateProject(() => {
@@ -588,6 +818,10 @@ function bindEvents() {
   document.querySelectorAll('[data-project-link]').forEach(link=>{
     link.addEventListener('click',async event=>{
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (creatingDraft) {
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       try {
         await flushPendingSave();
@@ -598,7 +832,7 @@ function bindEvents() {
     });
   });
   window.addEventListener('beforeunload',event=>{
-    if (savedRevision !== editRevision) {
+    if (creatingDraft || savedRevision !== editRevision) {
       void flushPendingSave().catch(()=>{});
       event.preventDefault();
       event.returnValue='';
