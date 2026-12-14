@@ -473,6 +473,42 @@ scenario("questionnaire images use one disk asset and survive reload",async page
   assert.equal(await page.evaluate(async()=>(await indexedDB.databases()).length),0);
 });
 
+scenario("image title navigation waits for the latest save and stays on failure",async page=>{
+  await page.goto(origin+'/index.html?project=browser-title-save');
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  await page.locator('#bulk-titles').fill('Original');
+  await page.locator('#add-titles').click();
+  await page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'图片',exact:true}).click();
+  await page.locator('#image-workspace').waitFor({state:'visible'});
+  const input=page.locator('.image-entry-title-input');
+  const link=page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'题目',exact:true});
+  let release,started;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const firstStarted=new Promise(resolve=>{started=resolve;});
+  let attempt=0;
+  await page.route('**/api/questionnaire/projects/browser-title-save',async route=>{
+    if(route.request().method()!=='PUT') return route.continue();
+    attempt+=1;
+    if(attempt===1){
+      started();
+      await gate;
+      return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'test failure'})});
+    }
+    await route.continue();
+  });
+  await input.fill('Latest title');
+  await link.click();
+  await firstStarted;
+  assert.equal(new URL(page.url()).pathname,'/images.html');
+  release();
+  await page.waitForFunction(()=>document.querySelector('#save-status').textContent.includes('test failure')&&!document.querySelector('#image-workspace').inert);
+  assert.equal(await input.inputValue(),'Latest title');
+  await link.click();
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  const saved=await page.evaluate(async()=> (await (await fetch('/api/questionnaire/projects/browser-title-save')).json()).project.entries[0].title);
+  assert.equal(saved,'Latest title');
+});
+
 scenario("workspace navigation preserves project identity",async page=>{
   await page.goto(origin+'/index.html?project=browser-navigation');
   await page.locator('#editor-workspace').waitFor({state:'visible'});
