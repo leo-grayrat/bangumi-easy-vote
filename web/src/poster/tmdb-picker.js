@@ -45,6 +45,8 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   let currentItem = null;
   let busy = false;
+  let activeRequest = null;
+  let applyingImage = false;
 
   const dialog = element('dialog', 'poster-tmdb-dialog');
   const card = element('div', 'poster-tmdb-card');
@@ -54,7 +56,7 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
   const subtitle = element('p', 'poster-section-note', '先确认作品，再从系列图片或最近剧集剧照中挑一张。');
   headingText.append(title, subtitle);
   const close = button('关闭');
-  close.addEventListener('click', () => dialog.close());
+  close.addEventListener('click', closePicker);
   heading.append(headingText, close);
 
   const credentialBox = element('div', 'poster-tmdb-credential');
@@ -110,6 +112,10 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   card.append(heading, credentialBox, searchRow, status, searchResults, assets, attribution);
   dialog.append(card);
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closePicker();
+  });
   document.body.append(dialog);
 
   function setStatus(message, error = false) {
@@ -124,8 +130,33 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
   function setBusy(value) {
     busy = value;
     searchButton.disabled = value;
-    close.disabled = value;
+    close.disabled = applyingImage;
     dialog.querySelectorAll('[data-tmdb-action]').forEach((node) => { node.disabled = value; });
+  }
+
+  function startRequest() {
+    const request = new AbortController();
+    activeRequest = request;
+    setBusy(true);
+    return request;
+  }
+
+  function requestFetch(request) {
+    return (url, init) => fetch(url, {...init, signal: request.signal});
+  }
+
+  function finishRequest(request) {
+    if (activeRequest !== request) return;
+    activeRequest = null;
+    setBusy(false);
+  }
+
+  function closePicker() {
+    if (applyingImage) return;
+    activeRequest?.abort();
+    activeRequest = null;
+    setBusy(false);
+    dialog.close();
   }
 
   async function search(query = searchInput.value) {
@@ -135,18 +166,19 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
       setStatus('请输入要搜索的标题。', true);
       return;
     }
-    setBusy(true);
+    const request = startRequest();
     setStatus(`正在搜索“${normalized}”…`);
     searchResults.replaceChildren();
     assets.replaceChildren();
     try {
-      const results = await searchTmdb(normalized, credential());
+      const results = await searchTmdb(normalized, credential(), requestFetch(request));
+      if (request.signal.aborted) return;
       renderSearchResults(results);
       setStatus(results.length ? `找到 ${results.length} 个候选；请选择正确作品。` : '没有找到候选，可以换一个标题或原文名再试。', !results.length);
     } catch (error) {
-      setStatus(`TMDB 搜索失败：${error.message}`, true);
+      if (!request.signal.aborted) setStatus(`TMDB 搜索失败：${error.message}`, true);
     } finally {
-      setBusy(false);
+      finishRequest(request);
     }
   }
 
@@ -185,19 +217,20 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   async function loadAssets(seriesId) {
     if (busy) return;
-    setBusy(true);
+    const request = startRequest();
     setStatus('正在读取 TMDB 图片和最近剧集…');
     searchResults.replaceChildren();
     assets.replaceChildren();
     try {
-      const data = await loadTmdbAssets(seriesId, credential());
+      const data = await loadTmdbAssets(seriesId, credential(), requestFetch(request));
+      if (request.signal.aborted) return;
       renderAssets(data);
       const name = data.series?.name || `TMDB #${seriesId}`;
       setStatus(`已匹配：${name}。点击任意图片即可作为视觉图并进入裁切。`);
     } catch (error) {
-      setStatus(`TMDB 图片读取失败：${error.message}`, true);
+      if (!request.signal.aborted) setStatus(`TMDB 图片读取失败：${error.message}`, true);
     } finally {
-      setBusy(false);
+      finishRequest(request);
     }
   }
 
@@ -267,17 +300,26 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   async function useImage(asset, filename, label) {
     if (!currentItem || busy) return;
-    setBusy(true);
-    setStatus('正在下载原图并导入海报…');
+    const item = currentItem;
+    const request = startRequest();
+    setStatus('正在下载原图…');
     try {
-      const file = await fetchTmdbImageFile(asset.filePath, filename);
-      await onUseImage(currentItem, file, {label, source:'tmdb'});
-      setStatus('图片已导入。');
-      dialog.close();
+      const file = await fetchTmdbImageFile(asset.filePath, filename, {fetchImpl: requestFetch(request)});
+      if (request.signal.aborted) return;
+      applyingImage = true;
+      close.disabled = true;
+      try {
+        setStatus('正在导入海报…');
+        await onUseImage(item, file, {label, source:'tmdb'});
+        setStatus('图片已导入。');
+        dialog.close();
+      } finally {
+        applyingImage = false;
+      }
     } catch (error) {
-      setStatus(`图片导入失败：${error.message}`, true);
+      if (!request.signal.aborted) setStatus(`图片导入失败：${error.message}`, true);
     } finally {
-      setBusy(false);
+      finishRequest(request);
     }
   }
 
@@ -291,6 +333,7 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
 
   return {
     async open(item) {
+      if (busy) return;
       currentItem = item;
       credentialInput.value = readTmdbCredential();
       searchInput.value = item?.title || '';
@@ -303,7 +346,7 @@ export function createTmdbPicker({onUseImage, onMappingChange} = {}) {
       else await search(searchInput.value);
     },
     close() {
-      dialog.close();
+      closePicker();
     },
   };
 }

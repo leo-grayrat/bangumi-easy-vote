@@ -356,6 +356,72 @@ scenario("crop geometry, visual library and exported PNG/JSON survive reload",as
   assert.ok(recovered>2.9,'failed visual save must remain available for retry');
 });
 
+scenario("TMDB download can be cancelled without affecting another entry",async page=>{
+  await openPoster(page,"browser-tmdb");
+  const png=Buffer.from(await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=10;c.height=10;
+    return c.toDataURL().split(',')[1];
+  }),'base64');
+  let releaseDownload;
+  const downloadGate=new Promise(resolve=>{releaseDownload=resolve;});
+  await page.route('**/api/tmdb/assets',route=>{
+    const id=route.request().postDataJSON().seriesId;
+    return route.fulfill({json:{
+      series:{id,name:id===1?'A':'B'},backdrops:[{filePath:id===1?'/a.png':'/b.png',width:10,height:10}],
+    }});
+  });
+  let failB=true;
+  await page.route('**/api/tmdb/image?**',async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get('size')==='original'&&params.get('path')==='/a.png'){
+      await downloadGate;
+      // Closing the dialog may already have aborted this intercepted request.
+      await route.fulfill({contentType:'image/png',body:png}).catch(()=>{});
+      return;
+    }
+    if(params.get('size')==='original'&&failB){
+      await route.fulfill({status:503,json:{error:'模拟网络错误'}});
+      return;
+    }
+    await route.fulfill({contentType:'image/png',body:png});
+  });
+  try{
+    await page.evaluate(async()=>{
+      const {createTmdbPicker}=await import('/src/poster/tmdb-picker.js');
+      window.tmdbApplied=[];
+      window.testPicker=createTmdbPicker({onUseImage:async item=>{window.tmdbApplied.push(item.title);}});
+      await window.testPicker.open({title:'A',providerIds:{tmdb:1}});
+    });
+    const dialog=page.locator('.poster-tmdb-dialog').last();
+    const close=dialog.getByRole('button',{name:'关闭',exact:true});
+    const originalA=request=>{
+      const params=new URL(request.url()).searchParams;
+      return params.get('size')==='original'&&params.get('path')==='/a.png';
+    };
+    for(const viaEscape of [true,false]){
+      await Promise.all([page.waitForRequest(originalA),dialog.locator('[data-tmdb-action=image]').click()]);
+      assert.ok(await close.isEnabled());
+      if(viaEscape) await page.keyboard.press('Escape');
+      else await close.click();
+      await dialog.waitFor({state:'hidden'});
+      assert.deepEqual(await page.evaluate(()=>window.tmdbApplied),[]);
+      if(viaEscape) await page.evaluate(()=>window.testPicker.open({title:'A',providerIds:{tmdb:1}}));
+    }
+    await page.evaluate(()=>window.testPicker.open({title:'B',providerIds:{tmdb:2}}));
+    releaseDownload();
+    await dialog.locator('[data-tmdb-action=image]').click();
+    await dialog.getByText('图片导入失败：模拟网络错误',{exact:true}).waitFor();
+    assert.ok(await close.isEnabled());
+    assert.deepEqual(await page.evaluate(()=>window.tmdbApplied),[]);
+    failB=false;
+    await dialog.locator('[data-tmdb-action=image]').click();
+    await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(()=>window.tmdbApplied),['B']);
+  }finally{
+    releaseDownload();
+  }
+});
+
 scenario("local font upload loads a real font and exports its filename",async page=>{
   await openPoster(page,"browser-font");
   let fontPath=process.env.BANGUMI_VOTE_TEST_FONT;
