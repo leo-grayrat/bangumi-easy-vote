@@ -16,6 +16,7 @@ from yuc.importer import match_title,import_events
 import poster_store
 import questionnaire_store
 import tmdb_client
+import wjx_client
 from yuc.renderer import parse_source
 
 def png(color):
@@ -238,7 +239,12 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(match_title(catalog,"碧蓝"))
         self.assertEqual(match_title(catalog,"Clevatess").title,"Clevatess 第2期")
     def test_static_files(self):
-        for name,mime in (("src/questionnaire/editor.js","text/javascript"),("css/common.css","text/css")):
+        for name,mime in (
+            ("src/questionnaire/editor.js","text/javascript"),
+            ("src/questionnaire/wjx-client.js","text/javascript"),
+            ("src/ndjson-stream.js","text/javascript"),
+            ("css/common.css","text/css"),
+        ):
             file = self.root/("web/"+name)
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_bytes(b"data")
@@ -349,6 +355,47 @@ class ServerTests(unittest.TestCase):
         with patch("app.import_events",return_value=iter(expected)):
             response = self.client.post("/api/yuc/import-stream",json=request)
             self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+
+    def test_wjx_draft_stream_route_lock_revision_and_stage_error(self):
+        project = {
+            "id":"wjx-demo",
+            "version":2,
+            "title":"动画投票",
+            "description":"",
+            "platform":"wjx",
+            "questionTemplate":{
+                "expansion":"perAnime",
+                "prompt":"请为《{title}》评分",
+                "type":"single",
+                "options":["1","2","3","4","5","未观看"],
+                "scale":{"min":1,"max":5,"minLabel":"","maxLabel":""},
+            },
+            "entries":[{"id":"e1","title":"新番 A"}],
+        }
+        saved = self.client.put("/api/questionnaire/projects/wjx-demo",json={"project":project,"revision":None}).json
+        rev = saved["revision"]
+        self.assertEqual(
+            self.client.post("/api/wjx/draft-stream",json={"projectId":"wjx-demo","revision":"stale"}).status_code,
+            409,
+        )
+        expected = [
+            {"type":"preflight","totalQuestions":1,"imageCount":0,"uniqueImageCount":0},
+            {"type":"complete","result":{"vid":1001,"status":0,"questionCount":1,"imageCount":0,"editUrl":"https://www.wjx.cn/newwjx/design/editquestionnaire.aspx?activity=1001","fillUrl":None}},
+        ]
+        payload = {"projectId":"wjx-demo","revision":rev,"credential":"secret"}
+        with patch("app.wjx.create_draft_events",side_effect=lambda *args:iter(expected)):
+            with self.client.post("/api/wjx/draft-stream",json=payload,buffered=False) as active:
+                self.assertEqual(active.status_code,200)
+                self.assertEqual(self.client.post("/api/wjx/draft-stream",json=payload).status_code,409)
+            with self.client.post("/api/wjx/draft-stream",json=payload) as response:
+                self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+        stage_err = wjx_client.WjxStageError("image-upload","上传失败",entry_id="e1",ordinal=1,anime_title="新番 A")
+        with patch("app.wjx.create_draft_events",side_effect=stage_err):
+            with self.client.post("/api/wjx/draft-stream",json=payload) as response:
+                self.assertEqual(
+                    json.loads(response.data),
+                    {"type":"error","stage":"image-upload","message":"上传失败","entryId":"e1","ordinal":1,"animeTitle":"新番 A"},
+                )
 
 if __name__=="__main__":
     unittest.main()
