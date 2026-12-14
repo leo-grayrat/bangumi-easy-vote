@@ -16,6 +16,10 @@ export class ProjectStore {
   #revisions = new Map();
   constructor(fetchImpl = globalThis.fetch) { this.fetch = (...args) => fetchImpl(...args); }
 
+  projectRevision(id) {
+    return this.#revisions.get(id) ?? null;
+  }
+
   async loadProject(id) {
     const {project,revision} = await json(await this.fetch(projectUrl(id), {cache:'no-store'}));
     this.#revisions.set(id,revision);
