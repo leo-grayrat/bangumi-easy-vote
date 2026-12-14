@@ -1,54 +1,206 @@
-name: WJX API read-only check
+name: WJX survey image check
 on:
   push:
     branches: [test/wjx-api-auth-20261214]
     paths: [.github/workflows/wjx-api-auth-check.yml]
 permissions: {}
 jobs:
-  survey-list:
+  images:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
-      - name: Verify survey list access
+      - name: Inspect historical image fields and draft round trip
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
           python - <<'PY'
+          import collections
+          import html
           import http.client
           import json
           import os
-          import sys
+          import re
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from html.parser import HTMLParser
 
-          key = os.environ.get("WJX_API_KEY", "").strip()
-          if not key:
-              sys.exit("Repository secret WJX_API_KEY is unavailable.")
+          title = "EasyVote 图片字段验证（临时草稿 20261214）"
+          image_url = "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
 
-          try:
-              connection = http.client.HTTPSConnection("www.wjx.cn", timeout=25)
-              connection.request(
-                  "POST",
-                  "/openapi/default.aspx?action=1000002",
-                  json.dumps({"page_index": 1, "page_size": 1}),
-                  {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-              )
-              response = connection.getresponse()
-              print(f"HTTP {response.status}")
-              if response.status != 200:
-                  sys.exit("HTTP request failed.")
-              payload = json.load(response)
-          except (OSError, ValueError, http.client.HTTPException) as error:
-              sys.exit(f"Request or JSON decoding failed ({type(error).__name__}).")
+          def call(action, **params):
+              connection = http.client.HTTPSConnection("www.wjx.cn", timeout=28)
+              try:
+                  connection.request(
+                      "POST", f"/openapi/default.aspx?action={action}",
+                      json.dumps({"action": action, **params}, ensure_ascii=False).encode(),
+                      {"Authorization": "Bearer " + os.environ["WJX_API_KEY"],
+                       "Content-Type": "application/json"},
+                  )
+                  response = connection.getresponse()
+                  if response.status != 200:
+                      print(f"API {action}: HTTP {response.status}")
+                      return None
+                  payload = json.load(response)
+              except (OSError, ValueError, http.client.HTTPException) as error:
+                  print(f"API {action}: {type(error).__name__}")
+                  return None
+              finally:
+                  connection.close()
+              if not isinstance(payload, dict) or payload.get("result") is not True:
+                  error = str(payload.get("errormsg", "")) if isinstance(payload, dict) else ""
+                  reasons = ("权限不足", "无权限", "参数不足", "频率", "已存在", "未开通", "格式", "不能为空")
+                  reason = next((reason for reason in reasons if reason in error), "unclassified")
+                  print(f"API {action}: rejected ({reason})")
+                  return None
+              return payload.get("data")
 
-          if not isinstance(payload, dict):
-              sys.exit("Unexpected response shape.")
-          if payload.get("result") is not True:
-              message = str(payload.get("errormsg", ""))
-              known_reasons = (
-                  "缺少Authorization Bearer Token", "无效或已过期", "白名单",
-                  "黑名单", "权限不足", "查询频率过快", "参数不足",
-                  "未开通", "无权限", "无效", "过期",
-              )
-              reason = next((item for item in known_reasons if item in message), "unclassified")
-              sys.exit(f"Survey list rejected ({reason}).")
-          print("Survey list request succeeded.")
+          def objects(value):
+              if isinstance(value, dict):
+                  yield value
+                  for child in value.values():
+                      if isinstance(child, (dict, list)):
+                          yield from objects(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      yield from objects(child)
+
+          class Images(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.tags = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "img":
+                      self.tags.append(dict(attrs))
+
+          def images(value):
+              parser = Images()
+              parser.feed(value)
+              return parser.tags
+
+          def questions(detail):
+              return [entry for entry in objects(detail) if "q_title" in entry and "q_index" in entry]
+
+          def numeric_id(row):
+              for key in ("vid", "activity", "activityid", "activity_id", "id"):
+                  value = str(row.get(key, ""))
+                  if re.fullmatch(r"[1-9][0-9]*", value):
+                      return int(value)
+
+          def entries(data):
+              for row in objects(data):
+                  identifier = numeric_id(row)
+                  candidate = row.get("title") or row.get("name") or row.get("activityname")
+                  if identifier and isinstance(candidate, str):
+                      yield identifier, candidate
+
+          listings = call("1000002", page_index=1, page_size=30)
+          candidates = {vid: name for vid, name in entries(listings) if name != title}
+          def priority(item):
+              name = item[1]
+              return (not bool(re.search("新番|动画|动漫|番剧|中期|ACG", name, re.I)),)
+          ordered = sorted(candidates.items(), key=priority)
+          print(f"Historical survey candidates: {len(ordered)}")
+          for index, (vid, name) in enumerate(ordered[:10], start=1):
+              detail = call("1000001", vid=vid, get_questions=True, get_items=False, showtitle=True)
+              fields = collections.Counter()
+              escaped = collections.Counter()
+              historical_questions = questions(detail)
+              for question in historical_questions:
+                  for field, value in question.items():
+                      if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
+                          continue
+                      if "<img" in value.lower():
+                          fields[field] += len(images(value))
+                      elif "&lt;img" in value.lower():
+                          escaped[field] += len(images(html.unescape(value)))
+              direct = {field: count for field, count in fields.items() if count}
+              if direct or escaped:
+                  print(f"Historical match {index}: animation-related={not priority((vid, name))[0]}, "
+                        f"questions={len(historical_questions)}, image tags by field={direct}, escaped={dict(escaped)}")
+                  break
+              time.sleep(0.35)
+          else:
+              print("No historical question images found in the inspected surveys.")
+
+          matches = [(vid, name) for vid, name in entries(call(
+              "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
+          if len(matches) > 1:
+              raise SystemExit("Multiple matching drafts; stopping without another write.")
+          markers = {"A": "ev-title", "B": "ev-ins", "C": "ev-scale-title", "D": "ev-single-ins"}
+
+          def tag(marker):
+              return f'<img src="{image_url}?probe={marker}" alt="{marker}">'
+
+          if matches:
+              draft_vid = matches[0][0]
+              print("Reusing the test draft.")
+          else:
+              rows = [
+                  {"qtype": "问卷基础信息", "title": title, "atype": 1},
+                  {"qtype": "单选", "title": "图片验证 A<br>" + tag(markers["A"]),
+                   "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
+                  {"qtype": "量表题", "title": "图片验证 B", "ins": tag(markers["B"]),
+                   "select": ["1", "2", "3", "4", "5"], "requir": True},
+                  {"qtype": "量表题", "title": "图片验证 C<br>" + tag(markers["C"]),
+                   "select": ["1", "2", "3", "4", "5"], "requir": True},
+                  {"qtype": "单选", "title": "图片验证 D", "ins": tag(markers["D"]),
+                   "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
+              ]
+              result = call("1000106", title=title, atype=1, desc="", publish=False,
+                            surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
+              if result is None:
+                  raise SystemExit("Draft creation did not return success.")
+              draft_vid = next((identifier for row in objects(result) if (identifier := numeric_id(row))), None)
+              if not draft_vid:
+                  exact = [(vid, name) for vid, name in entries(call(
+                      "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
+                  draft_vid = exact[0][0] if len(exact) == 1 else None
+              if not draft_vid:
+                  raise SystemExit("Draft creation returned success, but no draft identifier could be resolved.")
+              print("Draft creation succeeded.")
+
+          detail = call("1000001", vid=draft_vid, get_questions=True, get_items=False, showtitle=True)
+          if not detail:
+              raise SystemExit("Could not read the test draft.")
+          status = next((str(row["status"]) for row in objects(detail) if "status" in row), "unknown")
+          print(f"Draft status: {status if status in {'0','1','2','3','4','5'} else 'unknown'}")
+          for question in questions(detail):
+              label = next((label for label in markers if f"图片验证 {label}" in question["q_title"]), None)
+              if label is None:
+                  continue
+              marker = markers[label]
+              raw_fields = []
+              escaped_fields = []
+              for field, value in question.items():
+                  if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
+                      continue
+                  if any(marker in item.get("src", "") for item in images(value)):
+                      raw_fields.append(field)
+                  elif any(marker in item.get("src", "") for item in images(html.unescape(value))):
+                      escaped_fields.append(field)
+              print(f"Case {label}: type={question.get('q_type')}/{question.get('q_subtype')}, "
+                    f"image fields={raw_fields}, escaped fields={escaped_fields}")
+
+          short_id = next((str(row["sid"]) for row in objects(detail)
+                           if re.fullmatch(r"[A-Za-z0-9_-]+", str(row.get("sid", "")))
+                           and not str(row["sid"]).isdigit()), None)
+          preview_targets = [short_id, str(draft_vid)] if short_id else [str(draft_vid)]
+          for target in preview_targets:
+              url = f"https://www.wjx.cn/vm/{target}.aspx"
+              try:
+                  request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      preview = response.read().decode("utf-8", errors="replace")
+                      preview_status = response.status
+              except urllib.error.URLError as error:
+                  print(f"Preview fetch: {type(error).__name__}, HTTP {getattr(error, 'code', 'unavailable')}")
+                  continue
+              found = [label for label, marker in markers.items()
+                       if any(marker in str(item) for item in images(preview))]
+              print(f"Preview HTML: HTTP {preview_status}, question text={any(f'图片验证 {label}' in preview for label in markers)}, image elements={found}")
+              if found:
+                  break
           PY
