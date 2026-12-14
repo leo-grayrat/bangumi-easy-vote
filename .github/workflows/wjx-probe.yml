@@ -51,7 +51,7 @@ jobs:
               print(label, "HTTP", code, "result", data.get("result"), "keys", sorted(data.keys()))
               # Never print raw survey content, user identifiers, tokens or response records.
               if not key:
-                  for field in ("error","message","msg","errmsg"):
+                  for field in ("error","message","msg","errmsg","errormsg"):
                       if isinstance(data.get(field),str):
                           print("  public error:", data[field][:180])
               return data
