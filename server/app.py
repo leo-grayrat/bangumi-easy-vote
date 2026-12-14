@@ -14,7 +14,7 @@ import http_client
 
 import poster_store as store
 import questionnaire_store as questionnaire
-from local_store import safe_name, revision, RevisionConflict
+from local_store import revision, RevisionConflict
 import tmdb_client as tmdb
 from yuc.importer import import_events, normalize_entries, validate_source
 
@@ -203,7 +203,7 @@ def create_app(root=None):
         data = body()
         source = data.get("sourceUrl")
         validate_source(source)
-        return safe_name(data.get("projectId")), source, normalize_entries(data)
+        return questionnaire.valid_project_id(data.get("projectId")), source, normalize_entries(data)
 
     @app.post("/api/yuc/import-stream")
     def import_stream():
