@@ -162,27 +162,31 @@ jobs:
               qtitle = question.get("q_title") or ""
               print(f"Original draft Q{question['q_index']}: title img={len(images(qtitle))}, "
                     f"escaped-title img={len(images(html.unescape(qtitle)))}")
-          if not native_tag:
-              raise SystemExit("Could not resolve a historical image on the platform's host.")
-          rows = [
-              {"qtype": "问卷基础信息", "title": title, "atype": 1},
-              {"qtype": "单选", "title": "图片验证 A<br>" + native_tag,
-               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-              {"qtype": "量表题", "title": "图片验证 B", "ins": "说明验证第二题<br>" + native_tag,
-               "select": ["1", "2", "3", "4", "5"], "requir": True},
-              {"qtype": "量表题", "title": "图片验证 C<br><b>粗体验证第三题</b><br>" +
-                   f'<img src="{image_url}" alt="外链测试图">',
-               "select": ["1", "2", "3", "4", "5"], "requir": True},
-              {"qtype": "单选", "title": "图片验证 D", "ins": "说明验证第四题",
-               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-          ]
-          updated = call("1000109", vid=draft_vid, title=title, atype=1, desc="", publish=False,
-                         surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
-          print(f"Draft update returned data: {updated is not None}")
-
-          detail = call("1000001", vid=draft_vid, get_questions=True, get_items=False, showtitle=True)
+          detail = call("1000001", vid=draft_vid, get_questions=True, get_items=True, get_exts=True, showtitle=True)
           if not detail:
               raise SystemExit("Could not read the test draft.")
+          for question in questions(detail):
+              for field, value in question.items():
+                  if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
+                      continue
+                  for attrs in images(value):
+                      supported_attrs = sorted(key for key in attrs if key in ("src", "data-src", "alt", "width", "height", "style", "class"))
+                      source = attrs.get("src") or attrs.get("data-src") or ""
+                      parsed = urlsplit(source)
+                      host = (parsed.hostname or "").lower()
+                      source_type = ("original host" if host == urlsplit(image_url).hostname
+                                     else "rewritten host" if host else
+                                     "relative or inline" if source else "missing")
+                      print(f"Readback Q{question['q_index']} {field}: attrs={supported_attrs}; "
+                            f"source={source_type}; original path={parsed.path == urlsplit(image_url).path}; "
+                            f"query present={bool(parsed.query)}; alt marker kept={attrs.get('alt') in markers.values()}")
+                      if host == urlsplit(image_url).hostname and parsed.path == urlsplit(image_url).path:
+                          try:
+                              check_url = parsed._replace(scheme="https", netloc=host).geturl()
+                              with urllib.request.urlopen(check_url, timeout=15) as response:
+                                  print(f"Image resource HTTP {response.status}; image MIME={response.headers.get_content_type().startswith('image/')}")
+                          except urllib.error.URLError as error:
+                              print(f"Image resource fetch: {type(error).__name__}, HTTP {getattr(error, 'code', 'unavailable')}")
           status = next((str(row["status"]) for row in objects(detail) if "status" in row), "unknown")
           print(f"Draft status: {status if status in {'0','1','2','3','4','5'} else 'unknown'}")
           for question in questions(detail):
@@ -207,7 +211,19 @@ jobs:
           short_id = next((str(row["sid"]) for row in objects(detail)
                            if re.fullmatch(r"[A-Za-z0-9_-]+", str(row.get("sid", "")))
                            and not str(row["sid"]).isdigit()), None)
-          print(f"Preview sid available: {bool(short_id)}")
+          draft_list = call("1000002", page_index=1, page_size=10, name_like=title)
+          candidate_links = []
+          for row in [*objects(detail), *objects(draft_list)]:
+              for key, value in row.items():
+                  if not isinstance(value, str):
+                      continue
+                  if not re.fullmatch(r"https?://[^/]+/(?:m|vm|jq)/[A-Za-z0-9_-]+\\.aspx(?:[?][^#]*)?", value):
+                      continue
+                  link = urlsplit(value)
+                  if link.hostname not in {"www.wjx.cn", "v.wjx.cn", "www.wjx.top", "v.wjx.top"}:
+                      continue
+                  candidate_links.append((link.hostname, link.path.split("/")[-1].removesuffix(".aspx")))
+          print(f"Preview sid available: {bool(short_id)}, respondent links from API: {len(set(candidate_links))}")
           full_preview = f"https://www.wjx.cn/vm/{draft_vid}.aspx"
           try:
               endpoint = "https://www.wjx.cn/openapi/shortlink.aspx?" + urllib.parse.urlencode({"url": full_preview})
@@ -221,9 +237,11 @@ jobs:
               print(f"Short link mapped to usable preview ID: {bool(match and not match[1].isdigit())}")
           except (OSError, ValueError, TypeError) as error:
               print(f"Short link: {type(error).__name__}")
-          preview_targets = [short_id, str(draft_vid)] if short_id else [str(draft_vid)]
-          for target in preview_targets:
-              url = f"https://www.wjx.cn/vm/{target}.aspx"
+          preview_targets = list(dict.fromkeys(
+              candidate_links + [("www.wjx.cn", t) for t in ([short_id, str(draft_vid)] if short_id else [str(draft_vid)])]
+          ))
+          for host, target in preview_targets[:5]:
+              url = f"https://{host}/vm/{target}.aspx"
               try:
                   request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
                   with urllib.request.urlopen(request, timeout=20) as response:
@@ -232,9 +250,9 @@ jobs:
               except urllib.error.URLError as error:
                   print(f"Preview fetch: {type(error).__name__}, HTTP {getattr(error, 'code', 'unavailable')}")
                   continue
-              found = [label for label, marker in markers.items()
-                       if any(marker in str(item) for item in images(preview))]
-              print(f"Preview HTML: HTTP {preview_status}, question text={any(f'图片验证 {label}' in preview for label in markers)}, image elements={found}")
-              if found:
+              real_images = sum(urlsplit(attrs.get("src") or attrs.get("data-src") or "").hostname == urlsplit(image_url).hostname
+                                for attrs in images(preview))
+              print(f"Preview HTML: HTTP {preview_status}, question text={any(f'图片验证 {label}' in preview for label in markers)}, test image elements={real_images}")
+              if real_images:
                   break
           PY
