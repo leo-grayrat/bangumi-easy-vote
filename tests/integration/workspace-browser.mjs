@@ -448,6 +448,36 @@ scenario("local font upload loads a real font and exports its filename",async pa
   assert.deepEqual(exported.style.fontSources.headerTitle,{filename});
 });
 
+scenario("YUC completion does not report failed project saves as saved",async page=>{
+  await page.goto(origin+'/index.html?project=browser-yuc-failure');
+  await page.locator('#editor-workspace').waitFor({state:'visible'});
+  await page.locator('#bulk-titles').fill('Test anime');
+  await page.locator('#add-titles').click();
+  await page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'图片',exact:true}).click();
+  await page.locator('#image-workspace').waitFor({state:'visible'});
+  let generated=false;
+  await page.route('**/api/questionnaire/projects/browser-yuc-failure',async route=>{
+    if(generated&&route.request().method()==='PUT'){
+      return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'test save failure'})});
+    }
+    await route.continue();
+  });
+  await page.route('**/api/yuc/import-stream',async route=>{
+    generated=true;
+    const entry=route.request().postDataJSON().entries[0];
+    const events=[
+      {type:'entry-result',index:1,total:1,result:{entryId:entry.entryId,status:'ok',matchedTitle:'Test anime',visual:{id:'visual.png'},infoCard:{id:'info.png'}}},
+      {type:'complete',result:{}},
+    ];
+    await route.fulfill({status:200,contentType:'application/x-ndjson',body:events.map(e=>JSON.stringify(e)).join('\n')+'\n'});
+  });
+  await page.locator('#yuc-source-url').fill('https://yuc.wiki/202610/');
+  await page.locator('#fetch-yuc-images').click();
+  await page.waitForFunction(()=>document.querySelector('#yuc-fetch-summary').textContent.includes('本次没有保存新图片'));
+  assert.match(await page.locator('#save-status').textContent(),/失败/);
+  assert.match(await page.locator('.image-entry-card__status').textContent(),/test save failure/);
+});
+
 scenario("questionnaire images use one disk asset and survive reload",async page=>{
   await page.goto(origin+'/index.html?project=browser-images');
   await page.locator('#editor-workspace').waitFor({state:'visible'});

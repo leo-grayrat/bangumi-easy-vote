@@ -9,13 +9,19 @@ from local_store import safe_name, read_json, write_json, write_bytes, revision,
 EXTENSIONS = set(IMAGE_EXTENSIONS.values())
 WRITE_LOCK = threading.Lock()
 
+def valid_project_id(value):
+    name = safe_name(value)
+    if value != name or name != name.lower():
+        raise ValueError("问卷项目标识必须使用小写字符。")
+    return name
+
 def project_path(root,project_id):
-    return root / ".local" / "questionnaire-projects" / (safe_name(project_id)+".json")
+    return root / ".local" / "questionnaire-projects" / (valid_project_id(project_id)+".json")
 
 def asset_path(root,project_id,asset_id):
     if not re.fullmatch(r"[a-f0-9]{64}\.[a-z]+",asset_id) or "."+asset_id.rsplit(".",1)[1] not in EXTENSIONS:
         raise ValueError("图片标识无效。")
-    base = root / ".local" / "questionnaire-assets" / safe_name(project_id)
+    base = root / ".local" / "questionnaire-assets" / valid_project_id(project_id)
     path = base / asset_id
     if not path.resolve().is_relative_to(base.resolve()):
         raise ValueError("图片路径无效。")
@@ -68,8 +74,6 @@ def collect_unused_assets(root):
             continue
         try:
             project = load_project(root,folder.name)
-            if project is None:
-                continue
             used = references(project)
             for asset in folder.iterdir():
                 if asset.is_symlink() or not asset.is_file():
@@ -90,5 +94,5 @@ def save_asset(root,project_id,content_type,data):
     if not path.is_file():
         write_bytes(path,data)
     return {"id":asset_id,"filename":asset_id,
-            "url":f"/api/questionnaire/projects/{safe_name(project_id)}/assets/{asset_id}",
+            "url":f"/api/questionnaire/projects/{valid_project_id(project_id)}/assets/{asset_id}",
             "relativePath":path.relative_to(root).as_posix()}

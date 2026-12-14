@@ -70,6 +70,26 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.post(base+"/assets",data=b"x",content_type="image/png").status_code,400)
         self.assertFalse((self.root/"exports").exists())
 
+    def test_questionnaire_orphans_and_project_ids(self):
+        base = "/api/questionnaire/projects/orphan"
+        a = self.client.post(base+"/assets",data=png("red"),content_type="image/png").json["asset"]
+        self.assertIsNone(self.client.get(base).json["project"])
+        # A damaged project is not equivalent to a missing one.
+        other = "/api/questionnaire/projects/damaged"
+        b = self.client.post(other+"/assets",data=png("blue"),content_type="image/png").json["asset"]
+        damaged = self.root/".local/questionnaire-projects/damaged.json"
+        damaged.parent.mkdir(parents=True,exist_ok=True)
+        damaged.write_text("broken",encoding="utf-8")
+        questionnaire_store.collect_unused_assets(self.root)
+        self.assertEqual(self.client.get(a["url"]).status_code,404)
+        self.assertEqual(self.client.get(b["url"]).status_code,200)
+        self.assertEqual(self.client.get("/api/questionnaire/projects/Orphan").status_code,400)
+        self.assertEqual(self.client.post("/api/questionnaire/projects/Orphan/assets",
+                                         data=png("red"),content_type="image/png").status_code,400)
+        self.assertEqual(self.client.get(a["url"].replace("/orphan/","/Orphan/")).status_code,400)
+        self.assertEqual(self.client.put("/api/questionnaire/projects/Orphan",
+                                         json={"project":{"id":"Orphan","entries":[]},"revision":None}).status_code,400)
+
     def test_global_visual_store(self):
         a = self.client.post("/api/poster/assets?filename=test.png",data=png("red"),
                              content_type="image/png").json["asset"]

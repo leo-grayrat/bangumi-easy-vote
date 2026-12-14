@@ -286,8 +286,10 @@ async function importYucImages() {
     });
 
     if (!completeResult) throw new Error('导出连接提前结束。');
-    elements.yucFetchSummary.textContent = `完成：成功 ${successCount} 部，未匹配 ${notFoundCount} 部，失败 ${errorCount} 部。图片已保存，按需下载已选图片。`;
-    setStatus('已保存');
+    const incomplete = notFoundCount + errorCount > 0;
+    const detail = successCount > 0 ? '已成功保存的图片可按需下载。' : '本次没有保存新图片。';
+    elements.yucFetchSummary.textContent = `完成：成功 ${successCount} 部，未匹配 ${notFoundCount} 部，失败 ${errorCount} 部。${detail}`;
+    setStatus(incomplete ? (successCount > 0 ? '部分成功' : '获取或保存失败') : '已保存');
     await renderEntries();
   } catch (error) {
     elements.yucFetchSummary.textContent = `无法获取：${error.message}`;
