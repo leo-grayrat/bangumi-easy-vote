@@ -191,7 +191,7 @@ function titleLines(ctx, item, style) {
     return {lines: [title], size: normal, lineHeight: 39};
   }
 
-  const size = style.fontSizes.animeSmall;
+  const size = Math.min(style.fontSizes.animeSmall, normal);
   ctx.font = fontString(800, size, style.fontFamilies.anime);
   const lines = manual
     ? manual.flatMap(line => wrapText(ctx, line, maxWidth, 1))
