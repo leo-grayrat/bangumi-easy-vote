@@ -24,6 +24,7 @@ jobs:
           import urllib.error
           import urllib.parse
           import urllib.request
+          from urllib.parse import urlsplit
           from html.parser import HTMLParser
 
           title = "EasyVote 图片字段验证（临时草稿 20261214）"
@@ -103,6 +104,7 @@ jobs:
               return (not bool(re.search("新番|动画|动漫|番剧|中期|ACG", name, re.I)),)
           ordered = sorted(candidates.items(), key=priority)
           print(f"Historical survey candidates: {len(ordered)}")
+          native_tag = None
           for index, (vid, name) in enumerate(ordered[:10], start=1):
               detail = call("1000001", vid=vid, get_questions=True, get_items=False, showtitle=True)
               fields = collections.Counter()
@@ -113,7 +115,23 @@ jobs:
                       if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
                           continue
                       if "<img" in value.lower():
-                          fields[field] += len(images(value))
+                          found_images = images(value)
+                          fields[field] += len(found_images)
+                          if field == "q_title" and native_tag is None:
+                              for attrs in found_images:
+                                  source = attrs.get("src") or attrs.get("data-src") or ""
+                                  parsed = urlsplit(urllib.parse.urljoin("https://www.wjx.cn/", source))
+                                  host = (parsed.hostname or "").lower()
+                                  if parsed.scheme == "https" and host.rsplit(".", 1)[-1] in ("cn", "com", "top") and any(
+                                      part in ("wjx", "wjxcdn", "sojump") for part in host.split(".")
+                                  ):
+                                      native_tag = "<img " + " ".join(
+                                          f'{key}="{html.escape(val, quote=True)}"'
+                                          for key, val in attrs.items()
+                                          if key in ("src", "data-src", "width", "height", "style", "class") and isinstance(val, str)
+                                      ) + ">"
+                                      print(f"Historical image hostname: {host}; tag attributes={sorted(attrs.keys())}")
+                                      break
                       elif "&lt;img" in value.lower():
                           escaped[field] += len(images(html.unescape(value)))
               direct = {field: count for field, count in fields.items() if count}
@@ -134,33 +152,33 @@ jobs:
           def tag(marker):
               return f'<img src="{image_url}?probe={marker}" alt="{marker}">'
 
-          if matches:
-              draft_vid = matches[0][0]
-              print("Reusing the test draft.")
-          else:
-              rows = [
-                  {"qtype": "问卷基础信息", "title": title, "atype": 1},
-                  {"qtype": "单选", "title": "图片验证 A<br>" + tag(markers["A"]),
-                   "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-                  {"qtype": "量表题", "title": "图片验证 B", "ins": tag(markers["B"]),
-                   "select": ["1", "2", "3", "4", "5"], "requir": True},
-                  {"qtype": "量表题", "title": "图片验证 C<br>" + tag(markers["C"]),
-                   "select": ["1", "2", "3", "4", "5"], "requir": True},
-                  {"qtype": "单选", "title": "图片验证 D", "ins": tag(markers["D"]),
-                   "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-              ]
-              result = call("1000106", title=title, atype=1, desc="", publish=False,
-                            surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
-              if result is None:
-                  raise SystemExit("Draft creation did not return success.")
-              draft_vid = next((identifier for row in objects(result) if (identifier := numeric_id(row))), None)
-              if not draft_vid:
-                  exact = [(vid, name) for vid, name in entries(call(
-                      "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
-                  draft_vid = exact[0][0] if len(exact) == 1 else None
-              if not draft_vid:
-                  raise SystemExit("Draft creation returned success, but no draft identifier could be resolved.")
-              print("Draft creation succeeded.")
+          if len(matches) != 1:
+              raise SystemExit("The existing test draft could not be located unambiguously.")
+          draft_vid = matches[0][0]
+          before = call("1000001", vid=draft_vid, get_questions=True, get_items=False)
+          if not any(str(row.get("status")) == "0" and row.get("title") == title for row in objects(before)):
+              raise SystemExit("The matched survey could not be verified as the test draft.")
+          for question in questions(before):
+              qtitle = question.get("q_title") or ""
+              print(f"Original draft Q{question['q_index']}: title img={len(images(qtitle))}, "
+                    f"escaped-title img={len(images(html.unescape(qtitle)))}")
+          if not native_tag:
+              raise SystemExit("Could not resolve a historical image on the platform's host.")
+          rows = [
+              {"qtype": "问卷基础信息", "title": title, "atype": 1},
+              {"qtype": "单选", "title": "图片验证 A<br>" + native_tag,
+               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
+              {"qtype": "量表题", "title": "图片验证 B", "ins": "说明验证第二题<br>" + native_tag,
+               "select": ["1", "2", "3", "4", "5"], "requir": True},
+              {"qtype": "量表题", "title": "图片验证 C<br><b>粗体验证第三题</b><br>" +
+                   f'<img src="{image_url}" alt="外链测试图">',
+               "select": ["1", "2", "3", "4", "5"], "requir": True},
+              {"qtype": "单选", "title": "图片验证 D", "ins": "说明验证第四题",
+               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
+          ]
+          updated = call("1000109", vid=draft_vid, title=title, atype=1, desc="", publish=False,
+                         surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
+          print(f"Draft update returned data: {updated is not None}")
 
           detail = call("1000001", vid=draft_vid, get_questions=True, get_items=False, showtitle=True)
           if not detail:
@@ -177,16 +195,32 @@ jobs:
               for field, value in question.items():
                   if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
                       continue
-                  if any(marker in item.get("src", "") for item in images(value)):
+                  if images(value):
                       raw_fields.append(field)
-                  elif any(marker in item.get("src", "") for item in images(html.unescape(value))):
+                  elif images(html.unescape(value)):
                       escaped_fields.append(field)
+              note_fields = [key for key, value in question.items() if isinstance(value, str) and "说明验证" in value]
               print(f"Case {label}: type={question.get('q_type')}/{question.get('q_subtype')}, "
-                    f"image fields={raw_fields}, escaped fields={escaped_fields}")
+                    f"image fields={raw_fields}, escaped fields={escaped_fields}, note fields={note_fields}, "
+                    f"bold markup={'<b>' in question['q_title']}, bold text={'粗体验证' in question['q_title']}")
 
           short_id = next((str(row["sid"]) for row in objects(detail)
                            if re.fullmatch(r"[A-Za-z0-9_-]+", str(row.get("sid", "")))
                            and not str(row["sid"]).isdigit()), None)
+          print(f"Preview sid available: {bool(short_id)}")
+          full_preview = f"https://www.wjx.cn/vm/{draft_vid}.aspx"
+          try:
+              endpoint = "https://www.wjx.cn/openapi/shortlink.aspx?" + urllib.parse.urlencode({"url": full_preview})
+              request = urllib.request.Request(endpoint, headers={"Authorization": "Bearer " + os.environ["WJX_API_KEY"]})
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  shortened = json.load(response)
+              short_path = urlsplit(str(shortened.get("data") or "")).path
+              match = re.fullmatch(r"/(?:m|vm|jq)/([A-Za-z0-9_-]+)\\.aspx", short_path)
+              if shortened.get("success") is True and match and not match[1].isdigit():
+                  short_id = match[1]
+              print(f"Short link mapped to usable preview ID: {bool(match and not match[1].isdigit())}")
+          except (OSError, ValueError, TypeError) as error:
+              print(f"Short link: {type(error).__name__}")
           preview_targets = [short_id, str(draft_vid)] if short_id else [str(draft_vid)]
           for target in preview_targets:
               url = f"https://www.wjx.cn/vm/{target}.aspx"
