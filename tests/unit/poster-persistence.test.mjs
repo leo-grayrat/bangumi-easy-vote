@@ -55,3 +55,20 @@ test('missing or malformed state responses never become a new sample',async()=>{
     await assert.rejects(loadPosterWorkspace('red',async()=>response),/格式无效/);
   }
 });
+
+test('poster replays a lost response before a newer snapshot, not unrelated saves',async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    if(options.method!=='PUT') return Response.json({project:{mode:'black',items:[]},revision:'r0'});
+    const body=JSON.parse(options.body);
+    calls.push({url,body});
+    if(calls.length===1) throw new TypeError('response lost');
+    return Response.json({revision:body.project?.title==='A'?'r1':'r2'});
+  };
+  await loadPosterWorkspace('black',fetchImpl);
+  await assert.rejects(savePosterWorkspace('black',{mode:'black',title:'A',items:[]},fetchImpl),/response lost/);
+  await savePosterVisual({visualId:'independent-visual'},fetchImpl);
+  await savePosterWorkspace('black',{mode:'black',title:'B',items:[]},fetchImpl);
+  assert.deepEqual(calls.filter(c=>c.body.project).map(c=>[c.body.project.title,c.body.revision]),
+    [['A','r0'],['A','r0'],['B','r1']]);
+});
