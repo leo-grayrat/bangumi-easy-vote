@@ -182,21 +182,25 @@ scenario("poster titles use normal text for one line and small text for two line
       }
       draw(text,x,y,...rest);
     };
-    function capture(title,lines=[]){
+    function capture(title,lines=[],normal=36){
       calls=[];
       const project=normalizePosterProject({...raw,items:[{...raw.items[0],title,titleLines:lines}]});
       project.style.fontFamilies.anime='monospace';
-      project.style.fontSizes.anime=36;
+      project.style.fontSizes.anime=normal;
       project.style.fontSizes.animeSmall=31;
       renderPoster(canvas,project);
       return calls;
     }
-    return {width,double,fallback,normal:capture('Normal'),automatic:capture(double),
+    return {width,double,fallback,smallNormalTitle:'W'.repeat(90),smallNormal:capture('W'.repeat(90),[],20),smallManual:capture('Manual',['WWWW','MMMM'],20),normal:capture('Normal'),automatic:capture(double),
       reduced:capture(fallback),truncated:capture(long),manual:capture('Manual',['WWWW','MMMM']),
       manualLong:capture('Manual',[long,'MMMM']),manualSingle:capture('Manual',['WWWW'])};
   });
   assert.equal(result.normal.length,1);
   assert.match(result.normal[0].font,/36px/);
+  assert.equal(result.smallNormal.length,2);
+  assert.equal(result.smallNormal.map(x=>x.text).join(''),result.smallNormalTitle);
+  assert.ok(result.smallNormal.every(x=>/20px/.test(x.font)));
+  assert.ok(result.smallManual.every(x=>/20px/.test(x.font)));
   assert.match(result.manualSingle[0].font,/36px/);
   for(const [key,title] of [['automatic',result.double],['reduced',result.fallback]]){
     assert.equal(result[key].length,2);
