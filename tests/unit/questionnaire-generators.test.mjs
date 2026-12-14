@@ -172,3 +172,11 @@ test('rejects unsupported platforms and question types', () => {
   assert.throws(() => generateImportText(project('unknown', template())), /不支持的平台/);
   assert.throws(() => generateImportText(project('wjx', template({ type: 'unknown' }))), /不支持的题目类型/);
 });
+
+test('interpolates template placeholders only once, preserving literal title characters', () => {
+  const data = project('wjx', template({prompt: '{index}.《{title}》评分'}), {
+    entries: [{id: 'special', title: '作品$&{index}{title}'}],
+  });
+  assert.equal(expandQuestions(data)[0].prompt, '1.《作品$&{index}{title}》评分');
+  assert.ok(generateImportText(data).includes('《作品$&{index}{title}》评分'));
+});

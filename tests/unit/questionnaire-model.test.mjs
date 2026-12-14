@@ -256,3 +256,29 @@ test('normalizeProjectRecord strips temporary image fields while preserving stor
   assert.equal(project.template, undefined);
   assert.equal(project.version, 2);
 });
+
+test('aggregate choice validates actual cleaned anime titles instead of hidden template options', () => {
+  const project = {
+    title: '投票', platform: 'wjx',
+    questionTemplate: createQuestionTemplate({ expansion: 'allAsOptions', prompt: '选一部', type: 'single', options: [] }),
+    entries: [{title: 'A'}, {title: 'B'}],
+  };
+  assert.equal(validateProject(project).errors.length, 0);
+  project.questionTemplate.options = ['是', '否'];
+  project.entries = [{title: 'A'}, {title: '\u200B'}];
+  assert.ok(validateProject(project).errors.some(x => x.code === 'too-few-options'));
+  project.questionTemplate = createQuestionTemplate({type: 'single', options: ['A', '\u200B']});
+  assert.ok(validateProject(project).errors.some(x => x.code === 'too-few-options'));
+});
+
+test('questionnaire rejects fractional scale boundaries and invisible empty prompts', () => {
+  const project = {
+    title: '投票', platform: 'wjx', entries: [{title: 'A'}],
+    questionTemplate: createQuestionTemplate({prompt: '\u200B\t', scale: {min: 1, max: 2.5}}),
+  };
+  const codes = validateProject(project).errors.map(x => x.code);
+  assert.ok(codes.includes('invalid-scale-range'));
+  assert.ok(codes.includes('blank-prompt'));
+  project.questionTemplate = createQuestionTemplate({prompt: '评分', scale: {min: 1.5, max: 5}});
+  assert.ok(validateProject(project).errors.some(x => x.code === 'invalid-scale-range'));
+});
