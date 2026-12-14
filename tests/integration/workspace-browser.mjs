@@ -154,7 +154,7 @@ scenario("renderer places rank differences and matching arrows in their own rows
 
 });
 
-scenario("poster titles try smaller text before truncation and fit manual double lines",async page=>{
+scenario("poster titles use normal text for one line and small text for two lines",async page=>{
   await openPoster(page,"browser-title-layout");
   const result=await page.evaluate(async()=>{
     const {renderPoster,POSTER_LAYOUT:g}=await import('/src/poster/renderer.js');
@@ -163,43 +163,51 @@ scenario("poster titles try smaller text before truncation and fit manual double
     const canvas=document.createElement('canvas');
     canvas.width=g.width;canvas.height=g.height;
     const ctx=canvas.getContext('2d');
-    const family='monospace';
     const width=g.visualWidth-44;
     ctx.font='800 36px monospace';
     const large=Math.floor(width/ctx.measureText('W').width);
     ctx.font='800 31px monospace';
     const small=Math.floor(width/ctx.measureText('W').width);
-    const title='W'.repeat(large*2+1);
+    const double='W'.repeat(large+small);
+    const fallback='W'.repeat(large*2+1);
     const long='W'.repeat(small*2+5);
     const draw=ctx.fillText.bind(ctx);
     let calls=[];
     ctx.fillText=(text,x,y,...rest)=>{
-      if(x===g.visualX+20&&y>=g.rowY[0]&&y<g.rowY[0]+g.rowHeight){
+      if(x===g.visualX+20){
         const m=ctx.measureText(text);
-        calls.push({text:String(text),y,font:ctx.font,height:m.actualBoundingBoxAscent+m.actualBoundingBoxDescent});
+        calls.push({text:String(text),y,font:ctx.font,width:m.width});
       }
       draw(text,x,y,...rest);
     };
-    function capture(title,lines,size){
+    function capture(title,lines=[]){
       calls=[];
       const project=normalizePosterProject({...raw,items:[{...raw.items[0],title,titleLines:lines}]});
-      project.style.fontFamilies.anime=family;
-      project.style.fontSizes.anime=size;
+      project.style.fontFamilies.anime='monospace';
+      project.style.fontSizes.anime=36;
       project.style.fontSizes.animeSmall=31;
       renderPoster(canvas,project);
       return calls;
     }
-    return {title,normal:capture('Normal',[],36),fallback:capture(title,[],36),truncated:capture(long,[],36),
-      manual:capture('Manual',['WWWW','MMMM'],72),y:g.rowY[0],height:g.rowHeight};
+    return {width,double,fallback,normal:capture('Normal'),automatic:capture(double),
+      reduced:capture(fallback),truncated:capture(long),manual:capture('Manual',['WWWW','MMMM']),
+      manualLong:capture('Manual',[long,'MMMM']),manualSingle:capture('Manual',['WWWW'])};
   });
   assert.equal(result.normal.length,1);
   assert.match(result.normal[0].font,/36px/);
-  assert.equal(result.fallback.map(x=>x.text).join(''),result.title);
-  assert.ok(result.fallback.every(x=>/31px/.test(x.font)));
+  assert.match(result.manualSingle[0].font,/36px/);
+  for(const [key,title] of [['automatic',result.double],['reduced',result.fallback]]){
+    assert.equal(result[key].length,2);
+    assert.equal(result[key].map(x=>x.text).join(''),title);
+    assert.ok(result[key].every(x=>/31px/.test(x.font)));
+  }
   assert.ok(result.truncated.at(-1).text.endsWith('…'));
   assert.deepEqual(result.manual.map(x=>x.text),['WWWW','MMMM']);
-  assert.ok(result.manual[1].y-result.manual[0].y>=result.manual[0].height);
-  assert.ok(result.manual[1].y+result.manual[1].height<=result.y+result.height);
+  assert.ok(result.manual.every(x=>/31px/.test(x.font)));
+  assert.equal(result.manual[1].y-result.manual[0].y,34);
+  assert.ok(result.manualLong[0].text.endsWith('…'));
+  assert.equal(result.manualLong[1].text,'MMMM');
+  assert.ok(result.manualLong.every(x=>x.width<=result.width));
 });
 
 scenario("desktop preview fits the viewport and narrow preview returns to document flow",async page=>{
