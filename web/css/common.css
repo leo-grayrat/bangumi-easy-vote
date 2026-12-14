@@ -1,0 +1,276 @@
+/* Project-owned editor layout. This file does not contain Bangumi Layout rules. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-width: 0;
+  margin: 0;
+}
+
+body {
+  background: #f7f7f7;
+  color: #1f1c1c;
+  line-height: 1.5;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #54b5df;
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.app-header,
+.editor-shell {
+  width: min(100% - 32px, 1180px);
+  margin-inline: auto;
+}
+
+.app-header {
+  padding-block: 20px 16px;
+}
+
+.app-header__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.app-name {
+  color: #595555;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.save-status,
+.entry-count,
+.question-count {
+  color: #9f9b9b;
+  font-size: 13px;
+}
+
+.app-tabs {
+  width: fit-content;
+  min-width: 120px;
+}
+
+.app-tabs .bgm-tab__item {
+  flex: 1;
+  padding: 7px 18px;
+  text-align: center;
+}
+
+.editor-shell {
+  padding-bottom: 40px;
+}
+
+.editor-layout {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.editor-column,
+.output-column {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+
+.panel {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e8e3e3;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.section-heading--actions {
+  align-items: center;
+}
+
+.section-heading--actions > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.field-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.field,
+.scale-fields {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.field + .field,
+.field-grid + .field,
+.field + .scale-fields,
+.field-grid + .scale-fields {
+  margin-top: 14px;
+}
+
+.field-grid .field + .field {
+  margin-top: 0;
+}
+
+.field__label,
+.scale-fields legend {
+  color: #595555;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field__hint {
+  color: #9f9b9b;
+  font-size: 12px;
+}
+
+.field-message {
+  min-height: 0;
+  color: #c12b38;
+  font-size: 12px;
+  white-space: pre-line;
+}
+
+.field-message:empty {
+  display: none;
+}
+
+.field-message--warning {
+  color: #8a6417;
+}
+
+.field-message--output {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.bgm-input__wrapper,
+.bgm-select {
+  width: 100%;
+  background: #fff;
+}
+
+.bgm-select:focus-within {
+  border-color: #c8c2c2;
+}
+
+.bgm-input__wrapper:has([aria-invalid="true"]),
+.bgm-editor__container:has([aria-invalid="true"]),
+.bgm-select:has([aria-invalid="true"]) {
+  border-color: #e05260;
+}
+
+.field-editor--short {
+  min-height: 96px;
+}
+
+.field-editor--short .bgm-editor__text {
+  min-height: 76px;
+}
+
+.field-editor .bgm-editor__text,
+.generated-editor .bgm-editor__text {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.scale-fields {
+  margin-inline: 0;
+  padding: 14px;
+  border: 1px solid #e8e3e3;
+  border-radius: 12px;
+}
+
+.scale-fields legend {
+  padding-inline: 6px;
+}
+
+.entry-empty {
+  padding: 16px;
+  border: 1px dashed #c8c2c2;
+  border-radius: 12px;
+  color: #9f9b9b;
+  font-size: 14px;
+  text-align: center;
+}
+
+.load-error {
+  padding: 16px;
+  border: 1px solid #e05260;
+  border-radius: 12px;
+  background: #fff;
+  color: #c12b38;
+}
+
+.bgm-button:disabled {
+  opacity: 0.5;
+}
+
+@media (min-width: 680px) {
+  .field-grid--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header,
+  .editor-shell {
+    width: min(100% - 20px, 1180px);
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .app-header__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}

@@ -871,15 +871,15 @@ Windows 用户双击仓库根目录的 `Start.bat`，首次确认后自动安装
 
 | 仓库文件 | 用途 |
 |---|---|
-| [`src/poster-model.js`](../../src/poster-model.js) | 字段、排序、箭头和视觉方案匹配 |
-| [`src/poster-editor.js`](../../src/poster-editor.js) | 导入、编辑、恢复、导出 |
-| [`src/poster-renderer.js`](../../src/poster-renderer.js) | Canvas 绘制 |
-| [`tools/ranking-poster/README.md`](../../tools/ranking-poster/README.md) | 六种榜单数据示例与版式规则 |
+| [`web/src/poster/model.js`](../../web/src/poster/model.js) | 字段、排序、箭头和视觉方案匹配 |
+| [`web/src/poster/editor.js`](../../web/src/poster/editor.js) | 导入、编辑、恢复、导出 |
+| [`web/src/poster/renderer.js`](../../web/src/poster/renderer.js) | Canvas 绘制 |
+| [`docs/poster.md`](../../docs/poster.md) | 六种榜单数据示例与版式规则 |
 | [`README.md`](../../README.md) | 启动、图片、TMDB、持久化 |
 
 ### 10.2 榜单 JSON 契约
 
-每份榜单生成独立 JSON。可直接参考 [`examples/poster-red.json`](examples/poster-red.json) 的格式；仓库 `tools/ranking-poster/sample*.json` 包含各模式示例（不要将演示数值当作本期数据）。
+每份榜单生成独立 JSON。可直接参考 [`examples/poster-red.json`](examples/poster-red.json) 的格式；仓库 `web/samples/sample*.json` 包含各模式示例（不要将演示数值当作本期数据）。
 
 **顶层字段**
 
@@ -964,9 +964,9 @@ SD 的上箭头在源码中优先判断，因此为避免上下界重合时歧�
 
 | 本地路径 | 内容 |
 |---|---|
-| `.local/poster-assets/<作用域>/` | 原始图片 |
-| `.local/poster-visuals/<作用域>.json` | 跨榜单视觉方案库 |
-| `.local/poster-projects/<作用域>--<榜单>.json` | 独立榜单编辑状态 |
+| `.local/poster-assets/` | 原始图片 |
+| `.local/poster-visuals.json` | 跨榜单视觉方案库 |
+| `.local/poster-projects/<榜单>.json` | 独立榜单编辑状态 |
 
 项目 JSON 包括统计数值、`style`、`titleLines`、`visualId`、`imageAsset`、`crop`（`zoom`、`offsetX`、`offsetY`）、`brightness`、`providerIds.tmdb` 等；不嵌入图片或字体二进制。
 
