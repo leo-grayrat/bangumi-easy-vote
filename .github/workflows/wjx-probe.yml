@@ -1,0 +1,136 @@
+name: WJX API investigation
+on:
+  push:
+    branches: [probe/wjx-api]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check official read-only endpoint
+        env:
+          WJX_PROBE_API_KEY: ${{ secrets.WJX_PROBE_API_KEY }}
+          WJX_PROBE_VID: ${{ vars.WJX_PROBE_VID }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          URL = "https://www.wjx.cn/openapi/default.aspx"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def call(label, action, fields, key=None):
+              headers = {"Content-Type":"application/json", "User-Agent":"EasyVote-readonly-probe/1"}
+              if key:
+                  headers["Authorization"] = "Bearer " + key
+              req = urllib.request.Request(URL+"?action="+action,
+                  data=json.dumps({"action":action, **fields}).encode(),headers=headers,method="POST")
+              try:
+                  with opener.open(req,timeout=15) as response:
+                      code, raw = response.status, response.read(2_000_000)
+              except urllib.error.HTTPError as error:
+                  code, raw = error.code, error.read(2_000_000)
+              except Exception as error:
+                  print(label, "network error", type(error).__name__)
+                  return None
+              try:
+                  data = json.loads(raw)
+              except (ValueError, UnicodeError):
+                  print(label, "HTTP", code, "non-JSON response")
+                  return None
+              if not isinstance(data,dict):
+                  print(label, "HTTP", code, "unexpected JSON")
+                  return None
+              print(label, "HTTP", code, "result", data.get("result"), "keys", sorted(data.keys()))
+              # Never print raw survey content, user identifiers, tokens or response records.
+              if not key:
+                  for field in ("error","message","msg","errmsg"):
+                      if isinstance(data.get(field),str):
+                          print("  public error:", data[field][:180])
+              return data
+          call("Anonymous survey list","1000002",{"page_index":1,"page_size":1})
+          call("Anonymous survey detail","1000001",{"get_questions":True,"get_items":True})
+          call("Anonymous response query","1001002",{"page_index":1,"page_size":1})
+          key=os.environ.get("WJX_PROBE_API_KEY")
+          if not key:
+              print("Authenticated reads: SKIPPED (WJX_PROBE_API_KEY not configured)")
+          else:
+              call("Authenticated survey list","1000002",{"page_index":1,"page_size":1},key)
+              vid=os.environ.get("WJX_PROBE_VID","")
+              if re.fullmatch(r"[1-9][0-9]*",vid):
+                  result=call("Authenticated survey detail","1000001",{"vid":int(vid),"get_questions":True,"get_items":True,"get_exts":True},key)
+                  if result and result.get("result") is True:
+                      data=result.get("data") or {}
+                      questions=data.get("questions") or []
+                      for q in questions:
+                          if isinstance(q,dict):
+                              rich=[k for k,v in q.items() if isinstance(v,str) and re.search(r"<img\\b",v,re.I)]
+                              print("  question",q.get("q_index"),"type",q.get("q_type"),q.get("q_subtype"),"img fields",rich)
+              else:
+                  print("Detail skipped: set WJX_PROBE_VID to an existing test survey ID")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: wjxcom/wjx-ai-kit
+          ref: 50fc137b015c77bc4a5f67fc5338168324bfc60e
+          path: wjx-kit
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test SDK request serialization locally (no real credentials or writes)
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createSurveyByJson,uploadFile,getSurvey,listSurveys} from './wjx-kit/wjx-api-sdk/dist/index.js';
+          import {expandQuestions} from './web/src/questionnaire/generators.js';
+          const calls=[];
+          const credentials={apiKey:'mock-only'};
+          const fetchMock=async(url,options)=>{
+            const body=JSON.parse(options.body);
+            calls.push({action:body.action,body});
+            assert.equal(options.method,'POST');
+            assert.equal(options.headers.Authorization,'Bearer mock-only');
+            return Response.json({result:true,data:{}});
+          };
+          const fakeUrl='https://example.invalid/test.png';
+          const types={single:'单选',multiple:'多选',dropdown:'下拉框',scale:'量表题',shortText:'单项填空',longText:'简答题'};
+          const rows=[{qtype:'问卷基础信息',title:'新番评分接口实验',atype:1}];
+          for(const [type,qtype] of Object.entries(types)){
+            const [q]=expandQuestions({entries:[{id:'a',title:'样例作品',selectedAssetId:'test.png'}],questionTemplate:{type,expansion:'perAnime',prompt:'请评价《{title}》',options:['看过','未看'],scale:{min:1,max:10,minLabel:'很差',maxLabel:'很好'}}});
+            const row={qtype,title:q.prompt,requir:true};
+            if(type==='scale') Object.assign(row,{select:Array.from({length:10},(_,i)=>String(i+1)),minvaluetext:q.scale.minLabel,maxvaluetext:q.scale.maxLabel});
+            else if(['single','multiple','dropdown'].includes(type)) row.select=q.options;
+            rows.push(row);
+          }
+          rows.push({qtype:'单选',title:'题干图片<br><img src="'+fakeUrl+'">',select:['1','未观看']});
+          rows.push({qtype:'量表题',title:'题目说明图片',ins:'<img src="'+fakeUrl+'">',select:['1','2','3']});
+          rows.push({qtype:'排序',title:'最喜欢的作品',select:['A','B','C','D','E','F'],lowlimit:5,uplimit:5});
+          await createSurveyByJson({jsonl:rows.map(x=>JSON.stringify(x)).join('\n'),atype:1,publish:false},credentials,fetchMock);
+          const b=calls.at(-1).body;
+          assert.equal(b.action,'1000106');
+          assert.equal(b.publish,false);
+          const sent=b.surveydatajson.split('\n').map(JSON.parse);
+          assert.deepEqual(sent.slice(1,7).map(r=>r.qtype),Object.values(types));
+          assert.equal(sent[7].title,rows[7].title);
+          assert.equal(sent[8].ins,rows[8].ins);
+          assert.equal(sent[9].lowlimit,5);
+          console.log('SDK mock: six EasyVote question types, title/ins HTML, ranking and draft flag passed through');
+          console.log('Actual request keys:',Object.keys(b).sort().join(', '));
+          await uploadFile({file_name:'test.png',file:'AA=='},credentials,fetchMock);
+          assert.deepEqual(calls.at(-1).body,{action:'1000104',file_name:'test.png',file:'AA=='});
+          await listSurveys({page_index:1,page_size:1},credentials,fetchMock);
+          assert.equal(calls.at(-1).action,'1000002');
+          await getSurvey({vid:123,get_questions:true,get_items:true},credentials,fetchMock);
+          assert.equal(calls.at(-1).action,'1000001');
+          console.log('SDK mock: upload/list/detail actions passed');
+          console.log('NOTE: client serialization only; server storage and preview of embedded HTML remain unverified.');
+          JS
