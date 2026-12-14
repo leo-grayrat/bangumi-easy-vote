@@ -183,26 +183,20 @@ function wrapText(ctx, text, maxWidth, maxLines) {
 
 function titleLines(ctx, item, style) {
   const maxWidth = POSTER_LAYOUT.visualWidth - 44;
-  const maxHeight = POSTER_LAYOUT.rowHeight - 16;
   const manual = item.titleLines?.length ? item.titleLines.slice(0, 2) : null;
-  function fit(preferred, ratio, count) {
-    const size = Math.min(preferred, Math.floor(maxHeight / (ratio * count)));
-    ctx.font = fontString(800, size, style.fontFamilies.anime);
-    return {size, lineHeight: Math.ceil(size * ratio)};
+  const title = manual?.[0] ?? item.title;
+  const normal = style.fontSizes.anime;
+  ctx.font = fontString(800, normal, style.fontFamilies.anime);
+  if (manual?.length !== 2 && ctx.measureText(title).width <= maxWidth) {
+    return {lines: [title], size: normal, lineHeight: 39};
   }
 
-  if (manual) return {lines: manual, ...fit(style.fontSizes.anime, 39 / 36, manual.length)};
-
-  const sizes = [[style.fontSizes.anime, 39 / 36], [style.fontSizes.animeSmall, 34 / 31]];
-  for (const [preferred, ratio] of sizes) {
-    const single = fit(preferred, ratio, 1);
-    if (ctx.measureText(item.title).width <= maxWidth) return {lines: [item.title], ...single};
-    const double = fit(preferred, ratio, 2);
-    const lines = wrapText(ctx, item.title, maxWidth, Infinity);
-    if (lines.length <= 2) return {lines, ...double};
-  }
-  const last = fit(style.fontSizes.animeSmall, 34 / 31, 2);
-  return {lines: wrapText(ctx, item.title, maxWidth, 2), ...last};
+  const size = style.fontSizes.animeSmall;
+  ctx.font = fontString(800, size, style.fontFamilies.anime);
+  const lines = manual
+    ? manual.flatMap(line => wrapText(ctx, line, maxWidth, 1))
+    : wrapText(ctx, title, maxWidth, 2);
+  return {lines, size, lineHeight: 34};
 }
 
 function drawAnimeTitle(ctx, item, x, y, style) {
