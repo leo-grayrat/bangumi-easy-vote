@@ -1,0 +1,54 @@
+name: WJX API read-only check
+on:
+  push:
+    branches: [test/wjx-api-auth-20261214]
+    paths: [.github/workflows/wjx-api-auth-check.yml]
+permissions: {}
+jobs:
+  survey-list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify survey list access
+        env:
+          WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
+        run: |
+          python - <<'PY'
+          import http.client
+          import json
+          import os
+          import sys
+
+          key = os.environ.get("WJX_API_KEY", "").strip()
+          if not key:
+              sys.exit("Repository secret WJX_API_KEY is unavailable.")
+
+          try:
+              connection = http.client.HTTPSConnection("www.wjx.cn", timeout=25)
+              connection.request(
+                  "POST",
+                  "/openapi/default.aspx?action=1000002",
+                  json.dumps({"page_index": 1, "page_size": 1}),
+                  {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+              )
+              response = connection.getresponse()
+              print(f"HTTP {response.status}")
+              if response.status != 200:
+                  sys.exit("HTTP request failed.")
+              payload = json.load(response)
+          except (OSError, ValueError, http.client.HTTPException) as error:
+              sys.exit(f"Request or JSON decoding failed ({type(error).__name__}).")
+
+          if not isinstance(payload, dict):
+              sys.exit("Unexpected response shape.")
+          if payload.get("result") is not True:
+              message = str(payload.get("errormsg", ""))
+              known_reasons = (
+                  "缺少Authorization Bearer Token", "无效或已过期", "白名单",
+                  "黑名单", "权限不足", "查询频率过快", "参数不足",
+                  "未开通", "无权限", "无效", "过期",
+              )
+              reason = next((item for item in known_reasons if item in message), "unclassified")
+              sys.exit(f"Survey list rejected ({reason}).")
+          print("Survey list request succeeded.")
+          PY
