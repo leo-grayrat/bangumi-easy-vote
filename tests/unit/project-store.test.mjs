@@ -30,11 +30,11 @@ test('questionnaire save requests are sequential and failures remain visible',as
     const title=JSON.parse(options.body).project.title;
     titles.push(title);
     if(title==='fail'){started();await gate;}
-    return title==='fail'?Response.json({error:'disk error'},{status:500}):Response.json({saved:true});
+    return title==='fail'?Response.json({error:'invalid project'},{status:400}):Response.json({saved:true,revision:'r2'});
   });
   const failed=store.saveProject({id:'survey',title:'fail'});
   const saved=store.saveProject({id:'survey',title:'next'});
-  const rejected=assert.rejects(failed,/disk error/);
+  const rejected=assert.rejects(failed,/invalid project/);
   await firstStarted;
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(titles,['fail']);
@@ -42,4 +42,32 @@ test('questionnaire save requests are sequential and failures remain visible',as
   await rejected;
   await saved;
   assert.deepEqual(titles,['fail','next']);
+});
+
+test('questionnaire replays an unconfirmed write before the next edit',async()=>{
+  const calls=[];
+  const store=new ProjectStore(async(url,options)=>{
+    if(options.method!=='PUT') return Response.json({project:{id:'recovery',entries:[]},revision:'r0'});
+    const body=JSON.parse(options.body);
+    calls.push(body);
+    if(calls.length===1) throw new TypeError('response lost');
+    return Response.json({revision:calls.length===2?'r1':'r2'});
+  });
+  await store.loadProject('recovery');
+  await assert.rejects(store.saveProject({id:'recovery',title:'A'}),/response lost/);
+  await store.saveProject({id:'recovery',title:'B'});
+  assert.deepEqual(calls.map(c=>[c.project.title,c.revision]),[['A','r0'],['A','r0'],['B','r1']]);
+});
+
+test('confirmed revision conflicts are not replayed as unconfirmed writes',async()=>{
+  const calls=[];
+  const store=new ProjectStore(async(url,options)=>{
+    if(options.method!=='PUT') return Response.json({project:{id:'conflict',entries:[]},revision:'r0'});
+    calls.push(JSON.parse(options.body));
+    return Response.json({error:'revision conflict'},{status:409});
+  });
+  await store.loadProject('conflict');
+  await assert.rejects(store.saveProject({id:'conflict',title:'A'}),/revision conflict/);
+  await assert.rejects(store.saveProject({id:'conflict',title:'B'}),/revision conflict/);
+  assert.deepEqual(calls.map(c=>[c.project.title,c.revision]),[['A','r0'],['B','r0']]);
 });

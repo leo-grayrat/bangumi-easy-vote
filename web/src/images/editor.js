@@ -27,6 +27,9 @@ const elements = {
 
 let project;
 let busy = false;
+let titleEditRevision = 0;
+let titleSavedRevision = 0;
+let titleSaving = null;
 
 async function runImageAction(action) {
   if (busy) return;
@@ -58,9 +61,11 @@ function setStatus(message) {
 }
 
 async function persistProject() {
+  const revision = titleEditRevision;
   setStatus('正在保存');
   await projectStore.saveProject(project);
-  setStatus('已保存');
+  titleSavedRevision = revision;
+  setStatus(revision === titleEditRevision ? '已保存' : '尚未保存');
 }
 
 async function saveEntryTitle(entry, input) {
@@ -388,10 +393,17 @@ async function makeEntryCard(entry, index) {
   titleInput.setAttribute('aria-label', `第 ${index + 1} 部动画的匹配和问卷名称`);
   titleInput.addEventListener('input', () => {
     entry.title = titleInput.value;
+    titleEditRevision += 1;
     importStatuses.delete(entry.id);
     setStatus('尚未保存');
   });
-  titleInput.addEventListener('change', () => void saveEntryTitle(entry, titleInput).catch(error=>setStatus(`保存失败：${error.message}`)));
+  titleInput.addEventListener('change', () => {
+    const request = saveEntryTitle(entry,titleInput);
+    titleSaving = request;
+    void request.catch(error=>setStatus(`保存失败：${error.message}`)).finally(()=>{
+      if (titleSaving === request) titleSaving = null;
+    });
+  });
   titleInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') titleInput.blur();
     if (event.key === 'Escape') {
@@ -450,9 +462,32 @@ async function initialize() {
     elements.yucSourceUrl.value = localStorage.getItem(YUC_SOURCE_KEY) || elements.yucSourceUrl.value;
     elements.fetchYucImages.addEventListener('click', () => void runImageAction(importYucImages));
     elements.downloadSelectedImages.addEventListener('click', () => void runImageAction(downloadSelectedImages));
-    document.querySelectorAll('[data-project-link]').forEach(link=>link.addEventListener('click',event=>{
-      if (busy) event.preventDefault();
+    document.querySelectorAll('[data-project-link]').forEach(link=>link.addEventListener('click',async event=>{
+      if (busy) { event.preventDefault(); return; }
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      busy = true;
+      elements.workspace.inert = true;
+      try {
+        if (titleSaving) await titleSaving;
+        if (titleSavedRevision !== titleEditRevision) {
+          syncEntryTitlesFromInputs();
+          await persistProject();
+        }
+        window.location.href = link.href;
+      } catch (error) {
+        setStatus(`保存失败：${error.message}`);
+      } finally {
+        busy = false;
+        elements.workspace.inert = false;
+      }
     }));
+    window.addEventListener('beforeunload',event=>{
+      if (titleSavedRevision !== titleEditRevision) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
     const appliedDefaults = project.entries.map((entry) => ensureDefaultImageSelection(entry)).some(Boolean);
     if (appliedDefaults) {
       await persistProject();
