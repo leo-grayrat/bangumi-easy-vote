@@ -27,7 +27,7 @@ jobs:
           from urllib.parse import urlsplit
           from html.parser import HTMLParser
 
-          title = "EasyVote 图片字段验证（临时草稿 20261214）"
+          title = "EasyVote 图片地址对照（临时草稿 20261214）"
           image_url = "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
 
           def call(action, **params):
@@ -98,7 +98,7 @@ jobs:
                       yield identifier, candidate
 
           listings = call("1000002", page_index=1, page_size=30)
-          candidates = {vid: name for vid, name in entries(listings) if name != title}
+          candidates = {vid: name for vid, name in entries(listings) if not name.startswith("EasyVote 图片")}
           def priority(item):
               name = item[1]
               return (not bool(re.search("新番|动画|动漫|番剧|中期|ACG", name, re.I)),)
@@ -144,18 +144,10 @@ jobs:
           def tag(marker):
               return f'<img src="{image_url}?probe={marker}" alt="{marker}">'
 
-          if len(matches) != 1:
-              raise SystemExit("The existing test draft could not be located unambiguously.")
-          draft_vid = matches[0][0]
-          before = call("1000001", vid=draft_vid, get_questions=True, get_items=False)
-          if not any(str(row.get("status")) == "0" and row.get("title") == title for row in objects(before)):
-              raise SystemExit("The matched survey could not be verified as the test draft.")
-          for question in questions(before):
-              qtitle = question.get("q_title") or ""
-              print(f"Original draft Q{question['q_index']}: title img={len(images(qtitle))}, "
-                    f"escaped-title img={len(images(html.unescape(qtitle)))}")
+          if matches:
+              raise SystemExit("A control draft already exists; no duplicate created.")
           if not native_tag:
-              raise SystemExit("Could not resolve a historical image on the platform's host.")
+              raise SystemExit("Historical control image is unavailable.")
           rows = [
               {"qtype": "问卷基础信息", "title": title, "atype": 1},
               {"qtype": "单选", "title": f'图片验证 A<br><img src="{image_url}">',
@@ -168,11 +160,18 @@ jobs:
               {"qtype": "单选", "title": "图片验证 D", "ins": "说明验证第四题<br>" + native_tag,
                "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
           ]
-          updated = call("1000109", vid=draft_vid, title=title, atype=1, desc="", publish=False,
-                         surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
-          if updated is None:
-              raise SystemExit("Draft update did not succeed.")
-          print("Draft update succeeded.")
+          result = call("1000106", title=title, atype=1, desc="", publish=False,
+                        surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
+          if result is None:
+              raise SystemExit("Control draft creation did not return success.")
+          draft_vid = next((identifier for row in objects(result) if (identifier := numeric_id(row))), None)
+          if not draft_vid:
+              exact = [(vid, name) for vid, name in entries(call(
+                  "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
+              draft_vid = exact[0][0] if len(exact) == 1 else None
+          if not draft_vid:
+              raise SystemExit("Control draft identifier could not be resolved.")
+          print("Control draft creation succeeded.")
 
           detail = call("1000001", vid=draft_vid, get_questions=True, get_items=False, showtitle=True)
           if not detail:
