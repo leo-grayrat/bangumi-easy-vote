@@ -183,19 +183,24 @@ function wrapText(ctx, text, maxWidth, maxLines) {
 
 function titleLines(ctx, item, style) {
   const maxWidth = POSTER_LAYOUT.visualWidth - 44;
-  if (item.titleLines?.length) return {lines: item.titleLines.slice(0, 2), size: style.fontSizes.anime};
-  for (const size of [style.fontSizes.anime, style.fontSizes.animeSmall]) {
-    ctx.font = fontString(800, size, style.fontFamilies.anime);
-    if (ctx.measureText(item.title).width <= maxWidth) return {lines: [item.title], size};
-    const lines = wrapText(ctx, item.title, maxWidth, 2);
-    if (lines.length <= 2) return {lines, size};
+  const manual = item.titleLines?.length ? item.titleLines.slice(0, 2) : null;
+  const title = manual?.[0] ?? item.title;
+  const normal = style.fontSizes.anime;
+  ctx.font = fontString(800, normal, style.fontFamilies.anime);
+  if (manual?.length !== 2 && ctx.measureText(title).width <= maxWidth) {
+    return {lines: [title], size: normal, lineHeight: 39};
   }
-  return {lines: wrapText(ctx, item.title, maxWidth, 2), size: style.fontSizes.animeSmall};
+
+  const size = style.fontSizes.animeSmall;
+  ctx.font = fontString(800, size, style.fontFamilies.anime);
+  const lines = manual
+    ? manual.flatMap(line => wrapText(ctx, line, maxWidth, 1))
+    : wrapText(ctx, title, maxWidth, 2);
+  return {lines, size, lineHeight: 34};
 }
 
 function drawAnimeTitle(ctx, item, x, y, style) {
-  const {lines, size} = titleLines(ctx, item, style);
-  const lineHeight = size >= style.fontSizes.anime ? 39 : 34;
+  const {lines, size, lineHeight} = titleLines(ctx, item, style);
   const top = y + POSTER_LAYOUT.rowHeight - 16 - lineHeight * lines.length;
   ctx.font = fontString(800, size, style.fontFamilies.anime);
   ctx.textAlign = 'left';
