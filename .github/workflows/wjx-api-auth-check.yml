@@ -51,7 +51,7 @@ jobs:
               if not isinstance(payload, dict) or payload.get("result") is not True:
                   error = str(payload.get("errormsg", "")) if isinstance(payload, dict) else ""
                   reasons = ("权限不足", "无权限", "参数不足", "频率", "未开通", "文件类型",
-                             "格式", "文件名", "不能为空", "大小", "base64", "仅限")
+                             "格式", "文件名", "不能为空", "大小", "base64", "仅限", "错误", "异常", "限制", "过期", "无效", "白名单", "授权", "request", "limit", "token", "频繁")
                   reason = next((reason for reason in reasons if reason.lower() in error.lower()), "unclassified")
                   print(f"API {action}: rejected ({reason})")
                   return False, None
@@ -92,7 +92,7 @@ jobs:
                   for x in value:
                       yield from values(x)
 
-          ok, listing = call("1000002", page_index=1, page_size=10, name_like=title)
+          ok, listing = call("1000002", page_index=1, page_size=30)
           if not ok or any(isinstance(row, dict) and row.get("title") == title for row in values(listing)):
               raise SystemExit("Could not rule out a duplicate control draft.")
           uploaded = None
@@ -150,7 +150,7 @@ jobs:
               if identifier:
                   break
           if not identifier:
-              _, listing = call("1000002", page_index=1, page_size=10, name_like=title)
+              _, listing = call("1000002", page_index=1, page_size=30)
               identifier = next((int(v["vid"]) for v in values(listing) if isinstance(v, dict)
                                  and v.get("title") == title and str(v.get("vid", "")).isdigit()), None)
           if not identifier:
