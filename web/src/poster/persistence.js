@@ -1,3 +1,5 @@
+import {createRevisionedSaver} from '../save-queue.js';
+
 async function responseJson(response) {
   let body = null;
   try {
@@ -14,20 +16,10 @@ async function responseJson(response) {
 
 const workspaceRevisions = new Map();
 const visualRevisions = new Map();
-let pending = Promise.resolve();
+const save = createRevisionedSaver();
 
 function saveJson(url,key,value,revisions,fetchImpl) {
-  const snapshot = JSON.stringify(value);
-  const save = pending.catch(()=>{}).then(async()=>{
-    const result = await responseJson(await fetchImpl(url,{
-      method:'PUT',headers:{'content-type':'application/json'},
-      body:JSON.stringify({[key]:JSON.parse(snapshot),revision:revisions.get(value.mode ?? value.visualId) ?? null}),
-    }));
-    if (typeof result.revision !== 'string') throw new Error('海报保存响应格式无效。');
-    revisions.set(value.mode ?? value.visualId,result.revision);
-  });
-  pending = save;
-  return save;
+  return save(url,key,value,value.mode ?? value.visualId,revisions,fetchImpl);
 }
 
 export function posterAssetUrl(asset) {
