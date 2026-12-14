@@ -1,4 +1,4 @@
-name: WJX survey image check
+name: WJX native image upload check
 on:
   push:
     branches: [test/wjx-api-auth-20261214]
@@ -7,197 +7,184 @@ permissions: {}
 jobs:
   images:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 4
     steps:
-      - name: Inspect historical image fields and draft round trip
+      - name: Test image hosting and verify a draft
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
           python - <<'PY'
-          import collections
+          import base64
           import html
           import http.client
           import json
           import os
           import re
-          import time
+          import struct
           import urllib.error
           import urllib.parse
           import urllib.request
-          from urllib.parse import urlsplit
+          import zlib
           from html.parser import HTMLParser
 
-          title = "EasyVote 图片地址对照（临时草稿 20261214）"
-          image_url = "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
+          title = "EasyVote 问卷星原生上传验证（临时草稿 20261214）"
+          github = "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
+          jsdelivr = "https://cdn.jsdelivr.net/gh/github/explore@main/topics/python/python.png"
 
           def call(action, **params):
-              connection = http.client.HTTPSConnection("www.wjx.cn", timeout=28)
+              conn = http.client.HTTPSConnection("www.wjx.cn", timeout=30)
               try:
-                  connection.request(
-                      "POST", f"/openapi/default.aspx?action={action}",
-                      json.dumps({"action": action, **params}, ensure_ascii=False).encode(),
-                      {"Authorization": "Bearer " + os.environ["WJX_API_KEY"],
-                       "Content-Type": "application/json"},
-                  )
-                  response = connection.getresponse()
+                  conn.request("POST", f"/openapi/default.aspx?action={action}",
+                               json.dumps({"action": action, **params}, ensure_ascii=False).encode(),
+                               {"Authorization": "Bearer " + os.environ["WJX_API_KEY"],
+                                "Content-Type": "application/json"})
+                  response = conn.getresponse()
                   if response.status != 200:
                       print(f"API {action}: HTTP {response.status}")
-                      return None
+                      return False, None
                   payload = json.load(response)
               except (OSError, ValueError, http.client.HTTPException) as error:
                   print(f"API {action}: {type(error).__name__}")
-                  return None
+                  return False, None
               finally:
-                  connection.close()
+                  conn.close()
               if not isinstance(payload, dict) or payload.get("result") is not True:
                   error = str(payload.get("errormsg", "")) if isinstance(payload, dict) else ""
-                  reasons = ("权限不足", "无权限", "参数不足", "频率", "已存在", "未开通", "格式", "不能为空")
-                  reason = next((reason for reason in reasons if reason in error), "unclassified")
+                  reasons = ("权限不足", "无权限", "参数不足", "频率", "未开通", "文件类型",
+                             "格式", "文件名", "不能为空", "大小", "base64", "仅限")
+                  reason = next((reason for reason in reasons if reason.lower() in error.lower()), "unclassified")
                   print(f"API {action}: rejected ({reason})")
-                  return None
-              return payload.get("data")
+                  return False, None
+              return True, payload.get("data")
 
-          def objects(value):
+          def check_image(label, url):
+              try:
+                  request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(request, timeout=12) as response:
+                      ctype = response.headers.get_content_type()
+                      print(f"{label} direct URL: HTTP {response.status}, MIME={ctype}")
+                      return ctype.startswith("image/")
+              except urllib.error.URLError as error:
+                  print(f"{label} direct URL: {type(error).__name__}, HTTP {getattr(error, 'code', 'unavailable')}")
+                  return False
+
+          def chunk(name, data):
+              return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+          width, height = 120, 72
+          pixels = b"".join(b"\x00" + b"".join(
+              bytes((37, 90, 201)) if (x // 12 + y // 12) % 2 else bytes((247, 205, 60))
+              for x in range(width)) for y in range(height))
+          image = (b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+          encoded = base64.b64encode(image).decode()
+
+          check_image("GitHub", github)
+          check_image("jsDelivr", jsdelivr)
+
+          def values(value):
+              yield value
               if isinstance(value, dict):
-                  yield value
-                  for child in value.values():
-                      if isinstance(child, (dict, list)):
-                          yield from objects(child)
+                  for x in value.values():
+                      yield from values(x)
               elif isinstance(value, list):
-                  for child in value:
-                      yield from objects(child)
+                  for x in value:
+                      yield from values(x)
 
-          class Images(HTMLParser):
+          ok, listing = call("1000002", page_index=1, page_size=10, name_like=title)
+          if not ok or any(isinstance(row, dict) and row.get("title") == title for row in values(listing)):
+              raise SystemExit("Could not rule out a duplicate control draft.")
+          uploaded = None
+          for encoding, body in (("raw Base64", encoded), ("data URL", "data:image/png;base64," + encoded)):
+              ok, uploaded = call("1000104", file_name="easyvote-image-check-20261214.png", file=body)
+              print(f"Native upload with {encoding}: {'accepted' if ok else 'rejected'}")
+              if ok:
+                  break
+          if not ok:
+              raise SystemExit("Native upload did not return success.")
+
+          native = None
+          for value in values(uploaded):
+              if not isinstance(value, str) or not value.startswith(("https://", "http://", "//")):
+                  continue
+              address = urllib.parse.urljoin("https://www.wjx.cn/", value)
+              url = urllib.parse.urlsplit(address)
+              if url.hostname and not url.username:
+                  native = address
+                  break
+          if not native:
+              safe_keys = sorted(key for key in uploaded if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key)) if isinstance(uploaded, dict) else []
+              print(f"Upload response type: {type(uploaded).__name__}, keys={safe_keys}")
+              raise SystemExit("Native upload did not return a directly usable URL.")
+          native_host = urllib.parse.urlsplit(native).hostname
+          if re.fullmatch(r"(?:[a-z0-9-]+\.)*(?:paperol\.cn|wjx\.cn|wjx\.com|wjx\.top|sojump\.com)", native_host):
+              print(f"Native upload image host: {native_host}")
+          else:
+              print("Native upload image host is outside the known platform domains.")
+          check_image("Native upload", native)
+
+          def photo(url):
+              return '<img src="' + html.escape(url, quote=True) + '">'
+
+          options = ["1", "2", "3", "4", "5", "未观看"]
+          rows = [{"qtype": "问卷基础信息", "title": title, "atype": 1},
+                  {"qtype": "单选", "title": "A 问卷星上传：题干<br>" + photo(native), "select": options},
+                  {"qtype": "单选", "title": "B 问卷星上传：说明", "ins": photo(native), "select": options},
+                  {"qtype": "单选", "title": "C jsDelivr 外链：题干<br>" + photo(jsdelivr), "select": options}]
+          for question in rows[1:]:
+              question["requir"] = True
+          ok, created = call("1000106", title=title, atype=1, desc="", publish=False,
+                             surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
+          if not ok:
+              raise SystemExit("Draft creation failed.")
+          identifier = None
+          for row in values(created):
+              if not isinstance(row, dict):
+                  continue
+              for key in ("vid", "activity", "activityid", "activity_id", "id"):
+                  raw = str(row.get(key, ""))
+                  if re.fullmatch(r"[1-9][0-9]*", raw):
+                      identifier = int(raw)
+                      break
+              if identifier:
+                  break
+          if not identifier:
+              _, listing = call("1000002", page_index=1, page_size=10, name_like=title)
+              identifier = next((int(v["vid"]) for v in values(listing) if isinstance(v, dict)
+                                 and v.get("title") == title and str(v.get("vid", "")).isdigit()), None)
+          if not identifier:
+              raise SystemExit("Draft created but its identifier could not be resolved.")
+          ok, detail = call("1000001", vid=identifier, get_questions=True, get_items=False)
+          if not ok:
+              raise SystemExit("Draft readback failed.")
+
+          class Photos(HTMLParser):
               def __init__(self):
                   super().__init__()
-                  self.tags = []
+                  self.urls = []
 
               def handle_starttag(self, tag, attrs):
                   if tag == "img":
-                      self.tags.append(dict(attrs))
+                      self.urls.append(dict(attrs).get("src"))
 
-          def images(value):
-              parser = Images()
-              parser.feed(value)
-              return parser.tags
-
-          def questions(detail):
-              return [entry for entry in objects(detail) if "q_title" in entry and "q_index" in entry]
-
-          def numeric_id(row):
-              for key in ("vid", "activity", "activityid", "activity_id", "id"):
-                  value = str(row.get(key, ""))
-                  if re.fullmatch(r"[1-9][0-9]*", value):
-                      return int(value)
-
-          def entries(data):
-              for row in objects(data):
-                  identifier = numeric_id(row)
-                  candidate = row.get("title") or row.get("name") or row.get("activityname")
-                  if identifier and isinstance(candidate, str):
-                      yield identifier, candidate
-
-          listings = call("1000002", page_index=1, page_size=30)
-          candidates = {vid: name for vid, name in entries(listings) if not name.startswith("EasyVote 图片")}
-          def priority(item):
-              name = item[1]
-              return (not bool(re.search("新番|动画|动漫|番剧|中期|ACG", name, re.I)),)
-          ordered = sorted(candidates.items(), key=priority)
-          print(f"Historical survey candidates: {len(ordered)}")
-          native_tag = None
-          for index, (vid, name) in enumerate(ordered[:10], start=1):
-              detail = call("1000001", vid=vid, get_questions=True, get_items=False, showtitle=True)
-              fields = collections.Counter()
-              escaped = collections.Counter()
-              historical_questions = questions(detail)
-              for question in historical_questions:
-                  for field, value in question.items():
-                      if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
-                          continue
-                      if "<img" in value.lower():
-                          found_images = images(value)
-                          fields[field] += len(found_images)
-                          if field == "q_title" and native_tag is None:
-                              for attrs in found_images:
-                                  source = attrs.get("src") or attrs.get("data-src") or ""
-                                  parsed = urlsplit(urllib.parse.urljoin("https://www.wjx.cn/", source))
-                                  host = (parsed.hostname or "").lower()
-                                  if source and parsed.scheme in ("http", "https") and host and not parsed.username:
-                                      native_tag = '<img src="' + html.escape(source, quote=True) + '">'
-                                      print("Historical control image src resolved.")
-                                      break
-              direct = {field: count for field, count in fields.items() if count}
-              if direct or escaped:
-                  print(f"Historical match {index}: animation-related={not priority((vid, name))[0]}, "
-                        f"questions={len(historical_questions)}, image tags by field={direct}, escaped={dict(escaped)}")
-                  break
-              time.sleep(0.35)
-          else:
-              print("No historical question images found in the inspected surveys.")
-
-          matches = [(vid, name) for vid, name in entries(call(
-              "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
-          if len(matches) > 1:
-              raise SystemExit("Multiple matching drafts; stopping without another write.")
-          markers = {"A": "ev-title", "B": "ev-ins", "C": "ev-scale-title", "D": "ev-single-ins"}
-
-          def tag(marker):
-              return f'<img src="{image_url}?probe={marker}" alt="{marker}">'
-
-          if matches:
-              raise SystemExit("A control draft already exists; no duplicate created.")
-          if not native_tag:
-              raise SystemExit("Historical control image is unavailable.")
-          rows = [
-              {"qtype": "问卷基础信息", "title": title, "atype": 1},
-              {"qtype": "单选", "title": f'图片验证 A<br><img src="{image_url}">',
-               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-              {"qtype": "量表题", "title": "图片验证 B",
-               "ins": f"说明验证第二题<br><img src='{image_url}'>",
-               "select": ["1", "2", "3", "4", "5"], "requir": True},
-              {"qtype": "量表题", "title": "图片验证 C<br>" + native_tag,
-               "select": ["1", "2", "3", "4", "5"], "requir": True},
-              {"qtype": "单选", "title": "图片验证 D", "ins": "说明验证第四题<br>" + native_tag,
-               "select": ["1", "2", "3", "4", "5", "未观看"], "requir": True},
-          ]
-          result = call("1000106", title=title, atype=1, desc="", publish=False,
-                        surveydatajson="\n".join(json.dumps(row, ensure_ascii=False) for row in rows))
-          if result is None:
-              raise SystemExit("Control draft creation did not return success.")
-          draft_vid = next((identifier for row in objects(result) if (identifier := numeric_id(row))), None)
-          if not draft_vid:
-              exact = [(vid, name) for vid, name in entries(call(
-                  "1000002", page_index=1, page_size=10, name_like=title)) if name == title]
-              draft_vid = exact[0][0] if len(exact) == 1 else None
-          if not draft_vid:
-              raise SystemExit("Control draft identifier could not be resolved.")
-          print("Control draft creation succeeded.")
-
-          detail = call("1000001", vid=draft_vid, get_questions=True, get_items=False, showtitle=True)
-          if not detail:
-              raise SystemExit("Could not read the test draft.")
-          status = next((str(row["status"]) for row in objects(detail) if "status" in row), "unknown")
-          print(f"Draft status: {status if status in {'0','1','2','3','4','5'} else 'unknown'}")
-          for question in questions(detail):
-              label = next((label for label in markers if f"图片验证 {label}" in question["q_title"]), None)
-              if label is None:
+          results = {}
+          for row in values(detail):
+              if not isinstance(row, dict):
                   continue
-              marker = markers[label]
-              raw_fields = []
-              source_fields = []
-              escaped_fields = []
-              for field, value in question.items():
-                  if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field):
-                      continue
-                  if images(value):
-                      raw_fields.append(field)
-                      if any(attrs.get("src") for attrs in images(value)):
-                          source_fields.append(field)
-                  elif images(html.unescape(value)):
-                      escaped_fields.append(field)
-              note_fields = [key for key, value in question.items() if isinstance(value, str) and "说明验证" in value]
-              print(f"Case {label}: type={question.get('q_type')}/{question.get('q_subtype')}, "
-                    f"image fields={raw_fields}, fields with src={source_fields}, escaped={escaped_fields}, note fields={note_fields}, "
-                    f"bold markup={'<b>' in question['q_title']}, bold text={'粗体验证' in question['q_title']}")
-
+              if row.get("title") == title and str(row.get("status")) in ("0", "1", "2", "3", "4", "5"):
+                  print(f"Draft status: {row['status']}")
+              qtitle = row.get("q_title")
+              if not isinstance(qtitle, str) or qtitle[:2] not in ("A ", "B ", "C "):
+                  continue
+              label = qtitle[0]
+              field = "prompt" if label == "B" else "q_title"
+              parser = Photos()
+              parser.feed(row.get(field) or "")
+              expected = jsdelivr if label == "C" else native
+              preserved = expected in parser.urls
+              results[label] = preserved
+              print(f"Case {label} {field}: images={len(parser.urls)}, src present={any(parser.urls)}, input URL retained={preserved}")
+          if not all(results.get(k) for k in ("A", "B")):
+              raise SystemExit("The native upload URL did not survive in both tested fields.")
           PY
