@@ -27,7 +27,7 @@ jobs:
           import zlib
           from html.parser import HTMLParser
 
-          title = "EasyVote 问卷星原生上传验证（临时草稿 20261214）"
+          title = "EasyVote 上传图对照（临时草稿 20261214）"
           github = "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png"
           jsdelivr = "https://cdn.jsdelivr.net/gh/github/explore@main/topics/python/python.png"
 
@@ -54,12 +54,19 @@ jobs:
                              "格式", "文件名", "不能为空", "大小", "base64", "仅限", "错误", "异常", "限制", "过期", "无效", "白名单", "授权", "request", "limit", "token", "频繁")
                   reason = next((reason for reason in reasons if reason.lower() in error.lower()), "unclassified")
                   print(f"API {action}: rejected ({reason})")
+                  if action == "1000106":
+                      safe = error.replace(os.environ["WJX_API_KEY"], "[redacted]") if os.environ["WJX_API_KEY"] else error
+                      safe = re.sub(r"https?://\S+|[A-Za-z0-9_/-]{8,}", "[redacted]", safe)
+                      print("Create diagnostic: " + " ".join(safe.split())[:120])
                   return False, None
               return True, payload.get("data")
 
-          def check_image(label, url):
+          def check_image(label, url, referer=None):
               try:
-                  request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                  headers = {"User-Agent": "Mozilla/5.0"}
+                  if referer:
+                      headers["Referer"] = referer
+                  request = urllib.request.Request(url, headers=headers)
                   with urllib.request.urlopen(request, timeout=12) as response:
                       ctype = response.headers.get_content_type()
                       print(f"{label} direct URL: HTTP {response.status}, MIME={ctype}")
@@ -122,7 +129,12 @@ jobs:
               print(f"Native upload image host: {native_host}")
           else:
               print("Native upload image host is outside the known platform domains.")
-          check_image("Native upload", native)
+          print(f"Native URL scheme: {urllib.parse.urlsplit(native).scheme}")
+          check_image("Native upload", native, "https://www.wjx.cn/")
+          https_native = urllib.parse.urlsplit(native)._replace(scheme="https").geturl()
+          if https_native != native:
+              check_image("Native upload over HTTPS", https_native, "https://www.wjx.cn/")
+              native = https_native
 
           def photo(url):
               return '<img src="' + html.escape(url, quote=True) + '">'
@@ -130,8 +142,7 @@ jobs:
           options = ["1", "2", "3", "4", "5", "未观看"]
           rows = [{"qtype": "问卷基础信息", "title": title, "atype": 1},
                   {"qtype": "单选", "title": "A 问卷星上传：题干<br>" + photo(native), "select": options},
-                  {"qtype": "单选", "title": "B 问卷星上传：说明", "ins": photo(native), "select": options},
-                  {"qtype": "单选", "title": "C jsDelivr 外链：题干<br>" + photo(jsdelivr), "select": options}]
+                  {"qtype": "单选", "title": "B 问卷星上传：说明", "ins": photo(native), "select": options}]
           for question in rows[1:]:
               question["requir"] = True
           ok, created = call("1000106", title=title, atype=1, desc="", publish=False,
