@@ -1,4 +1,5 @@
 import {normalizeProjectRecord} from './questionnaire/model.js';
+import {createRevisionedSaver} from './save-queue.js';
 
 async function json(response) {
   const body = await response.json();
@@ -11,7 +12,7 @@ export const questionnaireAssetUrl = (projectId, assetId) =>
   `${projectUrl(projectId)}/assets/${encodeURIComponent(assetId)}`;
 
 export class ProjectStore {
-  #pending = Promise.resolve();
+  #save = createRevisionedSaver();
   #revisions = new Map();
   constructor(fetchImpl = globalThis.fetch) { this.fetch = (...args) => fetchImpl(...args); }
 
@@ -24,15 +25,7 @@ export class ProjectStore {
   saveProject(project) {
     const snapshot = normalizeProjectRecord(project);
     const id = project.id;
-    const save = this.#pending.catch(()=>{}).then(async()=>{
-      const body = JSON.stringify({project:snapshot,revision:this.#revisions.get(id) ?? null});
-      const result = await json(await this.fetch(projectUrl(id),{
-        method:'PUT',headers:{'content-type':'application/json'},body,
-      }));
-      this.#revisions.set(id,result.revision);
-    });
-    this.#pending = save;
-    return save;
+    return this.#save(projectUrl(id),'project',snapshot,id,this.#revisions,this.fetch);
   }
 
   async saveAsset(projectId, file) {
