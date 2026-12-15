@@ -28,6 +28,13 @@ export const POSTER_LAYOUT = Object.freeze({
   deltaSignWidth: 24,
 });
 
+export const HEADER_TITLE_BAR = Object.freeze({
+  x: POSTER_LAYOUT.brandWidth,
+  y: 0,
+  width: POSTER_LAYOUT.width - POSTER_LAYOUT.brandWidth,
+  height: POSTER_LAYOUT.headerHeight,
+});
+
 const COLORS = Object.freeze({
   header: '#000000',
   brand: '#ff6671',
@@ -41,6 +48,15 @@ const COLORS = Object.freeze({
   white: '#ffffff',
   black: '#000000',
 });
+
+export function normalizeHexColor(value, fallback = COLORS.header) {
+  const raw = String(value ?? '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+    return `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`.toLowerCase();
+  }
+  return fallback;
+}
 
 const DUAL_SECTION_MODES = new Set(['controversy', 'midseason-change', 'bgm-deviation']);
 const SECTION_BADGES = Object.freeze({
@@ -82,12 +98,13 @@ function centerText(ctx, text, x1, y1, x2, y2, {font, fill = COLORS.white, yOffs
   ctx.fillText(text, (x1 + x2) / 2, baseline);
 }
 
-function drawHeader(ctx, project) {
+function drawHeader(ctx, project, resources = {}) {
   const {style} = project;
-  ctx.fillStyle = COLORS.header;
-  ctx.fillRect(0, 0, POSTER_LAYOUT.width, POSTER_LAYOUT.headerHeight);
+  const headerBackground = normalizeHexColor(resources.headerBackgroundColor, COLORS.header);
   ctx.fillStyle = COLORS.brand;
   ctx.fillRect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+  ctx.fillStyle = headerBackground;
+  ctx.fillRect(HEADER_TITLE_BAR.x, HEADER_TITLE_BAR.y, HEADER_TITLE_BAR.width, HEADER_TITLE_BAR.height);
 
   const titleFont = fontString(900, style.fontSizes.headerTitle, style.fontFamilies.headerTitle);
   const subtitleFont = fontString(900, style.fontSizes.headerSubtitle, style.fontFamilies.headerSubtitle);
@@ -414,7 +431,7 @@ export function renderPoster(canvas, rawProject, resources = {}) {
   if (canvas.width !== POSTER_LAYOUT.width) canvas.width = POSTER_LAYOUT.width;
   if (canvas.height !== POSTER_LAYOUT.height) canvas.height = POSTER_LAYOUT.height;
   ctx.clearRect(0, 0, POSTER_LAYOUT.width, POSTER_LAYOUT.height);
-  drawHeader(ctx, rawProject);
+  drawHeader(ctx, rawProject, resources);
   const rows = posterDisplayRows(rawProject.items || [], rawProject.mode).slice(0, 10);
   rows.forEach((row, index) => drawRow(ctx, rawProject, row, index, resources));
   drawStatsHeaders(ctx, rawProject);
