@@ -23,7 +23,7 @@ Windows x64 用户可在 [Releases](https://github.com/leo-grayrat/bangumi-easy-
 
 安装包附带原生排版库；安装脚本会复用本机 uv 和 Python，缺少的环境由 uv 下载到项目目录，Python 依赖由 uv 管理隔离环境；不需要 Node.js。首次安装需要联网。使用期间请保留启动窗口；关闭窗口或按 Ctrl+C 即可退出。默认地址为 <http://127.0.0.1:4173/>。
 
-从源码运行、修改端口或构建安装包，请参考 [开发文档](docs/development.md)。
+从 Git clone 的 Windows x64 源码目录也可以直接双击 `Start.bat`，缺失的 Pango 原生库会自动下载并安装到本地 runtime，不会覆盖源码。修改端口或构建安装包请参考 [开发文档](docs/development.md)。
 
 ## 本地动画投票工作台
 

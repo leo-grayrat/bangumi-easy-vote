@@ -4,7 +4,9 @@
 
 ## Windows 开发环境
 
-源码开发需要 Python 3.13、uv 和 [MSYS2](https://www.msys2.org/) 的 UCRT64 Pango（Node.js 只用于前端开发测试）。在 MSYS2 UCRT64 终端安装：
+Windows x64 日常运行与测试可直接双击源码目录中的 Start.bat。启动器沿用 uv 自动安装 Python 及其依赖，并在缺少原生排版库时从固定的已验收发行包下载、校验后仅解压 runtime/pango 和相应许可、来源清单。不会覆盖当前源码或本地数据。原生库来源清单记录的是提供 DLL 的发行版本；并非当前源码版本。已存在的运行库直接复用。
+
+仅在自行构建 Windows 安装包或使用自行安装的 Pango 开发时需要 [MSYS2](https://www.msys2.org/) UCRT64（Node.js 只用于前端开发测试）。在 MSYS2 UCRT64 终端安装：
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-pango
@@ -60,7 +62,7 @@ node tests/integration/yuc-live-validation.mjs 202607 sample
 
 ## Windows 安装包
 
-Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并检查排版环境。
+Release 包包含应用和原生排版库。双击 Start.bat，首次确认后复用本机 uv，缺失时下载官方固定版本并校验 SHA256。uv 使用项目内 runtime/uv-cache 和 runtime/managed-python 管理隔离环境、选择 Python 3.13 x64、安装锁定依赖，直接运行 Python 服务。无需 Node.js，不修改全局 PATH 或 Python 环境，也不覆盖已有 .venv。后续启动复用 uv 缓存；Start.bat --repair 刷新依赖并实际检查排版环境；缺失原生库会自动安装，已有原生库未通过渲染检查时从固定发行包恢复后再检查。
 
 Windows Actions 使用 MSYS2 UCRT64 Pango 和 pefile 构建安装包，提供原生库对应源码和 SHA256。package.json 版本号更新并合入 master、构建与验证通过后自动发布，已发布版本不重复发布。旧版本已下载的 Node 和 .venv 可以保留，新启动器不再使用它们。更新时只保留 `.local/` 和 `runtime/uv-cache/`、`runtime/managed-python/`，新版自带的 Pango 和来源及许可清单不应被旧文件覆盖。
 
