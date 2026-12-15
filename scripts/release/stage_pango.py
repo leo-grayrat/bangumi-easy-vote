@@ -1,6 +1,5 @@
 """Stage only the Windows DLL closure of WeasyPrint's native entry points."""
 import argparse
-import hashlib
 import json
 import re
 import tarfile

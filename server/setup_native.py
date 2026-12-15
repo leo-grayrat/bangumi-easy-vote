@@ -98,10 +98,10 @@ def extract_package(package, archive, work):
     # Use the OS archive utility (libarchive on Windows); do not install MSYS2
     # or run any package installation scripts on the user's machine.
     tar = Path(os.environ["SystemRoot"]) / "System32/tar.exe" if os.name == "nt" else "tar"
-    members = work / "members.txt"
-    members.write_text("\n".join(package["files"]) + "\n", encoding="utf-8", newline="\n")
-    subprocess.run([str(tar), "-xf", str(archive), "-C", str(work / "extracted"),
-                    "-T", str(members)], check=True)
+    # Windows tar.exe can mangle Unicode absolute paths passed to -T.
+    # Let CreateProcess set the working directory; all archive arguments are ASCII.
+    subprocess.run([str(tar), "-xf", archive.name, "-C", "extracted",
+                    "--", *package["files"]], cwd=work, check=True)
 
 
 def download_native(runtime, lock):

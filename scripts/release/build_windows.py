@@ -48,10 +48,6 @@ def main():
             application.extractall(stage)
         # Both the source launcher and the release install the exact same lock.
         ensure_native(runtime)
-        # Investigation runs may generate an untracked lock; remove this
-        # explicit copy once the real lock has been committed.
-        import shutil
-        shutil.copy2(ROOT / "server/native-runtime.lock.json", stage / "server/native-runtime.lock.json")
         subprocess.run([sys.executable, str(ROOT / "scripts/release/collect_sources.py"),
                         "--runtime", str(runtime), "--output", str(source)], cwd=ROOT, check=True)
         write_zip(source, output / "Bangumi-Easy-Vote-corresponding-source.zip")

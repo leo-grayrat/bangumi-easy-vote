@@ -36,7 +36,8 @@ class NativeBootstrapTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name) / "测试 源码"
+        self.root.mkdir()
         self.runtime = self.root / "runtime"
         self.app = self.root / "server/app.py"
         self.app.parent.mkdir()

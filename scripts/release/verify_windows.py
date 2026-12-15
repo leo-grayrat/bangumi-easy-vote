@@ -73,21 +73,20 @@ with pymupdf.open(stream=pdf, filetype='pdf') as doc:
     return result.stdout.strip()
 
 
-def verify_source_checkout(node, python, cmd, clean, system_path, temp):
+def verify_source_checkout(node, python, cmd, clean, system_path, temp, packaged):
     source = Path(temp) / "测试 源码"
     archive = Path(temp) / "checkout.zip"
     subprocess.run(["git", "archive", "--format=zip", f"--output={archive}", "HEAD"], cwd=ROOT, check=True)
     with zipfile.ZipFile(archive) as checkout:
         checkout.extractall(source)
     check(not (source / "runtime").exists(), "Source checkout unexpectedly has runtime")
-    # Temporary lock-generation investigation; remove once lock is tracked.
-    shutil.copy2(ROOT / "server/native-runtime.lock.json", source / "server/native-runtime.lock.json")
     app_hash = digest(source / "server/app.py")
     env = dict(clean, PATH=os.pathsep.join([str(python.parent), *system_path]))
     smoke(node, source, env, first=True)
     pango = source / "runtime/pango/bin/libpango-1.0-0.dll"
     check(pango.is_file(), "Missing automatically installed Pango")
     native_hash = digest(pango)
+    check(native_hash == digest(packaged / 'runtime/pango/bin/libpango-1.0-0.dll'), 'Source and release Pango differ')
     native_mtime = pango.stat().st_mtime_ns
     smoke(node, source, env)
     check(pango.stat().st_mtime_ns == native_mtime, "Native runtime unexpectedly reinstalled")
@@ -124,7 +123,8 @@ def main():
             with zipfile.ZipFile(args.zip) as archive:
                 archive.extractall(directory)
             for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "runtime/SOURCES.json",
-                         "runtime/DEPENDENCY-LICENSES.md", "Start.bat"):
+                         "runtime/DEPENDENCY-LICENSES.md", "runtime/native-runtime.lock.json",
+                         "server/native-runtime.lock.json", "Start.bat"):
                 check((directory / file).is_file(), f"Missing {file}")
             for file in ("scripts", "tests", "docs/history.md", "package-lock.json"):
                 check(not (directory / file).exists(), f"Unexpected development file: {file}")
@@ -191,7 +191,7 @@ for module in (pymupdf, lxml, requests):
         uv_run(root,env,"python","-X","utf8","tests/integration/test_yuc_renderer.py")
         uv_run(root,env,"python","-X","utf8","tests/unit/test_server.py")
         uv_run(root,env,node,"tests/integration/yuc-live-validation.mjs","202607","sample")
-        verify_source_checkout(node, python, cmd, clean, system_path, temp)
+        verify_source_checkout(node, python, cmd, clean, system_path, temp, existing)
 
 
 if __name__ == "__main__":
