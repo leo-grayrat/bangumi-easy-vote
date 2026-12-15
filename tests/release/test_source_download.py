@@ -1,18 +1,14 @@
 """Regression tests for release source downloads."""
 import hashlib
-import importlib.util
+import sys
 import io
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location(
-    "release_sources", Path(__file__).resolve().parents[2] / "scripts/release/collect_sources.py"
-)
-sources = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(sources)
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server"))
+import setup_native as sources
 
 def response(data, length=None):
     stream = io.BytesIO(data)

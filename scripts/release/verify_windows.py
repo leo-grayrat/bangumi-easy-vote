@@ -73,6 +73,36 @@ with pymupdf.open(stream=pdf, filetype='pdf') as doc:
     return result.stdout.strip()
 
 
+def verify_source_checkout(node, python, cmd, clean, system_path, temp, packaged):
+    source = Path(temp) / "测试 源码"
+    archive = Path(temp) / "checkout.zip"
+    subprocess.run(["git", "archive", "--format=zip", f"--output={archive}", "HEAD"], cwd=ROOT, check=True)
+    with zipfile.ZipFile(archive) as checkout:
+        checkout.extractall(source)
+    check(not (source / "runtime").exists(), "Source checkout unexpectedly has runtime")
+    app_hash = digest(source / "server/app.py")
+    env = dict(clean, PATH=os.pathsep.join([str(python.parent), *system_path]))
+    smoke(node, source, env, first=True)
+    pango = source / "runtime/pango/bin/libpango-1.0-0.dll"
+    check(pango.is_file(), "Missing automatically installed Pango")
+    native_hash = digest(pango)
+    check(native_hash == digest(packaged / 'runtime/pango/bin/libpango-1.0-0.dll'), 'Source and release Pango differ')
+    native_mtime = pango.stat().st_mtime_ns
+    smoke(node, source, env)
+    check(pango.stat().st_mtime_ns == native_mtime, "Native runtime unexpectedly reinstalled")
+    check(font_probe(source, env), "Source native rendering failed")
+    # Repair must also handle a DLL which exists but cannot be loaded.
+    pango.write_bytes(b"corrupt")
+    run(cmd, "/d", "/c", "Start.bat", "--yes", "--repair", cwd=source, env=env)
+    check(digest(pango) == native_hash, "Corrupt Pango was not restored")
+    font_probe(source, env)
+    pango.unlink()
+    run(cmd, "/d", "/c", "Start.bat", "--yes", "--repair", cwd=source, env=env)
+    check(digest(pango) == native_hash, "Missing Pango was not restored")
+    check(digest(source / "server/app.py") == app_hash, "Source code was overwritten")
+    print("Clean source checkout startup, native reuse, and repair passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zip", type=Path, required=True)
@@ -93,7 +123,8 @@ def main():
             with zipfile.ZipFile(args.zip) as archive:
                 archive.extractall(directory)
             for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "runtime/SOURCES.json",
-                         "runtime/DEPENDENCY-LICENSES.md", "Start.bat"):
+                         "runtime/DEPENDENCY-LICENSES.md", "runtime/native-runtime.lock.json",
+                         "server/native-runtime.lock.json", "Start.bat"):
                 check((directory / file).is_file(), f"Missing {file}")
             for file in ("scripts", "tests", "docs/history.md", "package-lock.json"):
                 check(not (directory / file).exists(), f"Unexpected development file: {file}")
@@ -160,6 +191,7 @@ for module in (pymupdf, lxml, requests):
         uv_run(root,env,"python","-X","utf8","tests/integration/test_yuc_renderer.py")
         uv_run(root,env,"python","-X","utf8","tests/unit/test_server.py")
         uv_run(root,env,node,"tests/integration/yuc-live-validation.mjs","202607","sample")
+        verify_source_checkout(node, python, cmd, clean, system_path, temp, existing)
 
 
 if __name__ == "__main__":
