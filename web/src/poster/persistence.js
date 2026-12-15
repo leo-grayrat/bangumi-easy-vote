@@ -16,10 +16,11 @@ async function responseJson(response) {
 
 const workspaceRevisions = new Map();
 const visualRevisions = new Map();
+const postprocessRevisions = new Map();
 const save = createRevisionedSaver();
 
 function saveJson(url,key,value,revisions,fetchImpl) {
-  return save(url,key,value,value.mode ?? value.visualId,revisions,fetchImpl);
+  return save(url,key,value,value.mode ?? value.visualId ?? 'default',revisions,fetchImpl);
 }
 
 export function posterAssetUrl(asset) {
@@ -65,4 +66,20 @@ export async function loadPosterVisuals(fetchImpl=globalThis.fetch) {
 
 export function savePosterVisual(visual,fetchImpl=globalThis.fetch) {
   return saveJson('/api/poster/visuals/'+encodeURIComponent(visual.visualId),'visual',visual,visualRevisions,fetchImpl);
+}
+
+export async function loadPosterPostprocess(fetchImpl=globalThis.fetch) {
+  const body = await responseJson(await fetchImpl('/api/poster/postprocess',{cache:'no-store'}));
+  if (body.postprocess !== null && (!body.postprocess || typeof body.postprocess !== 'object' || Array.isArray(body.postprocess))) {
+    throw new Error('海报后处理存档响应格式无效。');
+  }
+  if (body.postprocess === null ? body.revision !== null : typeof body.revision !== 'string') {
+    throw new Error('海报后处理存档版本格式无效。');
+  }
+  postprocessRevisions.set('default',body.revision);
+  return body.postprocess;
+}
+
+export function savePosterPostprocess(postprocess,fetchImpl=globalThis.fetch) {
+  return saveJson('/api/poster/postprocess','postprocess',postprocess,postprocessRevisions,fetchImpl);
 }

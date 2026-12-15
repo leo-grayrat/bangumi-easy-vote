@@ -56,8 +56,16 @@ async function verifyWorkspaces(origin) {
       const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
       return pixels.some((value,index)=>index%4===3 && value>0);
     }),'Packaged poster preview is blank');
+    await nav.getByRole('link',{name:'海报后处理',exact:true}).click();
+    await ready('#postprocess-workspace',['/css/bangumi-components.css','/css/common.css','/css/poster.css','/css/postprocess.css']);
+    assert.ok(await page.evaluate(()=>{
+      const canvas=document.querySelector('#postprocess-canvas');
+      if(canvas.width!==1200 || canvas.height!==1800) return false;
+      const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      return pixels.some((value,index)=>index%4===3 && value>0);
+    }),'Packaged postprocess preview is blank');
     assert.deepEqual(errors,[]);
-    console.log('Packaged questionnaire, images and poster workspaces loaded and rendered in Chrome');
+    console.log('Packaged questionnaire, images, poster and postprocess workspaces loaded and rendered in Chrome');
   } finally {
     await browser.close();
   }
@@ -90,7 +98,7 @@ try {
     child.once('error',error => { clearTimeout(timer); reject(error); });
     child.once('exit',code => { clearTimeout(timer); reject(new Error('Launcher exited '+code+': '+output)); });
   });
-  for (const route of ['/','/images.html','/poster.html','/src/poster/editor.js','/src/vendor/decimal/decimal.mjs','/src/vendor/cropper/cropper.esm.js','/src/vendor/cropper/cropper.css',
+  for (const route of ['/','/images.html','/poster.html','/postprocess.html','/css/postprocess.css','/src/poster/editor.js','/src/poster/postprocess-editor.js','/src/vendor/decimal/decimal.mjs','/src/vendor/cropper/cropper.esm.js','/src/vendor/cropper/cropper.css','/src/vendor/ag-psd/ag-psd.mjs',
     ...['sample','sample-black','sample-controversy','sample-favorite','sample-midseason-change','sample-bgm-deviation']
       .map(name=>'/samples/'+name+'.json')]) {
     const response = await fetch(origin+route,{signal:AbortSignal.timeout(10000)});

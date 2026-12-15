@@ -101,8 +101,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | --- | --- | --- | --- |
 | decimal.js | 10.6.0 | 评分差值及箭头阈值的十进制比较 | [MIT](https://github.com/MikeMcl/decimal.js) |
 | Cropper.js | 1.6.2 | 固定画幅的非破坏式图片裁切、拖动、缩放 | [MIT](https://github.com/fengyuanchen/cropperjs/tree/v1.6.2) |
+| ag-psd | 34.2.6 | 海报后处理工作台生成多图层 PSD 及可编辑文字图层 | [MIT](https://github.com/Agamnentzar/ag-psd) |
+| pako | 2.1.0 | 随 ag-psd 打包的压缩处理库 | [MIT 及 Zlib](https://github.com/nodeca/pako) |
+| base64-js | 1.5.1 | 随 ag-psd 打包的 Base64 编解码辅助库 | [MIT](https://github.com/beatgammit/base64-js) |
 
-原始发行文件和许可证保存在 `web/src/vendor/`，离线使用无需 CDN。许可原文：[decimal.js](web/src/vendor/decimal/LICENCE.md)、[Cropper.js](web/src/vendor/cropper/LICENSE)。
+原始发行文件和许可证保存在 `web/src/vendor/`，离线使用无需 CDN。许可原文：[decimal.js](web/src/vendor/decimal/LICENCE.md)、[Cropper.js](web/src/vendor/cropper/LICENSE)、[ag-psd](web/src/vendor/ag-psd/LICENSE)、[pako](web/src/vendor/ag-psd/LICENSE-pako)、[base64-js](web/src/vendor/ag-psd/LICENSE-base64-js)。
 
 ### Python 直接依赖
 
