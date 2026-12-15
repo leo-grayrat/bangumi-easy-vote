@@ -97,152 +97,43 @@ class _ImgParser(HTMLParser):
                 self.sources.append(src)
 
 
-def clean_inline(value, fallback=""):
-    cleaned = re.sub(r"[\u200B-\u200D\uFEFF]", "", str(value if value is not None else ""))
-    cleaned = re.sub(r"[\r\n\u00A0\u3000\t]+", " ", cleaned)
-    cleaned = re.sub(r" {2,}", " ", cleaned).strip()
-    return cleaned or fallback
-
-
-def parse_placeholders(prompt):
-    source = str(prompt or "")
-    names = []
-    malformed = False
-    index = 0
-    while index < len(source):
-        char = source[index]
-        if char == "}":
-            malformed = True
-            index += 1
-            continue
-        if char != "{":
-            index += 1
-            continue
-        closing = source.find("}", index + 1)
-        if closing == -1:
-            malformed = True
-            break
-        name = source[index + 1 : closing]
-        if not name or "{" in name:
-            malformed = True
-        else:
-            names.append(name)
-        index = closing + 1
-    return names, malformed
-
-
-def _is_int(value):
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and int(value) == value
-
-
-def selected_entry_asset_id(entry):
-    info_card = str(entry.get("infoCardAssetId") or "").strip()
-    visual = str(entry.get("visualAssetId") or "").strip()
-    selected = str(entry.get("selectedAssetId") or "").strip()
-    if selected and (selected in (info_card, visual) or (not info_card and not visual)):
-        return selected
-    return info_card or visual
-
-
-def expand_wjx_draft_plan(project):
-    """Validate project against v1 WJX draft rules and expand ordered questions."""
-    if not isinstance(project, dict):
-        raise ValueError("缺少问卷项目。")
-    if project.get("platform") != "wjx":
-        raise ValueError("当前目标平台不是问卷星，无法生成问卷星草稿。")
-
-    template = project.get("questionTemplate")
-    if not isinstance(template, dict):
-        raise ValueError("缺少题目模板设置。")
-    if template.get("expansion") != "perAnime":
-        raise ValueError("带图草稿首版仅支持“每部动画一道题”；聚合题请使用文本导入。")
-
-    qtype = template.get("type")
-    if qtype not in ("single", "scale"):
-        raise ValueError("带图草稿首版仅支持单选题与量表题；当前题型请使用文本导入。")
-
-    prompt_template = clean_inline(template.get("prompt"))
-    if not prompt_template:
-        raise ValueError("题干不能为空。")
-    names, malformed = parse_placeholders(prompt_template)
-    if malformed:
-        raise ValueError("占位符必须是完整的 {title} 或 {index}。")
-    for name in names:
-        if name not in ("title", "index"):
-            raise ValueError(f"不支持占位符 {{{name}}}。")
-
-    raw_entries = project.get("entries")
-    if not isinstance(raw_entries, list) or not raw_entries:
-        raise ValueError("至少加入一部动画后才能生成问卷星草稿。")
-
-    options = []
-    scale = {}
-    if qtype == "single":
-        raw_options = template.get("options") if isinstance(template.get("options"), list) else []
-        options = [clean_inline(item) for item in raw_options if clean_inline(item)]
-        if len(options) < 2:
-            raise ValueError("单选题至少需要两个有效选项。")
-    else:
-        raw_scale = template.get("scale") if isinstance(template.get("scale"), dict) else {}
-        min_val = raw_scale.get("min")
-        max_val = raw_scale.get("max")
-        if not _is_int(min_val) or not _is_int(max_val) or int(min_val) > int(max_val):
-            raise ValueError("量表边界必须为整数，且最小值不能大于最大值。")
-        min_int, max_int = int(min_val), int(max_val)
-        if max_int - min_int + 1 < 2 or max_int - min_int + 1 > 100:
-            raise ValueError("量表刻度数量必须在 2 到 100 之间。")
-        scale = {
-            "min": min_int,
-            "max": max_int,
-            "minLabel": clean_inline(raw_scale.get("minLabel")),
-            "maxLabel": clean_inline(raw_scale.get("maxLabel")),
-        }
-
-    questions = []
-    for index, entry in enumerate(raw_entries):
-        if not isinstance(entry, dict):
-            raise ValueError("问卷条目格式无效。")
-        entry_id = str(entry.get("id") or "").strip()
-        anime_title = clean_inline(entry.get("title"))
-        if not anime_title:
-            raise ValueError(f"第 {index + 1} 部动画尚未填写标题。")
-        prompt = clean_inline(
-            re.sub(
-                r"\{(title|index)\}",
-                lambda m: anime_title if m.group(1) == "title" else str(index + 1),
-                prompt_template,
-            )
-        )
-        if not prompt:
-            raise ValueError(f"第 {index + 1} 题生成的题干为空。")
-        questions.append(
-            {
-                "ordinal": index + 1,
-                "entryId": entry_id,
-                "animeTitle": anime_title,
-                "prompt": prompt,
-                "type": qtype,
-                "options": list(options),
-                "scale": dict(scale),
-                "assetId": selected_entry_asset_id(entry),
-            }
-        )
-
-    return {
-        "title": clean_inline(project.get("title"), "动画投票"),
-        "description": clean_inline(project.get("description")),
-        "questions": questions,
-    }
-
-
-def load_validated_project(root, project_id, expected_revision):
+def load_validated_project(root, project_id, expected_revision, plan):
+    """Accept the frontend's expanded questions; validate shape and saved asset ownership."""
     project_id = questionnaire.valid_project_id(project_id)
     project = questionnaire.load_project(root, project_id)
     if project is None:
         raise ValueError("未找到已保存的本地问卷项目，请先保存项目。")
     if revision(project) != expected_revision:
         raise RevisionConflict("问卷已在其他页面修改，请刷新页面后重试。")
-    return project_id, project, expand_wjx_draft_plan(project)
+    template = project.get("questionTemplate") or {}
+    qtype = template.get("type")
+    if project.get("platform") != "wjx" or template.get("expansion") != "perAnime" or qtype not in ("single", "scale"):
+        raise ValueError("带图草稿仅支持问卷星逐部单选题与量表题。")
+    if not isinstance(plan, dict) or not isinstance(plan.get("title"), str) or not plan["title"].strip() or not isinstance(plan.get("description"), str):
+        raise ValueError("问卷草稿信息无效。")
+    questions = plan.get("questions")
+    entries = project["entries"]
+    if not isinstance(questions, list) or not questions or len(questions) != len(entries):
+        raise ValueError("生成题目与已保存项目条目数量不一致。")
+    for ordinal, (question, entry) in enumerate(zip(questions, entries), 1):
+        if not isinstance(question, dict) or question.get("ordinal") != ordinal or question.get("entryId") != entry.get("id") or question.get("type") != qtype:
+            raise ValueError(f"第 {ordinal} 题与已保存项目不一致。")
+        asset_id = question.get("assetId")
+        if not isinstance(asset_id, str) or asset_id != entry.get("selectedAssetId", "") or (asset_id and asset_id not in (entry.get("visualAssetId"), entry.get("infoCardAssetId"))):
+            raise ValueError(f"第 {ordinal} 题配图与已保存项目不一致。")
+        if not isinstance(question.get("prompt"), str) or not question["prompt"].strip() or not isinstance(question.get("animeTitle"), str):
+            raise ValueError(f"第 {ordinal} 题题干无效。")
+        if qtype == "single":
+            options = question.get("options")
+            if not isinstance(options, list) or len(options) < 2 or any(not isinstance(x, str) or not x.strip() for x in options):
+                raise ValueError(f"第 {ordinal} 题选项无效。")
+        else:
+            scale = question.get("scale")
+            if not isinstance(scale, dict) or type(scale.get("min")) is not int or type(scale.get("max")) is not int or not 2 <= scale["max"] - scale["min"] + 1 <= 100:
+                raise ValueError(f"第 {ordinal} 题量表刻度无效。")
+            if any(not isinstance(scale.get(k, ""), str) for k in ("minLabel", "maxLabel")):
+                raise ValueError(f"第 {ordinal} 题量表标签无效。")
+    return project_id, project, plan
 
 
 def credential(value):
@@ -327,8 +218,8 @@ def post_wjx_action(action, token, params=None, *, timeout=QUERY_TIMEOUT, retrie
                 time.sleep(0.35 * attempt)
                 continue
             raise _AmbiguousTransportError("请求问卷星接口超时或网络连接中断") from error
-        except requests.RequestException as error:
-            raise _AmbiguousTransportError("问卷星网络请求失败") from error
+        except (requests.RequestException, ValueError) as error:
+            raise _AmbiguousTransportError("问卷星网络请求或响应读取失败") from error
 
         try:
             parsed = json.loads(raw.decode("utf-8"))
@@ -490,7 +381,7 @@ def list_matching_draft_records(token, expected_title):
     ok, data, error = post_wjx_action(
         ACTION_LIST_SURVEYS,
         token,
-        {"page_index": 1, "page_size": 30, "status": 0},
+        {"page_index": 1, "page_size": 100, "status": 0, "name_like": expected_title},
         timeout=QUERY_TIMEOUT,
         retries=1,
     )
@@ -500,7 +391,7 @@ def list_matching_draft_records(token, expected_title):
         vid: row
         for vid, row in _extract_survey_records(data).items()
         if (row.get("title") or row.get("name") or row.get("activityname")) == expected_title
-        and str(row.get("status", "0")) in ("0", "2")
+        and str(row.get("status")) == "0"
     }
     return True, records, ""
 
@@ -586,6 +477,23 @@ def build_survey_jsonl(plan, uploaded_by_asset):
     return rows, expected_images, jsonl_text
 
 
+class _TitleParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("br", "p", "div"):
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in ("p", "div"):
+            self.parts.append(" ")
+
+
 def _extract_img_sources(html_fragment):
     parser = _ImgParser()
     parser.feed(str(html_fragment or ""))
@@ -603,7 +511,7 @@ def verify_created_draft(vid, detail_data, plan, rows, expected_images):
         )
 
     actual_title = str(detail_data.get("title") or "").strip()
-    if actual_title and actual_title != plan["title"]:
+    if actual_title != plan["title"]:
         raise WjxStageError(
             "readback-verify",
             f"草稿 #{vid} 读回标题与提交不一致（实际：{actual_title}）。",
@@ -613,7 +521,7 @@ def verify_created_draft(vid, detail_data, plan, rows, expected_images):
 
     raw_status = detail_data.get("status")
     status_int = int(raw_status) if str(raw_status).isdigit() else -1
-    if status_int not in (0, 2):
+    if status_int != 0:
         raise WjxStageError(
             "readback-verify",
             f"草稿 #{vid} 状态异常（status={raw_status}），预期为未发布状态。",
@@ -652,7 +560,7 @@ def verify_created_draft(vid, detail_data, plan, rows, expected_images):
         q_type = actual_q.get("q_type")
         q_subtype = actual_q.get("q_subtype")
         expected_subtype = 3 if expected_row["qtype"] == "单选" else 302
-        if q_type is not None and int(q_type) != 3:
+        if str(q_type) != "3":
             raise WjxStageError(
                 "readback-verify",
                 f"草稿 #{vid} 第 {index} 题《{anime_title}》读回题型代码不匹配（q_type={q_type}）。",
@@ -662,7 +570,7 @@ def verify_created_draft(vid, detail_data, plan, rows, expected_images):
                 vid=vid,
                 edit_url=edit_url,
             )
-        if q_subtype is not None and int(q_subtype) != expected_subtype:
+        if str(q_subtype) != str(expected_subtype):
             raise WjxStageError(
                 "readback-verify",
                 f"草稿 #{vid} 第 {index} 题《{anime_title}》读回子题型不匹配（q_subtype={q_subtype}）。",
@@ -696,6 +604,20 @@ def verify_created_draft(vid, detail_data, plan, rows, expected_images):
                 edit_url=edit_url,
             )
 
+        parser = _TitleParser()
+        parser.feed(str(actual_q.get("q_title") or ""))
+        def normalized(text):
+            return " ".join(text.split())
+        if normalized("".join(parser.parts)) != normalized(question["prompt"]):
+            raise WjxStageError("readback-verify", f"草稿 #{vid} 第 {index} 题《{anime_title}》题干或顺序不一致。",
+                                entry_id=entry_id, ordinal=index, anime_title=anime_title, vid=vid, edit_url=edit_url)
+        if actual_q.get("is_requir") is not True:
+            raise WjxStageError("readback-verify", f"草稿 #{vid} 第 {index} 题必答设置未能核实。",
+                                entry_id=entry_id, ordinal=index, anime_title=anime_title, vid=vid, edit_url=edit_url)
+        for submitted, returned in (("minvaluetext","min_value_text"), ("maxvaluetext","max_value_text")):
+            if submitted in expected_row and normalized(str(actual_q.get(returned) or "")) != normalized(expected_row[submitted]):
+                raise WjxStageError("readback-verify", f"草稿 #{vid} 第 {index} 题量表端点标签不一致或未返回。",
+                                    entry_id=entry_id, ordinal=index, anime_title=anime_title, vid=vid, edit_url=edit_url)
         actual_imgs = _extract_img_sources(actual_q.get("q_title") or "")
         if expected_img:
             if actual_imgs != [expected_img]:
@@ -742,21 +664,10 @@ def _reconcile_ambiguous_create(token, title, before_vids, transport_note):
                 "ambiguous-create",
                 f"{transport_note}；后台同时出现了多份同名草稿，请先在问卷星后台确认后再决定是否重试。",
             )
-    else:
-        # Differentiate confirmed zero new drafts vs inability to list drafts.
-        try:
-            ok, after_records, _ = list_matching_draft_records(token, title)
-        except _AmbiguousTransportError:
-            ok, after_records = False, {}
-        if ok and not (set(after_records) - set(before_vids)):
-            raise WjxStageError(
-                "ambiguous-create",
-                f"{transport_note}；已核对问卷星后台尚未出现新增同名草稿，可安全点击重新生成。",
-            )
-        raise WjxStageError(
-            "ambiguous-create",
-            f"{transport_note}；暂时无法自动核实草稿是否已落库，请先前往问卷星后台检查是否存在《{title}》草稿，再决定是否重试。",
-        )
+    raise WjxStageError(
+        "ambiguous-create",
+        f"{transport_note}；尚无法确认草稿是否已创建，请先在问卷星后台检查《{title}》，不要直接重复生成。",
+    )
 
 
 def create_draft_events(root, project_id, plan, raw_credential):
@@ -765,12 +676,16 @@ def create_draft_events(root, project_id, plan, raw_credential):
     questions = plan["questions"]
     image_questions = [q for q in questions if q["assetId"]]
 
-    # 1. Prepare all local image payloads up front before making external writes.
-    prepared_by_asset = {}
+    # Check local paths before any remote request, then decode and upload one image at a time.
+    asset_ids = set()
     for question in image_questions:
         asset_id = question["assetId"]
-        if asset_id not in prepared_by_asset:
-            prepared_by_asset[asset_id] = prepare_upload_image(root, project_id, question)
+        if asset_id not in asset_ids:
+            path = questionnaire.asset_path(root, project_id, asset_id)
+            if not path.is_file():
+                raise WjxStageError("asset-prepare", f'第 {question["ordinal"]} 题《{question["animeTitle"]}》所选配图文件不存在。',
+                                    entry_id=question["entryId"], ordinal=question["ordinal"], anime_title=question["animeTitle"])
+            asset_ids.add(asset_id)
 
     # 2. Pre-flight auth check + snapshot existing same-title drafts (fast fail on bad API key).
     try:
@@ -785,7 +700,7 @@ def create_draft_events(root, project_id, plan, raw_credential):
         "type": "preflight",
         "totalQuestions": len(questions),
         "imageCount": len(image_questions),
-        "uniqueImageCount": len(prepared_by_asset),
+        "uniqueImageCount": len(asset_ids),
     }
 
     # 3. Upload images sequentially via 1000104 (deduplicating identical asset hashes).
@@ -805,7 +720,7 @@ def create_draft_events(root, project_id, plan, raw_credential):
             "animeTitle": anime_title,
         }
         if asset_id not in uploaded_by_asset:
-            file_name, file_bytes = prepared_by_asset[asset_id]
+            file_name, file_bytes = prepare_upload_image(root, project_id, question)
             encoded = base64.b64encode(file_bytes).decode("ascii")
             try:
                 ok, uploaded_data, upload_error = post_wjx_action(
@@ -813,7 +728,7 @@ def create_draft_events(root, project_id, plan, raw_credential):
                     token,
                     {"file_name": file_name, "file": encoded},
                     timeout=UPLOAD_TIMEOUT,
-                    retries=1,
+                    retries=0,
                 )
             except _AmbiguousTransportError as error:
                 raise WjxStageError(

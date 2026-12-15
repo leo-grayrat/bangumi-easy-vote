@@ -7,6 +7,7 @@ import {
 } from './model.js';
 import { expandQuestions, generateImportText } from './generators.js';
 import {
+  buildWjxDraftPlan,
   checkWjxDraftSupport,
   createWjxDraft,
   readWjxCredential,
@@ -647,6 +648,7 @@ async function generateWjxDraft() {
     const result = await createWjxDraft({
       projectId: state.id,
       revision,
+      plan: buildWjxDraftPlan(state),
       credential: elements.wjxCredential?.value ?? '',
       onEvent: (event) => {
         if (event.type === 'preflight') {
@@ -733,16 +735,17 @@ function bindEvents() {
 
   elements.saveWjxCredential?.addEventListener('click', () => {
     const value = elements.wjxCredential.value;
-    saveWjxCredential(value);
-    elements.wjxCredentialHint.textContent = value.trim()
+    const saved = saveWjxCredential(value);
+    elements.wjxCredentialHint.textContent = !saved ? '无法保存本地凭据，本次仍可使用输入的 Key。' : value.trim()
       ? '问卷星 API Key 已保存在本机浏览器。'
       : '本地凭据已清空；将尝试使用服务器环境变量 WJX_API_KEY。';
   });
   elements.clearWjxCredential?.addEventListener('click', () => {
     elements.wjxCredential.value = '';
-    saveWjxCredential('');
-    elements.wjxCredentialHint.textContent =
-      '已清除本机保存的 API Key；仅保存在当前浏览器 localStorage。';
+    const cleared = saveWjxCredential('');
+    elements.wjxCredentialHint.textContent = cleared
+      ? '已清除本机保存的 API Key。'
+      : '无法清除浏览器中保存的 API Key，请检查浏览器存储设置。';
   });
 
   elements.projectTitle.addEventListener('input', (event) => {

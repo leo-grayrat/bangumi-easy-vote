@@ -238,10 +238,10 @@ def create_app(root=None):
             raise
 
     def wjx_draft_input():
-        data = body()
+        data = body(1024*1024)
         if "revision" not in data:
             raise ValueError("缺少问卷版本。")
-        project_id, _, plan = wjx.load_validated_project(root,data.get("projectId"),data["revision"])
+        project_id, _, plan = wjx.load_validated_project(root,data.get("projectId"),data["revision"],data.get("plan"))
         return project_id, plan, data.get("credential")
 
     @app.post("/api/wjx/draft-stream")

@@ -5,7 +5,7 @@ import {
   WjxDraftError,
   checkWjxDraftSupport,
   createWjxDraft,
-  entrySelectedAssetId,
+  buildWjxDraftPlan,
   readWjxCredential,
   saveWjxCredential,
 } from '../../web/src/questionnaire/wjx-client.js';
@@ -18,46 +18,20 @@ test('WJX credential storage is local-only and can be saved and cleared', () => 
     removeItem: (key) => data.delete(key),
   };
 
-  saveWjxCredential('  wjx_secret_key  ', storage);
+  assert.equal(saveWjxCredential('  wjx_secret_key  ', storage),true);
+  assert.equal(saveWjxCredential('key',{setItem(){throw Error('blocked');}}),false);
   assert.equal(readWjxCredential(storage), 'wjx_secret_key');
 
   saveWjxCredential('   ', storage);
   assert.equal(readWjxCredential(storage), '');
 });
 
-test('entrySelectedAssetId respects switched image slot and falls back to infoCard then visual', () => {
-  assert.equal(
-    entrySelectedAssetId({
-      visualAssetId: 'visual.png',
-      infoCardAssetId: 'card.png',
-      selectedAssetId: 'visual.png',
-    }),
-    'visual.png',
-  );
-  assert.equal(
-    entrySelectedAssetId({
-      visualAssetId: 'visual.png',
-      infoCardAssetId: 'card.png',
-      selectedAssetId: 'card.png',
-    }),
-    'card.png',
-  );
-  assert.equal(
-    entrySelectedAssetId({
-      visualAssetId: 'visual.png',
-      infoCardAssetId: 'card.png',
-      selectedAssetId: '',
-    }),
-    'card.png',
-  );
-  assert.equal(
-    entrySelectedAssetId({
-      visualAssetId: 'visual.png',
-      infoCardAssetId: '',
-      selectedAssetId: '',
-    }),
-    'visual.png',
-  );
+test('draft plan uses the existing question expansion and selected image', () => {
+  const plan = buildWjxDraftPlan({title:'测试', entries:[{id:'a',title:'甲',selectedAssetId:'card.png',visualAssetId:'visual.png',infoCardAssetId:'card.png'}],
+    questionTemplate:{expansion:'perAnime',type:'single',prompt:'{index}. {title}',options:['1','未观看'],scale:{}}});
+  assert.equal(plan.questions[0].prompt,'1. 甲');
+  assert.equal(plan.questions[0].assetId,'card.png');
+  assert.deepEqual(plan.questions[0].options,['1','未观看']);
 });
 
 test('checkWjxDraftSupport gates v1 to WJX per-anime single and scale templates', () => {
@@ -190,4 +164,10 @@ test('createWjxDraft surfaces structured WjxDraftError with entry attribution an
       return true;
     },
   );
+});
+
+test('truncated draft stream retains the known edit link', async () => {
+  const event = {type:'verifying',vid:123,editUrl:'https://www.wjx.cn/newwjx/design/editquestionnaire.aspx?activity=123'};
+  await assert.rejects(createWjxDraft({projectId:'demo',revision:'r',fetchImpl:async()=>new Response(JSON.stringify(event)+'\n{')}),
+    error=>error.vid===123 && error.editUrl===event.editUrl);
 });

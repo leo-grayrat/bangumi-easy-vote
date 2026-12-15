@@ -91,9 +91,22 @@ class WjxClientTests(unittest.TestCase):
             "switched_card": switched_card["id"],
         }
 
+    def _plan(self, project):
+        template = project["questionTemplate"]
+        return {
+            "title": project["title"], "description": project["description"],
+            "questions": [
+                {"ordinal": i, "entryId": entry["id"], "animeTitle": entry["title"],
+                 "prompt": template["prompt"].replace("{index}", str(i)).replace("{title}", entry["title"]),
+                 "type": template["type"], "options": template["options"], "scale": template["scale"],
+                 "assetId": entry.get("selectedAssetId", "")}
+                for i, entry in enumerate(project["entries"], 1)
+            ],
+        }
+
     def test_single_choice_with_unwatched_and_slot_selection_verified_end_to_end(self):
-        _, rev, assets = self._save_sample_project(qtype="single")
-        _, _, plan = wjx.load_validated_project(self.root, "season", rev)
+        project, rev, assets = self._save_sample_project(qtype="single")
+        _, _, plan = wjx.load_validated_project(self.root, "season", rev, self._plan(project))
         self.assertEqual(
             [q["assetId"] for q in plan["questions"]],
             [assets["visual_a"], assets["card_c"], assets["switched_card"]],
@@ -127,6 +140,7 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": i,
                                 "q_type": 3,
                                 "q_subtype": 3,
+                                "is_requir": True,
                                 "q_title": row["title"],
                                 "items": [{"item_title": opt} for opt in row["select"]],
                             }
@@ -195,7 +209,7 @@ class WjxClientTests(unittest.TestCase):
             ],
         }
         rev = questionnaire.save_project(self.root, "scaleproj", project, None)
-        _, _, plan = wjx.load_validated_project(self.root, "scaleproj", rev)
+        _, _, plan = wjx.load_validated_project(self.root, "scaleproj", rev, self._plan(project))
 
         upload_calls = 0
         sent_rows = []
@@ -231,6 +245,8 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": i,
                                 "q_type": 3,
                                 "q_subtype": 302,
+                                "is_requir": True,
+                                "min_value_text": "极差", "max_value_text": "满分",
                                 "q_title": row["title"],
                                 "items": [{"item_title": s} for s in row["select"]],
                             }
@@ -252,8 +268,8 @@ class WjxClientTests(unittest.TestCase):
         self.assertEqual(events[-1]["result"]["fillUrl"], "https://www.wjx.cn/vm/k9XzP.aspx")
 
     def test_single_image_upload_failure_aborts_before_creating_draft(self):
-        _, rev, _ = self._save_sample_project(qtype="single")
-        _, _, plan = wjx.load_validated_project(self.root, "season", rev)
+        project, rev, _ = self._save_sample_project(qtype="single")
+        _, _, plan = wjx.load_validated_project(self.root, "season", rev, self._plan(project))
 
         create_called = False
         uploads = 0
@@ -284,8 +300,8 @@ class WjxClientTests(unittest.TestCase):
         self.assertEqual(ctx.exception.anime_title, "资料卡作品")
 
     def test_ambiguous_create_timeout_reconciles_against_existing_drafts_without_duplicate_write(self):
-        _, rev, _ = self._save_sample_project(qtype="single")
-        _, _, plan = wjx.load_validated_project(self.root, "season", rev)
+        project, rev, _ = self._save_sample_project(qtype="single")
+        _, _, plan = wjx.load_validated_project(self.root, "season", rev, self._plan(project))
 
         list_calls = 0
         create_calls = 0
@@ -326,6 +342,7 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": i,
                                 "q_type": 3,
                                 "q_subtype": 3,
+                                "is_requir": True,
                                 "q_title": row["title"],
                                 "items": [{"item_title": s} for s in row["select"]],
                             }
@@ -343,8 +360,8 @@ class WjxClientTests(unittest.TestCase):
         self.assertEqual(events[-1]["result"]["vid"], 70099)
 
     def test_readback_mismatch_flags_missing_image_and_exposes_edit_url(self):
-        _, rev, _ = self._save_sample_project(qtype="single")
-        _, _, plan = wjx.load_validated_project(self.root, "season", rev)
+        project, rev, _ = self._save_sample_project(qtype="single")
+        _, _, plan = wjx.load_validated_project(self.root, "season", rev, self._plan(project))
 
         def fake_post(action, token, params=None, **kwargs):
             if action == wjx.ACTION_LIST_SURVEYS:
@@ -366,6 +383,7 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": 1,
                                 "q_type": 3,
                                 "q_subtype": 3,
+                                "is_requir": True,
                                 "q_title": "1. 请为《A &amp; B &lt;第一季&gt;》评分<br><img>",
                                 "items": [{"item_title": s} for s in opts],
                             },
@@ -373,6 +391,7 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": 2,
                                 "q_type": 3,
                                 "q_subtype": 3,
+                                "is_requir": True,
                                 "q_title": '2. 请为《资料卡作品》评分<br><img src="https://pubnew.paperol.cn/a.png">',
                                 "items": [{"item_title": s} for s in opts],
                             },
@@ -380,6 +399,7 @@ class WjxClientTests(unittest.TestCase):
                                 "q_index": 3,
                                 "q_type": 3,
                                 "q_subtype": 3,
+                                "is_requir": True,
                                 "q_title": '3. 请为《切换过图片的作品》评分<br><img src="https://pubnew.paperol.cn/a.png">',
                                 "items": [{"item_title": s} for s in opts],
                             },
@@ -399,11 +419,11 @@ class WjxClientTests(unittest.TestCase):
         self.assertTrue(ctx.exception.edit_url.endswith("activity=55501"))
 
     def test_revision_conflict_and_missing_asset_rejected_before_network(self):
-        _, rev, assets = self._save_sample_project(qtype="single")
+        project, rev, assets = self._save_sample_project(qtype="single")
         with self.assertRaises(RevisionConflict):
-            wjx.load_validated_project(self.root, "season", "stale-revision")
+            wjx.load_validated_project(self.root, "season", "stale-revision", self._plan(project))
 
-        _, _, plan = wjx.load_validated_project(self.root, "season", rev)
+        _, _, plan = wjx.load_validated_project(self.root, "season", rev, self._plan(project))
         questionnaire.asset_path(self.root, "season", assets["card_c"]).unlink()
         with patch("wjx_client.post_wjx_action") as mocked_net:
             with self.assertRaises(wjx.WjxStageError) as ctx:
@@ -411,6 +431,36 @@ class WjxClientTests(unittest.TestCase):
         mocked_net.assert_not_called()
         self.assertEqual(ctx.exception.stage, "asset-prepare")
         self.assertEqual(ctx.exception.ordinal, 2)
+
+    def test_readback_checks_prompt_required_labels_and_draft_status(self):
+        plan = {"title":"测试", "description":"", "questions":[
+            {"ordinal":1,"entryId":"a","animeTitle":"甲","prompt":"甲 & <一>","type":"scale",
+             "assetId":"","scale":{"min":1,"max":2,"minLabel":"低","maxLabel":"高"}}]}
+        rows, images, _ = wjx.build_survey_jsonl(plan,{})
+        question = {"q_type":3,"q_subtype":302,"q_title":"<div>甲 &amp; &lt;一&gt;</div>",
+                    "is_requir":True,"min_value_text":"低","max_value_text":"高",
+                    "items":[{"item_title":"1"},{"item_title":"2"}]}
+        detail = {"title":"测试","status":0,"questions":[question]}
+        self.assertEqual(wjx.verify_created_draft(1,detail,plan,rows,images),0)
+        for key, bad in (("q_title","乙"),("is_requir",False),("min_value_text","错"),("q_subtype",None)):
+            with self.subTest(key=key):
+                with self.assertRaises(wjx.WjxStageError):
+                    wjx.verify_created_draft(1,{**detail,"questions":[{**question,key:bad}]},plan,rows,images)
+        with self.assertRaises(wjx.WjxStageError):
+            wjx.verify_created_draft(1,{**detail,"status":2},plan,rows,images)
+
+    def test_unconfirmed_create_never_claims_retry_is_safe(self):
+        with patch("wjx_client.list_matching_draft_records",return_value=(True,{},"")), patch("wjx_client.time.sleep"):
+            with self.assertRaises(wjx.WjxStageError) as ctx:
+                wjx._reconcile_ambiguous_create("key","测试",set(),"超时")
+        self.assertIn("不要直接重复生成",str(ctx.exception))
+
+    def test_plan_cannot_reference_another_entry_asset(self):
+        project, rev, assets = self._save_sample_project()
+        plan = self._plan(project)
+        plan["questions"][0]["assetId"] = assets["card_c"]
+        with self.assertRaisesRegex(ValueError,"配图"):
+            wjx.load_validated_project(self.root,"season",rev,plan)
 
 
 if __name__ == "__main__":

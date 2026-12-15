@@ -1,5 +1,6 @@
 import { readNdjsonEvents } from '../ndjson-stream.js';
 import { cleanInline } from './model.js';
+import { expandQuestions } from './generators.js';
 
 export const WJX_CREDENTIAL_KEY = 'bangumi-easy-vote:wjx-credential';
 const SUPPORTED_DRAFT_TYPES = new Set(['single', 'scale']);
@@ -17,31 +18,40 @@ export function readWjxCredential(storage) {
 }
 
 export function saveWjxCredential(value, storage) {
-  const target = storageOrNull(storage);
-  if (!target) return;
-  const normalized = String(value ?? '').trim();
   try {
+    const target = storageOrNull(storage);
+    if (!target) return false;
+    const normalized = String(value ?? '').trim();
     if (normalized) target.setItem(WJX_CREDENTIAL_KEY, normalized);
     else target.removeItem(WJX_CREDENTIAL_KEY);
+    return true;
   } catch {
-    // Credential remains usable for the current session even when localStorage is blocked.
+    return false;
   }
 }
 
-export function entrySelectedAssetId(entry) {
-  const infoCard = String(entry?.infoCardAssetId ?? '').trim();
-  const visual = String(entry?.visualAssetId ?? '').trim();
-  const selected = String(entry?.selectedAssetId ?? '').trim();
-  if (selected && (selected === infoCard || selected === visual || (!infoCard && !visual))) {
-    return selected;
-  }
-  return infoCard || visual;
+export function buildWjxDraftPlan(project) {
+  const entries = new Map(project.entries.map(entry => [entry.id, entry]));
+  return {
+    title: cleanInline(project.title, '动画投票'),
+    description: cleanInline(project.description),
+    questions: expandQuestions(project).map(q => ({
+      ordinal: q.ordinal,
+      entryId: q.animeEntryId,
+      animeTitle: cleanInline(entries.get(q.animeEntryId)?.title),
+      prompt: q.prompt,
+      type: q.type,
+      options: q.options,
+      scale: q.scale,
+      assetId: q.selectedAssetId,
+    })),
+  };
 }
 
 export function checkWjxDraftSupport(project) {
   const entries = Array.isArray(project?.entries) ? project.entries : [];
   const validEntries = entries.filter((entry) => Boolean(cleanInline(entry?.title)));
-  const withImageCount = validEntries.filter((entry) => Boolean(entrySelectedAssetId(entry))).length;
+  const withImageCount = validEntries.filter((entry) => Boolean(entry.selectedAssetId)).length;
   const totalEntries = validEntries.length;
   const missingImageCount = Math.max(0, totalEntries - withImageCount);
 
@@ -105,6 +115,7 @@ export class WjxDraftError extends Error {
 export async function createWjxDraft({
   projectId,
   revision,
+  plan,
   credential = '',
   onEvent = () => {},
   fetchImpl = globalThis.fetch,
@@ -122,24 +133,28 @@ export async function createWjxDraft({
     body: JSON.stringify({
       projectId: id,
       revision,
+      plan,
       credential: String(credential ?? '').trim(),
     }),
     ...(signal ? { signal } : {}),
   });
 
   let completedResult = null;
-  await readNdjsonEvents(response, async (event) => {
-    await onEvent(event);
-    if (event?.type === 'error') {
-      throw new WjxDraftError(event);
+  let created = {};
+  try {
+    await readNdjsonEvents(response, async (event) => {
+      if (event?.type === 'verifying') created = {vid: event.vid, editUrl: event.editUrl};
+      await onEvent(event);
+      if (event?.type === 'error') throw new WjxDraftError(event);
+      if (event?.type === 'complete') completedResult = event.result ?? null;
+    });
+    if (!completedResult) throw new Error('问卷星草稿流意外结束，请先检查问卷星后台是否已生成草稿。');
+    return completedResult;
+  } catch (error) {
+    if (created.vid && created.editUrl) {
+      error.vid ||= created.vid;
+      error.editUrl ||= created.editUrl;
     }
-    if (event?.type === 'complete') {
-      completedResult = event.result ?? null;
-    }
-  });
-
-  if (!completedResult) {
-    throw new Error('问卷星草稿流意外结束，请先检查问卷星后台是否已生成草稿。');
+    throw error;
   }
-  return completedResult;
 }

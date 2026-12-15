@@ -382,7 +382,7 @@ class ServerTests(unittest.TestCase):
             {"type":"preflight","totalQuestions":1,"imageCount":0,"uniqueImageCount":0},
             {"type":"complete","result":{"vid":1001,"status":0,"questionCount":1,"imageCount":0,"editUrl":"https://www.wjx.cn/newwjx/design/editquestionnaire.aspx?activity=1001","fillUrl":None}},
         ]
-        payload = {"projectId":"wjx-demo","revision":rev,"credential":"secret"}
+        payload = {"projectId":"wjx-demo","revision":rev,"credential":"secret","plan":{"title":"动画投票","description":"","questions":[{"ordinal":1,"entryId":"e1","animeTitle":"新番 A","prompt":"请为《新番 A》评分","type":"single","options":["1","2","3","4","5","未观看"],"assetId":""}]}}
         with patch("app.wjx.create_draft_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/wjx/draft-stream",json=payload,buffered=False) as active:
                 self.assertEqual(active.status_code,200)
