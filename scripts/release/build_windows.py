@@ -8,6 +8,8 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "server"))
+from setup_native import ensure_native
 APPLICATION = (
     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "Start.bat",
     "package.json", "web", "server", "skills",
@@ -30,11 +32,9 @@ def write_zip(directory, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--msys-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
-    msys = args.msys_root.resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="easyvote-package-") as temp:
         work = Path(temp)
@@ -46,13 +46,14 @@ def main():
                         "HEAD", "--", *APPLICATION], cwd=ROOT, check=True)
         with zipfile.ZipFile(archive) as application:
             application.extractall(stage)
-        for script, extra in [
-            ("stage_pango.py", []),
-            ("collect_sources.py", ["--output", str(source)]),
-        ]:
-            subprocess.run([sys.executable, str(ROOT / "scripts" / "release" / script),
-                            "--msys-root", str(msys),
-                            "--runtime", str(runtime), *extra], cwd=ROOT, check=True)
+        # Both the source launcher and the release install the exact same lock.
+        ensure_native(runtime)
+        # Investigation runs may generate an untracked lock; remove this
+        # explicit copy once the real lock has been committed.
+        import shutil
+        shutil.copy2(ROOT / "server/native-runtime.lock.json", stage / "server/native-runtime.lock.json")
+        subprocess.run([sys.executable, str(ROOT / "scripts/release/collect_sources.py"),
+                        "--runtime", str(runtime), "--output", str(source)], cwd=ROOT, check=True)
         write_zip(source, output / "Bangumi-Easy-Vote-corresponding-source.zip")
         write_zip(stage, output / "Bangumi-Easy-Vote-win-x64.zip")
 

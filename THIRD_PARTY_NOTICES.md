@@ -85,7 +85,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 软件依赖
 
-以下清单依据 [`server/requirements.lock`](server/requirements.lock)、[`package-lock.json`](package-lock.json) 和 Windows [构建记录](https://github.com/leo-grayrat/bangumi-easy-vote/actions/runs/48847076553) 整理。新版安装包不附带 Node.js、uv、Python 或 Python 软件包。启动器仅复用或获取 uv、Python 和 Python 依赖；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
+以下清单依据 [`server/requirements.lock`](server/requirements.lock)、[`package-lock.json`](package-lock.json) 和 Windows [构建记录](https://github.com/leo-grayrat/bangumi-easy-vote/actions/runs/48847076553) 整理。新版安装包不附带 Node.js、uv、Python 或 Python 软件包。启动器复用或获取 uv、Python、Python 依赖及锁定的 MSYS2 原生库；随包的 `runtime/DEPENDENCY-LICENSES.md` 列出实际分发的原生软件包版本、许可及来源。上游许可原文优先。
 
 ### 运行环境
 
@@ -151,7 +151,7 @@ PyMuPDF 使用 [MuPDF 1.28.2](https://mupdf.com/) 作为底层 PDF 引擎，采�
 
 ### MSYS2 UCRT64 原生运行库
 
-WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。实际随包组件由构建脚本根据 DLL 的依赖链和字体配置文件确定，具体软件包名称、版本、许可证及来源见安装包内的 `runtime/DEPENDENCY-LICENSES.md`，原始许可证见 `runtime/pango/share/licenses/`。对应源码及构建材料按实际分发版本提供；上游信息见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages)。
+WeasyPrint 使用 Pango 等库完成字体选择、文字排版及图形处理。便携包从 [MSYS2 UCRT64](https://www.msys2.org/) 收集 DLL、字体配置及许可目录。实际随包组件由构建脚本根据 DLL 的依赖链和字体配置文件确定并锁定于 `server/native-runtime.lock.json`，源码启动与正式打包均使用此清单，具体软件包名称、版本、许可证及来源见安装包内的 `runtime/DEPENDENCY-LICENSES.md`，原始许可证见 `runtime/pango/share/licenses/`。对应源码及构建材料按实际分发版本提供；上游信息见 [MSYS2 软件包索引](https://packages.msys2.org/) 和 [构建配方](https://github.com/msys2/MINGW-packages)。
 
 ### 开发、测试及可选调查依赖
 

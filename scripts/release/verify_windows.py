@@ -80,6 +80,8 @@ def verify_source_checkout(node, python, cmd, clean, system_path, temp):
     with zipfile.ZipFile(archive) as checkout:
         checkout.extractall(source)
     check(not (source / "runtime").exists(), "Source checkout unexpectedly has runtime")
+    # Temporary lock-generation investigation; remove once lock is tracked.
+    shutil.copy2(ROOT / "server/native-runtime.lock.json", source / "server/native-runtime.lock.json")
     app_hash = digest(source / "server/app.py")
     env = dict(clean, PATH=os.pathsep.join([str(python.parent), *system_path]))
     smoke(node, source, env, first=True)
@@ -89,7 +91,7 @@ def verify_source_checkout(node, python, cmd, clean, system_path, temp):
     native_mtime = pango.stat().st_mtime_ns
     smoke(node, source, env)
     check(pango.stat().st_mtime_ns == native_mtime, "Native runtime unexpectedly reinstalled")
-    font_probe(source, env)
+    check(font_probe(source, env), "Source native rendering failed")
     # Repair must also handle a DLL which exists but cannot be loaded.
     pango.write_bytes(b"corrupt")
     run(cmd, "/d", "/c", "Start.bat", "--yes", "--repair", cwd=source, env=env)

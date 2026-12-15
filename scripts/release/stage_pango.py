@@ -69,7 +69,7 @@ def read_sync_records(msys):
             return records(path.read_text(encoding="utf-8") for path in Path(temp).glob("*/desc"))
 
 
-def write_lock(msys, runtime, packages, output):
+def write_lock(msys, packages, output):
     sync = read_sync_records(msys)
     result = []
     for local, files in sorted(packages, key=lambda pair: pair[0]["NAME"][0]):
@@ -130,7 +130,7 @@ def main():
         name = desc[desc.index("%NAME%") + 1]
         version = desc[desc.index("%VERSION%") + 1]
         owners.add((name, version))
-        selected = set(matches)
+        selected = {item for item in installed if item.lower() in matches}
         for item in installed:
             if item.startswith("ucrt64/share/licenses/") and not item.endswith("/"):
                 src = msys / item
@@ -147,7 +147,7 @@ def main():
     )
     print(f"Native DLL closure: {len(dlls)} files, {len(owners)} packages", flush=True)
     if args.lock_output:
-        write_lock(msys, runtime, packages, args.lock_output)
+        write_lock(msys, packages, args.lock_output)
 
 
 if __name__ == "__main__":
