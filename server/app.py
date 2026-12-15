@@ -16,6 +16,7 @@ import poster_store as store
 import questionnaire_store as questionnaire
 from local_store import revision, RevisionConflict
 import tmdb_client as tmdb
+import wjx_client as wjx
 from yuc.importer import import_events, normalize_entries, validate_source
 
 PUBLIC_FILES = {"index.html","images.html","poster.html"}
@@ -31,6 +32,7 @@ def create_app(root=None):
     app.json.ensure_ascii = False
     # PyMuPDF and WeasyPrint's global logging handler are not safe for concurrent imports.
     import_lock = threading.Lock()
+    wjx_lock = threading.Lock()
 
     @app.after_request
     def headers(response):
@@ -225,6 +227,45 @@ def create_app(root=None):
                     yield json.dumps(event,ensure_ascii=False)+"\n"
             except Exception as error:
                 yield json.dumps({"type":"error","message":str(error)},ensure_ascii=False)+"\n"
+            finally:
+                release()
+        try:
+            response = Response(generate(),content_type="application/x-ndjson; charset=utf-8")
+            response.call_on_close(release)
+            return response
+        except BaseException:
+            release()
+            raise
+
+    def wjx_draft_input():
+        data = body(1024*1024)
+        if "revision" not in data:
+            raise ValueError("缺少问卷版本。")
+        project_id, _, plan = wjx.load_validated_project(root,data.get("projectId"),data["revision"],data.get("plan"))
+        return project_id, plan, data.get("credential")
+
+    @app.post("/api/wjx/draft-stream")
+    def wjx_draft_stream():
+        project_id, plan, raw_credential = wjx_draft_input()
+        if not wjx_lock.acquire(blocking=False):
+            return jsonify(error="已有问卷星草稿正在生成，请稍后重试。"),409
+
+        released = False
+        def release():
+            nonlocal released
+            if not released:
+                released = True
+                wjx_lock.release()
+
+        @stream_with_context
+        def generate():
+            try:
+                for event in wjx.create_draft_events(root,project_id,plan,raw_credential):
+                    yield json.dumps(event,ensure_ascii=False)+"\n"
+            except wjx.WjxStageError as error:
+                yield json.dumps(error.to_event(),ensure_ascii=False)+"\n"
+            except Exception as error:
+                yield json.dumps({"type":"error","stage":"unexpected","message":str(error)},ensure_ascii=False)+"\n"
             finally:
                 release()
         try:
