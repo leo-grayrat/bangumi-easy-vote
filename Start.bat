@@ -1,10 +1,6 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist "runtime\pango\bin\libpango-1.0-0.dll" (
-  echo Missing Pango. Extract the complete installation package.
-  goto fail
-)
 set "APPROVED="
 set "ARGS="
 set "REFRESH="
@@ -15,11 +11,13 @@ for %%A in (%*) do (
 )
 if not exist "runtime\.easyvote-setup-approved" (
   if not defined APPROVED (
-    echo Install missing Python dependencies locally? No global packages or PATH changes.
+    echo Install missing runtime and Python dependencies locally? No global packages or PATH changes.
     choice /c YN /n /m "[Y/N] "
     if errorlevel 2 exit /b 0
   )
-  type nul > "runtime\.easyvote-setup-approved"
+  if not exist "runtime" mkdir "runtime"
+  if not exist "runtime" goto fail
+  type nul > "runtime\.easyvote-setup-approved" || goto fail
 )
 set "UV=%CD%\runtime\tools\uv.exe"
 if defined REFRESH goto bootstrap
@@ -66,15 +64,11 @@ set "UV_PYTHON_INSTALL_REGISTRY=0"
 set "UV_PYTHON_INSTALL_BIN=0"
 set "UV_PYTHON_PREFERENCE=system"
 set "UV_PYTHON_DOWNLOADS=automatic"
-set "WEASYPRINT_DLL_DIRECTORIES=%CD%\runtime\pango\bin"
-set "FONTCONFIG_PATH=runtime/pango/etc/fonts"
-set "FONTCONFIG_FILE=fonts.conf"
-set "PATH=%WEASYPRINT_DLL_DIRECTORIES%;%PATH%"
 if defined REFRESH set "ARGS=--check"
-"%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements server/requirements.lock --no-build %REFRESH% python -X utf8 server/app.py %ARGS%
+"%UV%" run --no-config --no-project --isolated --python cpython-3.13-windows-x86_64-none --with-requirements server/requirements.lock --no-build %REFRESH% python -X utf8 server/setup_native.py %ARGS%
 if errorlevel 1 goto fail
 exit /b 0
 :fail
-echo Startup or environment setup failed. Run Start.bat --repair to reinstall the fixed uv version.
+echo Startup or environment setup failed. See the error above. Start.bat --repair checks the local rendering environment.
 if not defined CI pause
 exit /b 1
