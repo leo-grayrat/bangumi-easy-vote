@@ -87,7 +87,7 @@ def ensure_native(runtime):
 def configure_native(runtime):
     dlls = str((runtime / "pango/bin").resolve())
     os.environ["WEASYPRINT_DLL_DIRECTORIES"] = dlls
-    os.environ["FONTCONFIG_PATH"] = str(runtime / "pango/etc/fonts")
+    os.environ["FONTCONFIG_PATH"] = "runtime/pango/etc/fonts"
     os.environ["FONTCONFIG_FILE"] = "fonts.conf"
     os.environ["PATH"] = os.pathsep.join((dlls, os.environ.get("PATH", "")))
 
