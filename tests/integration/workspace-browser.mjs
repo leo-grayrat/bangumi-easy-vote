@@ -41,7 +41,7 @@ after(async()=>{
 
 function scenario(name,run){
   test(name,async()=>{
-    for(const entry of ['poster-projects','poster-visuals.json','poster-assets']) {
+    for(const entry of ['poster-projects','poster-visuals.json','poster-postprocess.json','poster-assets']) {
       await rm(path.join(root,'.local',entry),{recursive:true,force:true});
     }
     const context=await browser.newContext({viewport:{width:1440,height:1000}});
@@ -550,10 +550,11 @@ scenario("workspace navigation preserves project identity",async page=>{
   for(const [current,next,label,workspace] of [
     ['index.html','images.html','图片','#image-workspace'],
     ['images.html','poster.html','排行榜海报','#poster-workspace'],
-    ['poster.html','index.html','题目','#editor-workspace'],
+    ['poster.html','postprocess.html','海报后处理','#postprocess-workspace'],
+    ['postprocess.html','index.html','题目','#editor-workspace'],
   ]){
     const tabs=page.getByRole('navigation',{name:'工作区'});
-    assert.deepEqual(await tabs.getByRole('link').allTextContents(),['题目','图片','排行榜海报']);
+    assert.deepEqual(await tabs.getByRole('link').allTextContents(),['题目','图片','排行榜海报','海报后处理']);
     assert.equal(await page.locator('.app-tabs .bgm-tab__item--active').getAttribute('data-project-link'),current);
     await tabs.getByRole('link',{name:label,exact:true}).click();
     await page.locator(workspace).waitFor({state:'visible'});
@@ -562,7 +563,55 @@ scenario("workspace navigation preserves project identity",async page=>{
     assert.equal(url.searchParams.get('project'),'browser-navigation');
     if(next==='images.html') assert.equal(await page.locator('#project-name').textContent(),title||'未命名问卷');
     if(next==='poster.html') assert.ok((await page.locator('#source-project-name').textContent()).includes('所有榜单共用视觉方案库'));
+    if(next==='postprocess.html') assert.ok((await page.locator('#postprocess-ranking-source').textContent()).includes('后处理不重新计算榜单'));
     if(next==='index.html') assert.equal(await page.locator('#project-title').inputValue(),title);
   }
+});
+
+async function waitPostprocessMode(page,mode){
+  await page.waitForFunction(mode=>{
+    const button=document.querySelector('[data-postprocess-mode="'+mode+'"]');
+    return button?.getAttribute('aria-pressed')==='true'&&!button.disabled&&!document.querySelector('#postprocess-workspace').inert;
+  },mode);
+}
+
+scenario("poster postprocess shares packaging across modes, updates threshold footnotes, and exports PSD",async page=>{
+  await openPoster(page);
+  await page.locator('#threshold-up').fill('0.92');
+  await page.getByRole('navigation',{name:'工作区'}).getByRole('link',{name:'海报后处理',exact:true}).click();
+  await page.locator('#postprocess-workspace').waitFor({state:'visible'});
+  await waitPostprocessMode(page,'red');
+  assert.match(await page.locator('#postprocess-footnote').inputValue(),/0\.92/);
+
+  await page.locator('#header-bg-hex').fill('#264653');
+  const [brandRgb,titleBarRgb]=await page.evaluate(()=>{
+    const ctx=document.querySelector('#postprocess-canvas').getContext('2d');
+    const brand=ctx.getImageData(120,20,1,1).data;
+    const bar=ctx.getImageData(400,20,1,1).data;
+    return [[brand[0],brand[1],brand[2]],[bar[0],bar[1],bar[2]]];
+  });
+  assert.deepEqual(brandRgb,[255,102,113]);
+  assert.deepEqual(titleBarRgb,[38,70,83]);
+
+  await page.locator('[data-postprocess-mode="favorite"]').click();
+  await waitPostprocessMode(page,'favorite');
+  assert.match(await page.locator('#postprocess-footnote').inputValue(),/5、4、3、2、1/);
+  await page.locator('#postprocess-footnote').fill('社团喜爱榜独立脚注');
+
+  await page.locator('[data-postprocess-mode="red"]').click();
+  await waitPostprocessMode(page,'red');
+  assert.match(await page.locator('#postprocess-footnote').inputValue(),/0\.92/);
+
+  await page.locator('[data-postprocess-mode="favorite"]').click();
+  await waitPostprocessMode(page,'favorite');
+  assert.equal(await page.locator('#postprocess-footnote').inputValue(),'社团喜爱榜独立脚注');
+  assert.equal(await page.locator('#header-bg-hex').inputValue(),'#264653');
+
+  const downloadPromise=page.waitForEvent('download');
+  await page.locator('#download-postprocess-psd').click();
+  const download=await downloadPromise;
+  assert.match(download.suggestedFilename(),/\.psd$/);
+  const psdBytes=await readFile(await download.path());
+  assert.equal(psdBytes.subarray(0,4).toString('ascii'),'8BPS');
 });
 
