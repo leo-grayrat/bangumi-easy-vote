@@ -1,0 +1,428 @@
+{
+  "repository": "https://repo.msys2.org/mingw/ucrt64/",
+  "packages": [
+    {
+      "name": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.1-1",
+      "archive": "mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+      "sha256": "e3257d4303fc0aca4c64f702d4c8cd766a321351c5e61927631c30bfdf2e7536",
+      "size": 448753,
+      "source": "mingw-w64-brotli-1.2.1-1.src.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "homepage": "https://github.com/google/brotli",
+      "files": [
+        "ucrt64/bin/libbrotlicommon.dll",
+        "ucrt64/bin/libbrotlidec.dll",
+        "ucrt64/share/licenses/brotli/LICENSE"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "archive": "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+      "sha256": "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa",
+      "size": 94396,
+      "source": "mingw-w64-bzip2-1.0.8-4.src.tar.zst",
+      "licenses": [
+        "custom"
+      ],
+      "homepage": "https://sourceware.org/bzip2/",
+      "files": [
+        "ucrt64/bin/libbz2-1.dll",
+        "ucrt64/share/licenses/bzip2/LICENSE"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-expat",
+      "version": "2.10.0-1",
+      "archive": "mingw-w64-ucrt-x86_64-expat-2.10.0-1-any.pkg.tar.zst",
+      "sha256": "6e6c3e6d748ef546cd7e691637fb1cdade6183bbccab85056dc04f1f9237009f",
+      "size": 197733,
+      "source": "mingw-w64-expat-2.10.0-1.src.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "homepage": "https://libexpat.github.io/",
+      "files": [
+        "ucrt64/bin/libexpat-1.dll",
+        "ucrt64/share/licenses/expat/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.18.4-1",
+      "archive": "mingw-w64-ucrt-x86_64-fontconfig-2.18.4-1-any.pkg.tar.zst",
+      "sha256": "27e97626d0c9198f4967a8256c98f3ed4f46ec82956dc671cbc2c1de631e45de",
+      "size": 301262,
+      "source": "mingw-w64-fontconfig-2.18.4-1.src.tar.zst",
+      "licenses": [
+        "custom"
+      ],
+      "homepage": "https://wiki.freedesktop.org/www/Software/fontconfig/",
+      "files": [
+        "ucrt64/bin/libfontconfig-1.dll",
+        "ucrt64/etc/fonts/conf.d/10-hinting-slight.conf",
+        "ucrt64/etc/fonts/conf.d/10-scale-bitmap-fonts.conf",
+        "ucrt64/etc/fonts/conf.d/10-sub-pixel-none.conf",
+        "ucrt64/etc/fonts/conf.d/10-yes-antialias.conf",
+        "ucrt64/etc/fonts/conf.d/11-lcdfilter-default.conf",
+        "ucrt64/etc/fonts/conf.d/20-unhint-small-vera.conf",
+        "ucrt64/etc/fonts/conf.d/30-metric-aliases.conf",
+        "ucrt64/etc/fonts/conf.d/40-nonlatin.conf",
+        "ucrt64/etc/fonts/conf.d/45-generic.conf",
+        "ucrt64/etc/fonts/conf.d/45-latin.conf",
+        "ucrt64/etc/fonts/conf.d/48-guessfamily.conf",
+        "ucrt64/etc/fonts/conf.d/48-spacing.conf",
+        "ucrt64/etc/fonts/conf.d/49-sansserif.conf",
+        "ucrt64/etc/fonts/conf.d/50-user.conf",
+        "ucrt64/etc/fonts/conf.d/51-local.conf",
+        "ucrt64/etc/fonts/conf.d/60-generic.conf",
+        "ucrt64/etc/fonts/conf.d/60-latin.conf",
+        "ucrt64/etc/fonts/conf.d/65-fonts-persian.conf",
+        "ucrt64/etc/fonts/conf.d/65-nonlatin.conf",
+        "ucrt64/etc/fonts/conf.d/69-unifont.conf",
+        "ucrt64/etc/fonts/conf.d/70-no-bitmaps-except-emoji.conf",
+        "ucrt64/etc/fonts/conf.d/80-delicious.conf",
+        "ucrt64/etc/fonts/conf.d/90-synthetic.conf",
+        "ucrt64/etc/fonts/conf.d/README",
+        "ucrt64/etc/fonts/fonts.conf",
+        "ucrt64/share/fontconfig/conf.avail/05-reset-dirs-sample.conf",
+        "ucrt64/share/fontconfig/conf.avail/09-autohint-if-no-hinting.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-autohint.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-hinting-full.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-hinting-medium.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-hinting-none.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-hinting-slight.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-no-antialias.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-scale-bitmap-fonts.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-sub-pixel-bgr.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-sub-pixel-none.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-sub-pixel-rgb.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-sub-pixel-vbgr.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-sub-pixel-vrgb.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-unhinted.conf",
+        "ucrt64/share/fontconfig/conf.avail/10-yes-antialias.conf",
+        "ucrt64/share/fontconfig/conf.avail/11-lcdfilter-default.conf",
+        "ucrt64/share/fontconfig/conf.avail/11-lcdfilter-legacy.conf",
+        "ucrt64/share/fontconfig/conf.avail/11-lcdfilter-light.conf",
+        "ucrt64/share/fontconfig/conf.avail/11-lcdfilter-none.conf",
+        "ucrt64/share/fontconfig/conf.avail/20-unhint-small-vera.conf",
+        "ucrt64/share/fontconfig/conf.avail/25-unhint-nonlatin.conf",
+        "ucrt64/share/fontconfig/conf.avail/30-metric-aliases.conf",
+        "ucrt64/share/fontconfig/conf.avail/35-lang-normalize.conf",
+        "ucrt64/share/fontconfig/conf.avail/40-nonlatin.conf",
+        "ucrt64/share/fontconfig/conf.avail/45-generic.conf",
+        "ucrt64/share/fontconfig/conf.avail/45-latin.conf",
+        "ucrt64/share/fontconfig/conf.avail/48-guessfamily.conf",
+        "ucrt64/share/fontconfig/conf.avail/48-spacing.conf",
+        "ucrt64/share/fontconfig/conf.avail/49-sansserif.conf",
+        "ucrt64/share/fontconfig/conf.avail/50-user.conf",
+        "ucrt64/share/fontconfig/conf.avail/51-local.conf",
+        "ucrt64/share/fontconfig/conf.avail/60-generic.conf",
+        "ucrt64/share/fontconfig/conf.avail/60-latin.conf",
+        "ucrt64/share/fontconfig/conf.avail/65-fonts-persian.conf",
+        "ucrt64/share/fontconfig/conf.avail/65-khmer.conf",
+        "ucrt64/share/fontconfig/conf.avail/65-nonlatin.conf",
+        "ucrt64/share/fontconfig/conf.avail/69-unifont.conf",
+        "ucrt64/share/fontconfig/conf.avail/70-no-bitmaps-and-emoji.conf",
+        "ucrt64/share/fontconfig/conf.avail/70-no-bitmaps-except-emoji.conf",
+        "ucrt64/share/fontconfig/conf.avail/70-no-bitmaps.conf",
+        "ucrt64/share/fontconfig/conf.avail/70-yes-bitmaps.conf",
+        "ucrt64/share/fontconfig/conf.avail/80-delicious.conf",
+        "ucrt64/share/fontconfig/conf.avail/90-synthetic.conf",
+        "ucrt64/share/licenses/fontconfig/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.15.0-1",
+      "archive": "mingw-w64-ucrt-x86_64-freetype-2.15.0-1-any.pkg.tar.zst",
+      "sha256": "a9a691f71d1a553099c54ca666e611abfb2b4ff08dae24f2a5af72e22a7e5feb",
+      "size": 640235,
+      "source": "mingw-w64-freetype-2.15.0-1.src.tar.zst",
+      "licenses": [
+        "spdx:GPL-2.0-or-later OR FTL"
+      ],
+      "homepage": "https://www.freetype.org/",
+      "files": [
+        "ucrt64/bin/libfreetype-6.dll",
+        "ucrt64/share/licenses/freetype/FTL.TXT",
+        "ucrt64/share/licenses/freetype/GPLv2.TXT"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-fribidi",
+      "version": "1.0.18-1",
+      "archive": "mingw-w64-ucrt-x86_64-fribidi-1.0.18-1-any.pkg.tar.zst",
+      "sha256": "4837d3626349c617aaa2db3d116f9b7ea208b11644f507a6a83eab36bb3ac920",
+      "size": 85961,
+      "source": "mingw-w64-fribidi-1.0.18-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "homepage": "https://github.com/fribidi/fribidi",
+      "files": [
+        "ucrt64/bin/libfribidi-0.dll",
+        "ucrt64/share/licenses/fribidi/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "archive": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+      "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+      "size": 417977,
+      "source": "mingw-w64-gettext-1.0-1.src.tar.zst",
+      "licenses": [
+        "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+      ],
+      "homepage": "https://www.gnu.org/software/gettext/",
+      "files": [
+        "ucrt64/bin/libintl-8.dll",
+        "ucrt64/share/licenses/gettext-runtime/COPYING",
+        "ucrt64/share/licenses/gettext-runtime/intl/COPYING.LIB",
+        "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING",
+        "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING.LIB"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-glib2",
+      "version": "2.90.1-1",
+      "archive": "mingw-w64-ucrt-x86_64-glib2-2.90.1-1-any.pkg.tar.zst",
+      "sha256": "9a7826349279bcca0c935b01880d812be9de9609aef2205be68fd7a6128c1695",
+      "size": 5467018,
+      "source": "mingw-w64-glib2-2.90.1-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "homepage": "https://gitlab.gnome.org/GNOME/glib",
+      "files": [
+        "ucrt64/bin/libgio-2.0-0.dll",
+        "ucrt64/bin/libglib-2.0-0.dll",
+        "ucrt64/bin/libgmodule-2.0-0.dll",
+        "ucrt64/bin/libgobject-2.0-0.dll",
+        "ucrt64/share/licenses/glib2/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-graphite2",
+      "version": "1.3.15-1",
+      "archive": "mingw-w64-ucrt-x86_64-graphite2-1.3.15-1-any.pkg.tar.zst",
+      "sha256": "34ca1f88bff10ef182a6b1c8e5622d5029f13b05748e361af13b552b422ea849",
+      "size": 152553,
+      "source": "mingw-w64-graphite2-1.3.15-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "homepage": "https://github.com/silnrsi/graphite",
+      "files": [
+        "ucrt64/bin/libgraphite2.dll",
+        "ucrt64/share/licenses/graphite2/COPYING",
+        "ucrt64/share/licenses/graphite2/LICENSE"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "version": "15.2.0-1",
+      "archive": "mingw-w64-ucrt-x86_64-harfbuzz-15.2.0-1-any.pkg.tar.zst",
+      "sha256": "29ca84c7445d2a485fe46b3c1bae0b1d26edbcb989da637ed5584b757bc6ab01",
+      "size": 2865971,
+      "source": "mingw-w64-harfbuzz-15.2.0-1.src.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "homepage": "https://harfbuzz.github.io/",
+      "files": [
+        "ucrt64/bin/libharfbuzz-0.dll",
+        "ucrt64/bin/libharfbuzz-subset-0.dll",
+        "ucrt64/share/licenses/harfbuzz/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libdatrie",
+      "version": "0.2.14-1",
+      "archive": "mingw-w64-ucrt-x86_64-libdatrie-0.2.14-1-any.pkg.tar.zst",
+      "sha256": "ea92777801ad325278193a362967540752ae37035016df2f6bcee2d89928a195",
+      "size": 80929,
+      "source": "mingw-w64-libdatrie-0.2.14-1.src.tar.zst",
+      "licenses": [
+        "LGPL"
+      ],
+      "homepage": "https://linux.thai.net/projects/datrie",
+      "files": [
+        "ucrt64/bin/libdatrie-1.dll",
+        "ucrt64/share/licenses/libdatrie/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libffi",
+      "version": "3.8.1-1",
+      "archive": "mingw-w64-ucrt-x86_64-libffi-3.8.1-1-any.pkg.tar.zst",
+      "sha256": "8eeb770c91b7e51ddbcb34a9a991e5b417066270363c3026882149638a70d03d",
+      "size": 47816,
+      "source": "mingw-w64-libffi-3.8.1-1.src.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "homepage": "https://sourceware.org/libffi",
+      "files": [
+        "ucrt64/bin/libffi-8.dll",
+        "ucrt64/share/licenses/libffi/LICENSE"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libgcc",
+      "version": "16.2.0-7",
+      "archive": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+      "sha256": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62",
+      "size": 77135,
+      "source": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "licenses": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "homepage": "https://gcc.gnu.org",
+      "files": [
+        "ucrt64/bin/libgcc_s_seh-1.dll",
+        "ucrt64/share/licenses/libgcc/COPYING.RUNTIME",
+        "ucrt64/share/licenses/libgcc/COPYING3"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "archive": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+      "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+      "size": 742799,
+      "source": "mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later",
+        "documentation:spdx:GPL-3.0-or-later"
+      ],
+      "homepage": "https://www.gnu.org/software/libiconv/",
+      "files": [
+        "ucrt64/bin/libiconv-2.dll",
+        "ucrt64/share/licenses/libiconv/COPYING",
+        "ucrt64/share/licenses/libiconv/COPYING.LIB",
+        "ucrt64/share/licenses/libiconv/README",
+        "ucrt64/share/licenses/libiconv/libcharset/COPYING.LIB"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-2",
+      "archive": "mingw-w64-ucrt-x86_64-libpng-1.6.59-2-any.pkg.tar.zst",
+      "sha256": "6cc296f5029220e1a226c4bc50294212b20ab8fcabeb00b5a002667f4a882edc",
+      "size": 401066,
+      "source": "mingw-w64-libpng-1.6.59-2.src.tar.zst",
+      "licenses": [
+        "custom"
+      ],
+      "homepage": "http://www.libpng.org/pub/png/libpng.html",
+      "files": [
+        "ucrt64/bin/libpng16-16.dll",
+        "ucrt64/share/licenses/libpng/LICENSE"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libstdc++",
+      "version": "16.2.0-7",
+      "archive": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+      "sha256": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253",
+      "size": 795665,
+      "source": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "licenses": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "homepage": "https://gcc.gnu.org",
+      "files": [
+        "ucrt64/bin/libstdc++-6.dll",
+        "ucrt64/share/licenses/libstdc++/COPYING.RUNTIME",
+        "ucrt64/share/licenses/libstdc++/COPYING3"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libthai",
+      "version": "0.1.30-1",
+      "archive": "mingw-w64-ucrt-x86_64-libthai-0.1.30-1-any.pkg.tar.zst",
+      "sha256": "c90ebbca3e7b4c34f4b3ffa501ba8d00cdaf6340cff7db3c46d79d5e01ef207c",
+      "size": 214246,
+      "source": "mingw-w64-libthai-0.1.30-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "homepage": "https://linux.thai.net/projects/libthai",
+      "files": [
+        "ucrt64/bin/libthai-0.dll",
+        "ucrt64/share/licenses/libthai/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "archive": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+      "sha256": "c35d6be83d141c8cfbb61f1637dd4b53aac8f5562d766aa26d0741c40bad4e4d",
+      "size": 34470,
+      "source": "mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst",
+      "licenses": [
+        "spdx:MIT AND BSD-3-Clause"
+      ],
+      "homepage": "https://www.mingw-w64.org/",
+      "files": [
+        "ucrt64/bin/libwinpthread-1.dll",
+        "ucrt64/share/licenses/libwinpthread/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-pango",
+      "version": "1.58.2-1",
+      "archive": "mingw-w64-ucrt-x86_64-pango-1.58.2-1-any.pkg.tar.zst",
+      "sha256": "8d86e4a018ff139b010bf357fa1c9f9030fa32ee195c54ed7e89d8ea701851c8",
+      "size": 696849,
+      "source": "mingw-w64-pango-1.58.2-1.src.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1"
+      ],
+      "homepage": "https://www.pango.org/",
+      "files": [
+        "ucrt64/bin/libpango-1.0-0.dll",
+        "ucrt64/bin/libpangoft2-1.0-0.dll",
+        "ucrt64/share/licenses/pango/COPYING"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-pcre2",
+      "version": "10.49-2",
+      "archive": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+      "sha256": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9",
+      "size": 1444896,
+      "source": "mingw-w64-pcre2-10.49-2.src.tar.zst",
+      "licenses": [
+        "spdx:BSD-3-Clause"
+      ],
+      "homepage": "https://pcre.org/",
+      "files": [
+        "ucrt64/bin/libpcre2-8-0.dll",
+        "ucrt64/share/licenses/pcre2/COPYING",
+        "ucrt64/share/licenses/pcre2/LICENCE.md"
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "archive": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+      "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+      "size": 889083,
+      "source": "mingw-w64-zlib-1.4-2.src.tar.zst",
+      "licenses": [
+        "spdx:Zlib"
+      ],
+      "homepage": "https://www.zlib.net/",
+      "files": [
+        "ucrt64/bin/zlib1.dll",
+        "ucrt64/share/licenses/zlib/LICENSE"
+      ]
+    }
+  ]
+}
