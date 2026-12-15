@@ -18,8 +18,8 @@ from local_store import revision, RevisionConflict
 import tmdb_client as tmdb
 from yuc.importer import import_events, normalize_entries, validate_source
 
-PUBLIC_FILES = {"index.html","images.html","poster.html"}
-CSS_FILES = {"bangumi-components.css","common.css","questionnaire.css","images.css","poster.css"}
+PUBLIC_FILES = {"index.html","images.html","poster.html","postprocess.html"}
+CSS_FILES = {"bangumi-components.css","common.css","questionnaire.css","images.css","poster.css","postprocess.css"}
 SAMPLE_FILES = {"sample.json","sample-black.json","sample-controversy.json","sample-favorite.json",
                 "sample-midseason-change.json","sample-bgm-deviation.json"}
 TMDB_SIZES = {"w185","w300","w500","w780","w1280","original"}
@@ -95,7 +95,12 @@ def create_app(root=None):
 
     @app.get("/src/vendor/<package>/<name>")
     def vendor_module(package,name):
-        allowed = (package,name) in {("decimal","decimal.mjs"),("cropper","cropper.esm.js"),("cropper","cropper.css")}
+        allowed = (package,name) in {
+            ("decimal","decimal.mjs"),
+            ("cropper","cropper.esm.js"),
+            ("cropper","cropper.css"),
+            ("ag-psd","ag-psd.mjs"),
+        }
         if not allowed:
             abort(404)
         return local_file(root / "web" / "src" / "vendor" / package,name)
@@ -170,6 +175,17 @@ def create_app(root=None):
         if "revision" not in data:
             raise ValueError("缺少视觉方案版本。")
         saved = store.save_visual(root,visual_id,data.get("visual"),data["revision"])
+        return jsonify(stored=True,revision=saved)
+
+    @app.route("/api/poster/postprocess",methods=["GET","PUT"])
+    def postprocess_state():
+        if request.method == "GET":
+            state = store.load_postprocess(root)
+            return jsonify(postprocess=state,revision=revision(state))
+        data = body(512*1024)
+        if not isinstance(data.get("postprocess"),dict) or "revision" not in data:
+            raise ValueError("缺少海报后处理配置或版本。")
+        saved = store.save_postprocess(root,data["postprocess"],data["revision"])
         return jsonify(stored=True,revision=saved)
 
     @app.post("/api/tmdb/search")

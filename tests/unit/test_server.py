@@ -173,7 +173,7 @@ class ServerTests(unittest.TestCase):
                          data=b"123",content_type="image/png").status_code,400)
 
     def test_vendor_modules_are_served_as_javascript(self):
-        for name in ("decimal/decimal.mjs",):
+        for name in ("decimal/decimal.mjs","ag-psd/ag-psd.mjs"):
             file = self.root/"web/src/vendor"/name
             file.parent.mkdir(parents=True,exist_ok=True)
             file.write_text("export {}",encoding="utf-8")
@@ -342,6 +342,49 @@ class ServerTests(unittest.TestCase):
         with patch("app.import_events",side_effect=lambda *args:iter(expected)):
             with self.client.post("/api/yuc/import-stream",json=data) as response:
                 self.assertEqual([json.loads(line) for line in response.data.splitlines()],expected)
+
+    def test_poster_postprocess_storage_and_asset_retention(self):
+        initial = self.client.get("/api/poster/postprocess").json
+        self.assertIsNone(initial["postprocess"])
+        self.assertIsNone(initial["revision"])
+
+        bg = self.client.post("/api/poster/assets?filename=bg.png",data=png("navy"),content_type="image/png").json["asset"]
+        logo = self.client.post("/api/poster/assets?filename=logo.png",data=png("green"),content_type="image/png").json["asset"]
+        unused = self.client.post("/api/poster/assets?filename=unused.png",data=png("orange"),content_type="image/png").json["asset"]
+
+        payload = {
+            "version": 1,
+            "headerBackgroundColor": "#1d3557",
+            "background": {"asset": bg, "fit": "cover", "scale": 1, "x": 0, "y": 0, "opacity": 1},
+            "logo": {"asset": logo, "x": 28, "y": 1666, "width": 220, "opacity": 1},
+            "decoration": {"asset": None, "enabled": True, "scale": 1, "x": 0, "y": 0, "opacity": 1},
+            "footnotes": {
+                "red": {"usePreset": False, "customText": "自定义红榜脚注"},
+                "favorite": {"usePreset": True, "customText": ""},
+            },
+        }
+        saved = self.client.put("/api/poster/postprocess",json={"postprocess":payload,"revision":None})
+        self.assertEqual(saved.status_code,200)
+        self.assertEqual(self.client.get("/api/poster/postprocess").json["postprocess"],payload)
+
+        # Retry with previous revision after lost response succeeds; conflicting edit returns 409.
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":payload,"revision":None}).status_code,200)
+        stale = {**payload, "headerBackgroundColor": "#000000"}
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":stale,"revision":None}).status_code,409)
+
+        # Validation rejects invalid colors, unknown modes, or missing newly referenced assets.
+        bad_color = {**payload, "headerBackgroundColor": "red"}
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":bad_color,"revision":saved.json["revision"]}).status_code,400)
+        bad_mode = {**payload, "footnotes": {"unknown": {"usePreset": True, "customText": ""}}}
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":bad_mode,"revision":saved.json["revision"]}).status_code,400)
+        missing_asset = {**payload, "decoration": {"asset": {"assetId": "f"*64+".png"}, "enabled": True}}
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":missing_asset,"revision":saved.json["revision"]}).status_code,400)
+
+        # Startup GC preserves postprocess-referenced assets even without poster-visuals.json and removes unused assets.
+        poster_store.collect_unused_assets(self.root)
+        self.assertEqual(self.client.get("/api/poster/assets/"+bg["assetId"]).status_code,200)
+        self.assertEqual(self.client.get("/api/poster/assets/"+logo["assetId"]).status_code,200)
+        self.assertEqual(self.client.get("/api/poster/assets/"+unused["assetId"]).status_code,404)
 
     def test_stream_contract(self):
         request = {"projectId":"test-project","sourceUrl":"https://yuc.wiki/202607/","entries":[{"entryId":"a","title":"A"}]}
