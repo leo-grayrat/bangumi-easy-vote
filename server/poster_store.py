@@ -178,10 +178,10 @@ def collect_unused_assets(root):
     directory = root / ".local" / "poster-assets"
     has_visuals = (root / ".local" / "poster-visuals.json").is_file()
     has_postprocess = postprocess_path(root).is_file()
-    if not directory.is_dir() or (not has_visuals and not has_postprocess):
+    if not directory.is_dir() or not has_visuals:
         return
     try:
-        used = {v["asset"]["assetId"] for v in load_visuals(root)} if has_visuals else set()
+        used = {v["asset"]["assetId"] for v in load_visuals(root)}
         if has_postprocess:
             used.update(postprocess_asset_ids(load_postprocess(root)))
         for asset in directory.iterdir():

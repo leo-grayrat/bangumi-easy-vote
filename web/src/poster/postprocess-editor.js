@@ -79,7 +79,6 @@ const elements = {
   footnoteFieldLabel: document.querySelector('#footnote-field-label'),
   footnoteFontSize: document.querySelector('#footnote-font-size'),
   footnoteLineHeight: document.querySelector('#footnote-line-height'),
-  footnotePsFont: document.querySelector('#footnote-ps-font'),
   footnoteRightX: document.querySelector('#footnote-right-x'),
   footnoteStateBadge: document.querySelector('#footnote-state-badge'),
   headerBgColor: document.querySelector('#header-bg-color'),
@@ -328,7 +327,6 @@ function syncControls() {
   elements.footnoteLineHeight.value = String(postprocess.footnoteStyle.lineHeight);
   elements.footnoteRightX.value = String(postprocess.footnoteStyle.rightX);
   elements.footnoteBottomY.value = String(postprocess.footnoteStyle.bottomY);
-  elements.footnotePsFont.value = postprocess.footnoteStyle.psFontName;
 
   const layers = activePostprocessLayers(project, postprocess, media);
   elements.layerStack.textContent = `PSD 图层（底 → 顶）：${layers.join(' → ')}`;
@@ -751,10 +749,6 @@ function bindControls() {
       postprocess.footnoteStyle.bottomY = Math.min(1800, Math.round(num));
       renderNow();
     }
-  });
-  elements.footnotePsFont.addEventListener('input', () => {
-    postprocess.footnoteStyle.psFontName = elements.footnotePsFont.value.trim() || 'MicrosoftYaHei';
-    scheduleSave();
   });
 
   elements.downloadPsd.addEventListener('click', exportLayeredPsd);

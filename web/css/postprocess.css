@@ -161,3 +161,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.postprocess-advanced > summary {
+  cursor: pointer;
+  color: #595555;
+  font-size: 13px;
+}
+
+.postprocess-advanced-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}

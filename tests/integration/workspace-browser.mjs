@@ -595,7 +595,7 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
 
   await page.locator('[data-postprocess-mode="favorite"]').click();
   await waitPostprocessMode(page,'favorite');
-  assert.match(await page.locator('#postprocess-footnote').inputValue(),/5、4、3、2、1/);
+  assert.match(await page.locator('#postprocess-footnote').inputValue(),/5~1/);
   await page.locator('#postprocess-footnote').fill('社团喜爱榜独立脚注');
 
   await page.locator('[data-postprocess-mode="red"]').click();
@@ -607,11 +607,58 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
   assert.equal(await page.locator('#postprocess-footnote').inputValue(),'社团喜爱榜独立脚注');
   assert.equal(await page.locator('#header-bg-hex').inputValue(),'#264653');
 
+  // Use real browser-created images and the actual file inputs. Wide background
+  // must retain the pixels outside the 1200x1800 viewport in the PSD.
+  for(const [id,width,height,color] of [['bg',400,300,'#ebf6ff'],['logo',200,100,'#1450b4'],['decoration',120,120,'#ffd250']]){
+    const data=await page.evaluate(({width,height,color})=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle=color;
+      ctx.fillRect(10,10,width-10,height-10);
+      return canvas.toDataURL('image/png').split(',')[1];
+    },{width,height,color});
+    await page.locator('#'+id+'-file-input').setInputFiles({name:id+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+    await page.waitForFunction(id=>document.querySelector('#'+id+'-status').textContent.includes('已载入')&&!document.querySelector('#postprocess-workspace').inert,id);
+  }
   const downloadPromise=page.waitForEvent('download');
   await page.locator('#download-postprocess-psd').click();
   const download=await downloadPromise;
   assert.match(download.suggestedFilename(),/\.psd$/);
   const psdBytes=await readFile(await download.path());
   assert.equal(psdBytes.subarray(0,4).toString('ascii'),'8BPS');
+  const result=await page.evaluate(async encoded=>{
+    const {readPsd}=await import('/src/vendor/ag-psd/ag-psd.mjs');
+    const psd=readPsd(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{useImageData:true});
+    const [bg,ranking,logo,dec,text]=psd.children;
+    const pixel=(layer,x,y)=>Array.from(layer.imageData.data.slice((y*layer.imageData.width+x)*4,(y*layer.imageData.width+x)*4+4));
+    return {size:[psd.width,psd.height],layers:psd.children.map(l=>l.name),
+      background:[bg.left,bg.top,bg.right,bg.bottom],backgroundWidth:bg.imageData.width,
+      titleBar:pixel(ranking,400,20),footer:pixel(ranking,600,1720),
+      logoTop:logo.top,logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
+      text:text.text?.text,font:text.text?.style?.font?.name,alignment:text.text?.paragraphStyle?.justification};
+  },psdBytes.toString('base64'));
+  assert.deepEqual(result.size,[1200,1800]);
+  assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右下描述文案']);
+  assert.deepEqual(result.background,[-600,0,1800,1800]);
+  assert.equal(result.backgroundWidth,2400);
+  assert.deepEqual(result.titleBar,[38,70,83,255]);
+  assert.equal(result.footer[3],0);
+  assert.equal(result.logoTop,24);
+  assert.equal(result.logoAlpha,0);
+  assert.equal(result.decAlpha,0);
+  assert.equal(result.text,'社团喜爱榜独立脚注');
+  assert.equal(result.font,'MicrosoftYaHei');
+  assert.equal(result.alignment,'right');
+
+  await page.locator('#clear-decoration').click();
+  const noDecPromise=page.waitForEvent('download');
+  await page.locator('#download-postprocess-psd').click();
+  const noDec=await readFile(await (await noDecPromise).path());
+  const names=await page.evaluate(async encoded=>{
+    const {readPsd}=await import('/src/vendor/ag-psd/ag-psd.mjs');
+    return readPsd(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{skipLayerImageData:true,skipCompositeImageData:true}).children.map(l=>l.name);
+  },noDec.toString('base64'));
+  assert.deepEqual(names,['背景','榜单','Logo','右下描述文案']);
 });
 

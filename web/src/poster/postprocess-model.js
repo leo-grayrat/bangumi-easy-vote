@@ -11,7 +11,7 @@ export const DEFAULT_FOOTNOTE_STYLE = Object.freeze({
   rightX: POSTER_LAYOUT.right,
   bottomY: 1772,
   maxWidth: 760,
-  fontFamily: '"Noto Sans SC", "Microsoft YaHei UI", sans-serif',
+  fontFamily: '"Microsoft YaHei", "Noto Sans SC", sans-serif',
   psFontName: 'MicrosoftYaHei',
 });
 
@@ -29,7 +29,7 @@ export const POSTPROCESS_DEFAULTS = Object.freeze({
   logo: Object.freeze({
     asset: null,
     x: 28,
-    y: 1666,
+    y: 24,
     width: 220,
     opacity: 1,
   }),
@@ -108,8 +108,8 @@ function normalizeFootnoteStyle(input = {}) {
     rightX: Math.round(clamp(finite(input?.rightX, DEFAULT_FOOTNOTE_STYLE.rightX), 120, POSTER_LAYOUT.width)),
     bottomY: Math.round(clamp(finite(input?.bottomY, DEFAULT_FOOTNOTE_STYLE.bottomY), 60, POSTER_LAYOUT.height)),
     maxWidth: Math.round(clamp(finite(input?.maxWidth, DEFAULT_FOOTNOTE_STYLE.maxWidth), 200, POSTER_LAYOUT.width - 44)),
-    fontFamily: String(input?.fontFamily ?? DEFAULT_FOOTNOTE_STYLE.fontFamily).trim() || DEFAULT_FOOTNOTE_STYLE.fontFamily,
-    psFontName: String(input?.psFontName ?? DEFAULT_FOOTNOTE_STYLE.psFontName).trim() || DEFAULT_FOOTNOTE_STYLE.psFontName,
+    fontFamily: DEFAULT_FOOTNOTE_STYLE.fontFamily,
+    psFontName: DEFAULT_FOOTNOTE_STYLE.psFontName,
   };
 }
 
@@ -149,109 +149,34 @@ export function formatThresholdNumber(value) {
   return new Decimal(num).toString();
 }
 
-function redFootnotePreset(thresholds) {
-  const down = finite(thresholds?.scoreBgmDown, 0);
-  const up = finite(thresholds?.scoreBgmUp, 0.7);
+function scoreFootnotePreset(thresholds) {
+  const down = thresholds.scoreBgmDown;
+  const up = thresholds.scoreBgmUp;
   const fmt = formatThresholdNumber;
-
-  const upClause = up >= 0
-    ? `高出 ${fmt(up)} 分及以上为上箭头（↑）`
-    : `仅低于 Bangumi ${fmt(Math.abs(up))} 分以内或高出 Bangumi 为上箭头（↑）`;
-
-  let flatClause;
+  const high = up > 0 ? `高出 ${fmt(up)} 分及以上`
+    : up < 0 ? `低出不超过 ${fmt(-up)} 分或高出` : '不低于';
+  const low = down > 0 ? `高出不到 ${fmt(down)} 分或低于`
+    : down < 0 ? `低出超过 ${fmt(-down)} 分` : '低于';
+  let middle = `分差达到 ${fmt(down)} 分但不到 ${fmt(up)} 分`;
+  if (down >= 0 && down < up) middle = `高出 ${fmt(down)} 分及以上但不到 ${fmt(up)} 分`;
+  if (up <= 0 && down < up) middle = `低出超过 ${fmt(-up)} 分且不超过 ${fmt(-down)} 分`;
+  if (down === 0 && up > 0) middle = `不低于且高出不到 ${fmt(up)} 分`;
   if (down > up) {
-    flatClause = `差值介于 ${fmt(down)} 至 ${fmt(up)} 分为横箭头（→）`;
-  } else if (down >= 0 && up >= 0) {
-    flatClause = `高出 ${fmt(down)} 至 ${fmt(up)} 分为横箭头（→）`;
-  } else if (down < 0 && up >= 0) {
-    flatClause = `低于 Bangumi ${fmt(Math.abs(down))} 分以内至高出 ${fmt(up)} 分为横箭头（→）`;
-  } else {
-    flatClause = `低于 Bangumi ${fmt(Math.abs(up))} 至 ${fmt(Math.abs(down))} 分为横箭头（→）`;
+    // The existing renderer checks the upper threshold first.
+    return scoreFootnotePreset({...thresholds, scoreBgmDown: up});
   }
-
-  let downClause;
-  if (down > 0) {
-    downClause = `高出不足 ${fmt(down)} 分或低于 Bangumi 为下箭头（↓）。`;
-  } else if (down === 0) {
-    downClause = '低于 Bangumi（差值 < 0 分）为下箭头（↓）。';
-  } else {
-    downClause = `低于 Bangumi 超过 ${fmt(Math.abs(down))} 分为下箭头（↓）。`;
-  }
-
-  return [
-    '仅计入有显著评分数的作品。',
-    `右侧对比社内评分与 Bangumi 均分：${upClause}，`,
-    `${flatClause}，${downClause}`,
-  ].join('\n');
-}
-
-function blackFootnotePreset(thresholds) {
-  const down = finite(thresholds?.scoreBgmDown, 0);
-  const up = finite(thresholds?.scoreBgmUp, 0.7);
-  const fmt = formatThresholdNumber;
-
-  if (down > up) {
-    return [
-      '仅计入有显著评分数的作品。',
-      `右侧对比社内评分与 Bangumi 均分：分差低于 ${fmt(down)} 分为下箭头（↓），`,
-      `分差介于 ${fmt(down)} 至 ${fmt(up)} 分为横箭头（→），达到 ${fmt(up)} 分及以上为上箭头（↑）。`,
-    ].join('\n');
-  }
-
-  if (down < 0 && up < 0) {
-    const lowFar = fmt(Math.abs(down));
-    const lowNear = fmt(Math.abs(up));
-    return [
-      '仅计入有显著评分数的作品。',
-      `右侧对比社内评分与 Bangumi 均分：社内评分比 Bangumi 低超过 ${lowFar} 分为下箭头（↓），`,
-      `比 Bangumi 低 ${lowNear} 至 ${lowFar} 分为横箭头（→），低不足 ${lowNear} 分或高于 Bangumi 为上箭头（↑）。`,
-    ].join('\n');
-  }
-
-  if (down < 0 && up === 0) {
-    const lowFar = fmt(Math.abs(down));
-    return [
-      '仅计入有显著评分数的作品。',
-      `右侧对比社内评分与 Bangumi 均分：社内评分比 Bangumi 低超过 ${lowFar} 分为下箭头（↓），`,
-      `比 Bangumi 低 0 至 ${lowFar} 分为横箭头（→），不低于 Bangumi（差值 ≥ 0 分）为上箭头（↑）。`,
-    ].join('\n');
-  }
-
-  if (down < 0 && up > 0) {
-    const lowFar = fmt(Math.abs(down));
-    const high = fmt(up);
-    return [
-      '仅计入有显著评分数的作品。',
-      `右侧对比社内评分与 Bangumi 均分：社内评分比 Bangumi 低超过 ${lowFar} 分为下箭头（↓），`,
-      `比 Bangumi 低 ${lowFar} 分以内至比 Bangumi 高 ${high} 分以内为横箭头（→），比 Bangumi 高 ${high} 分及以上为上箭头（↑）。`,
-    ].join('\n');
-  }
-
-  if (down === 0) {
-    const high = fmt(up);
-    return [
-      '仅计入有显著评分数的作品。',
-      '右侧对比社内评分与 Bangumi 均分：社内评分比 Bangumi 低（差值 < 0 分）为下箭头（↓），',
-      `不低于 Bangumi 且分差在 0 至 ${high} 分以内为横箭头（→），比 Bangumi 高 ${high} 分及以上为上箭头（↑）。`,
-    ].join('\n');
-  }
-
-  return [
-    '仅计入有显著评分数的作品。',
-    `右侧对比社内评分与 Bangumi 均分：社内评分比 Bangumi 低或仅高不足 ${fmt(down)} 分为下箭头（↓），`,
-    `分差在 +${fmt(down)} 至 +${fmt(up)} 分以内为横箭头（→），比 Bangumi 高 ${fmt(up)} 分及以上为上箭头（↑）。`,
-  ].join('\n');
+  return '仅计入有显著评分数的作品。社内评分与 Bangumi 平台评分作比较，'
+    + `${high}记为↑，${down === up ? '' : middle + '记为→，'}${low}记为↓`;
 }
 
 export function presetFootnoteForProject(rawProject = {}) {
   const project = normalizePosterProject(rawProject);
-  if (project.mode === 'red') return redFootnotePreset(project.thresholds);
-  if (project.mode === 'black') return blackFootnotePreset(project.thresholds);
+  if (project.mode === 'red' || project.mode === 'black') return scoreFootnotePreset(project.thresholds);
   if (project.mode === 'controversy') {
-    return '仅计入有显著评分数的作品，\n展示各作品在社内调查与 Bangumi 的评分标准差（SD）及其差值。';
+    return '仅计入有显著评分数的作品。展示的是社内评分和 Bangumi 平台评分各自的标准差';
   }
   if (project.mode === 'favorite') {
-    return '按个人喜爱度前五名依次计 5、4、3、2、1 分累计总分排序，\n右侧对比作品在社内评分榜中的名次变化。';
+    return '为前五喜欢动画投票的计算结果，以排名第一~第五分别赋分 5~1 分计分';
   }
   return '';
 }

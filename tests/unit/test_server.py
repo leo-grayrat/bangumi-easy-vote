@@ -380,7 +380,11 @@ class ServerTests(unittest.TestCase):
         missing_asset = {**payload, "decoration": {"asset": {"assetId": "f"*64+".png"}, "enabled": True}}
         self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":missing_asset,"revision":saved.json["revision"]}).status_code,400)
 
-        # Startup GC preserves postprocess-referenced assets even without poster-visuals.json and removes unused assets.
+        # Missing visual index must not cause existing ranking images to be destroyed.
+        poster_store.collect_unused_assets(self.root)
+        self.assertEqual(self.client.get("/api/poster/assets/"+unused["assetId"]).status_code,200)
+        (self.root/".local"/"poster-visuals.json").write_text("[]",encoding="utf-8")
+        # With a valid index, both sets of references protect their images.
         poster_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get("/api/poster/assets/"+bg["assetId"]).status_code,200)
         self.assertEqual(self.client.get("/api/poster/assets/"+logo["assetId"]).status_code,200)

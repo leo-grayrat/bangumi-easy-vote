@@ -96,6 +96,9 @@
                   <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="clear-bg" type="button">移除</button>
                 </div>
               </div>
+              <details class="postprocess-advanced">
+                <summary>背景位置与缩放</summary>
+                <div class="postprocess-advanced-fields">
               <div class="postprocess-grid-four">
                 <label class="field" for="bg-fit">
                   <span class="field__label">适应方式</span>
@@ -134,6 +137,8 @@
                 <span class="field__label">不透明度 <span id="bg-opacity-value">100%</span></span>
                 <input id="bg-opacity" type="range" min="0" max="1" step="0.01" value="1" />
               </label>
+                </div>
+              </details>
             </div>
 
             <div class="postprocess-card">
@@ -152,6 +157,9 @@
                 <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="logo-pos-footer-left" type="button">左下页脚</button>
                 <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="logo-pos-brand-top" type="button">左上品牌区</button>
               </div>
+              <details class="postprocess-advanced">
+                <summary>Logo 大小与位置</summary>
+                <div class="postprocess-advanced-fields">
               <div class="postprocess-grid-three">
                 <label class="field" for="logo-width">
                   <span class="field__label">宽度 (px)</span>
@@ -168,7 +176,7 @@
                 <label class="field" for="logo-y">
                   <span class="field__label">位置 Y (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="logo-y" type="number" min="-1200" max="2400" step="1" value="1666" />
+                    <input class="bgm-input" id="logo-y" type="number" min="-1200" max="2400" step="1" value="24" />
                   </span>
                 </label>
               </div>
@@ -176,6 +184,8 @@
                 <span class="field__label">不透明度 <span id="logo-opacity-value">100%</span></span>
                 <input id="logo-opacity" type="range" min="0" max="1" step="0.01" value="1" />
               </label>
+                </div>
+              </details>
             </div>
 
             <div class="postprocess-card">
@@ -194,6 +204,9 @@
                 <input id="decoration-enabled" type="checkbox" checked />
                 <span>启用前景装饰图层（关闭后预览与导出 PSD 均不包含该层）</span>
               </label>
+              <details class="postprocess-advanced">
+                <summary>装饰大小与位置</summary>
+                <div class="postprocess-advanced-fields">
               <div class="postprocess-grid-three">
                 <label class="field" for="decoration-scale">
                   <span class="field__label">缩放比例</span>
@@ -218,6 +231,8 @@
                 <span class="field__label">不透明度 <span id="decoration-opacity-value">100%</span></span>
                 <input id="decoration-opacity" type="range" min="0" max="1" step="0.01" value="1" />
               </label>
+                </div>
+              </details>
             </div>
           </section>
 
@@ -247,7 +262,9 @@
               <span class="poster-section-note">红榜、黑榜预设会自动代入该榜单当前的实际箭头阈值。</span>
             </div>
 
-            <div class="postprocess-footnote-style">
+            <details class="postprocess-advanced">
+              <summary>脚注样式与位置</summary>
+              <div class="postprocess-footnote-style">
               <div class="postprocess-color-row">
                 <input class="postprocess-color-swatch" id="footnote-color" type="color" value="#1f1c1c" aria-label="脚注文字颜色" />
                 <label class="field postprocess-hex-field" for="footnote-color-hex">
@@ -287,13 +304,9 @@
                 </label>
               </div>
 
-              <label class="field" for="footnote-ps-font">
-                <span class="field__label">Photoshop 文字层字体名（PostScript 名称）</span>
-                <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                  <input class="bgm-input" id="footnote-ps-font" type="text" value="MicrosoftYaHei" placeholder="例如 MicrosoftYaHei 或 SourceHanSansSC-Medium" />
-                </span>
-              </label>
-            </div>
+              <p class="poster-section-note">预览使用微软雅黑（缺失时使用系统备用字体），PSD 保留微软雅黑文字层，可在 Photoshop 中继续调整字体。</p>
+              </div>
+            </details>
           </section>
         </div>
 

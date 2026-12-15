@@ -139,8 +139,8 @@ export function layoutFootnoteText(ctx, rawText, footnoteStyle) {
   const rightX = Math.round(Number(footnoteStyle?.rightX) || POSTER_LAYOUT.right);
   const bottomY = Math.round(Number(footnoteStyle?.bottomY) || 1772);
   const maxWidth = Math.round(Number(footnoteStyle?.maxWidth) || 760);
-  const fontFamily = footnoteStyle?.fontFamily || '"Noto Sans SC", "Microsoft YaHei UI", sans-serif';
-  const font = `600 ${fontSize}px ${fontFamily}`;
+  const fontFamily = footnoteStyle?.fontFamily || '"Microsoft YaHei", "Noto Sans SC", sans-serif';
+  const font = `400 ${fontSize}px ${fontFamily}`;
 
   if (ctx) ctx.font = font;
   const paragraphs = normalizedText.split('\n');
@@ -272,6 +272,13 @@ export function renderPostprocessPreview(canvas, rawProject, rawPostprocess, med
   return {rankingCanvas, footnoteLayout};
 }
 
+function createExportLayerCanvas(createCanvas, width, height) {
+  if (width > 16384 || height > 16384 || width * height > 32_000_000) {
+    throw new Error('素材缩放后的图层过大，请缩小素材后再导出 PSD。');
+  }
+  return createCanvas(width, height);
+}
+
 function extractImageData(canvas) {
   const ctx = canvas.getContext('2d');
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -282,19 +289,19 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
   const postprocess = normalizePosterPostprocess(rawPostprocess);
   const children = [];
 
-  // 1. Background layer (full 1200x1800 canvas frame so cropped cover/contain layout matches preview identically).
+  // 1. Keep the complete positioned background, including pixels outside the PSD canvas.
   const bgDim = imageDimensions(media.backgroundImage);
   if (postprocess.background.asset && bgDim.width > 0 && bgDim.height > 0) {
-    const bgCanvas = createCanvas(POSTER_LAYOUT.width, POSTER_LAYOUT.height);
-    const bgCtx = bgCanvas.getContext('2d');
     const rect = computeBackgroundDrawRect(postprocess.background, bgDim.width, bgDim.height, POSTER_LAYOUT.width, POSTER_LAYOUT.height);
-    bgCtx.drawImage(media.backgroundImage, rect.left, rect.top, rect.width, rect.height);
+    const bgCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
+    const bgCtx = bgCanvas.getContext('2d');
+    bgCtx.drawImage(media.backgroundImage, 0, 0, rect.width, rect.height);
     children.push({
       name: PSD_LAYER_NAMES.background,
-      left: 0,
-      top: 0,
-      right: POSTER_LAYOUT.width,
-      bottom: POSTER_LAYOUT.height,
+      left: rect.left,
+      top: rect.top,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
       opacity: postprocess.background.opacity,
       blendMode: 'normal',
       hidden: false,
@@ -325,7 +332,7 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
   const logoDim = imageDimensions(media.logoImage);
   if (postprocess.logo.asset && logoDim.width > 0 && logoDim.height > 0) {
     const rect = computeLogoPlacement(postprocess.logo, logoDim.width, logoDim.height);
-    const logoCanvas = createCanvas(rect.width, rect.height);
+    const logoCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
     const logoCtx = logoCanvas.getContext('2d');
     logoCtx.drawImage(media.logoImage, 0, 0, rect.width, rect.height);
     children.push({
@@ -345,7 +352,7 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
   const decDim = imageDimensions(media.decorationImage);
   if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
     const rect = computeDecorationPlacement(postprocess.decoration, decDim.width, decDim.height);
-    const decCanvas = createCanvas(rect.width, rect.height);
+    const decCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
     const decCtx = decCanvas.getContext('2d');
     decCtx.drawImage(media.decorationImage, 0, 0, rect.width, rect.height);
     children.push({
@@ -422,6 +429,7 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
   const bytes = writePsdUint8Array(psd, {
     invalidateTextLayers: true,
     noBackground: true,
+    trimImageData: false,
   });
 
   return {bytes, psd, footnoteLayout};
