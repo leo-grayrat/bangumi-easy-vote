@@ -101,6 +101,43 @@ python scripts/comment_stats.py survey.json --exclude exclusions.json -o comment
 
 输出总机会数、各类格数和两个分母占比、非空/宽松有效/真正评论的参与率及字数统计、长度中位数、长评占比、前三位集中度，逐人、逐题组统计，并以清洗后的有效评分作为观看情况的近似依据。未分类时宽松和真评论统计不完整，先看 `classificationComplete`。原始格数和字符数不会因后续作品归属拆分而增加。评论原文、发布稿与鸣谢仍按 SKILL.md 逐步审阅处理。
 
+## 7. 季节海报素材检索、套版预览、拆件与标准素材包
+
+配套脚本：`scripts/poster_assets.py`（纯标准库 + Pillow，建议通过 `uv run --with pillow python scripts/poster_assets.py ...` 运行）。完整四步选材原则见 SKILL.md 第 10.5 节，秋季模板范例见 [autumn-season-pack](../examples/autumn-season-pack/pack-manifest.json)。
+
+~~~bash
+# 1) 硬过滤检索（默认长边 >=2500px，排除 ai-generated / ai-assisted 与游戏素材站 OKUMONO / AniBG / AIPICT）
+#    支持春 spring / 夏 summer / 秋 autumn / 冬 winter 四季标签预设与自定义 2-tag 组合，输出 CJK 接触表
+python scripts/poster_assets.py search-bg --season autumn --min-side 2500 -o work/search-autumn
+
+# 2) 批量 4-6 张候选图自动推开左侧人物裁切“风景一角”，套入真实透明榜单 PNG 生成对比预览总表
+python scripts/poster_assets.py preview-bg work/cand1.png work/cand2.png work/cand3.png work/cand4.png \
+  --ranking-png work/boards/red.png --header-color "#4E6B8A" -o work/preview-compare
+
+# 3) 手绘装饰连通域拆件（同时支持透明底 PNG 与白底手绘 PNG/JPG；白底图自动或通过 --white-bg 去背）
+python scripts/poster_assets.py split-props work/watercolor_sheet.png -o work/props-alpha
+python scripts/poster_assets.py split-props work/handdrawn_white.jpg --white-bg -o work/props-white
+
+# 4) 五榜 1:1 右上 + 左下双角防撞字/避让检查（支持轻量投影无漂移、负坐标探边、非 1200x1800 背景自动 cover）
+python scripts/poster_assets.py check-clearance \
+  --rankings-dir work/boards --bg work/selected_bg.png --header-color "#4E6B8A" \
+  --top-right-prop work/props/prop_01.png --top-right-width 70 --top-right-x 1120 --top-right-y 126 \
+  --bottom-left-prop work/props/prop_02.png --bottom-left-width 220 --bottom-left-x -20 --bottom-left-y 1620 \
+  --shadow -o work/clearance_strip.png
+
+# 5) 导出可直接喂回 postprocess.html 的标准素材包目录与 pack-manifest.json（含推荐顶栏 Hex 与描边色）
+python scripts/poster_assets.py build-pack \
+  --bg work/selected_bg.png --logo work/club_logo.png \
+  --top-right-prop work/props/prop_01.png --bottom-left-prop work/props/prop_02.png \
+  --season autumn -o work/autumn-pack
+~~~
+
+- `search-bg`：Safebooru 返回非列表错误响应（如超 2 个 tag 限制）时显式抛错；接触表使用跨平台 CJK 字体直接渲染 UTF-8 画师名、Pixiv ID 与原图尺寸，不降级为 `????`；缩略图下载失败会显式记录在 `candidates.json` 的 `failed_thumbnails` 及 stderr 中。
+- `preview-bg`：同时支持单张与多张候选图（或目录/清单），单张输出裁切背景 PNG 与套版预览，多张自动拼出 `comparison_sheet.jpg` 对比预览总表，便于透过 10px 缝隙与 150px 底栏直观看配色与层次。
+- `split-props`：支持透明底与白底手绘素材，对白底图像做边缘连通泛洪去白底，按连通域紧裁输出四周透明的独立 `prop_XX.png` 与总览接触表。
+- `check-clearance`：同步叠放右上角与左下角装饰到全部 5 张榜单（五榜）PNG，输出 1:1 避让核对图；开启 `--shadow` 时自动扣减投影扩展边距（保证装饰主体零漂移），并安全裁剪负坐标探边与自动适配非 `1200×1800` 背景。
+- `build-pack`：导出可直接喂回 `postprocess.html` 的标准素材包目录（`background.png`、`logo.png`、`prop_top_right.png`、`prop_bottom_left.png` 与 `pack-manifest.json`），自动采样背景上半部过滤脏灰区间生成推荐顶栏色与脚注描边色。
+
 ## 测试
 
 ~~~bash
