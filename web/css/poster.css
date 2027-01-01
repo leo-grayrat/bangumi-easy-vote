@@ -25,7 +25,7 @@
   display: grid;
   height: calc(100vh - 32px);
   max-height: calc(100vh - 32px);
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   box-sizing: border-box;
 }
 
@@ -168,8 +168,56 @@
   cursor: pointer;
 }
 
+.poster-export-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid #e8e3e3;
+  border-radius: 8px;
+  background: #fbfbfb;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.poster-export-status__title {
+  color: #595555;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.poster-export-status__detail {
+  color: #7c7777;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.poster-export-status--synced {
+  border-color: #cde7d3;
+  background: #f4fbf5;
+}
+
+.poster-export-status--synced .poster-export-status__title {
+  color: #216e39;
+}
+
+.poster-export-status--diverged {
+  border-color: #f0c987;
+  background: #fff9eb;
+}
+
+.poster-export-status--diverged .poster-export-status__title {
+  color: #9a5b13;
+}
+
+.poster-export-status--diverged .poster-export-status__detail {
+  color: #7c4f15;
+}
+
 .poster-export-actions {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .poster-style-row {

@@ -118,9 +118,14 @@
             <div class="poster-canvas-frame">
               <canvas id="poster-canvas" width="1200" height="1800" aria-label="排行榜海报预览"></canvas>
             </div>
+            <div class="poster-export-status" id="poster-export-status" data-export-state="none" aria-live="polite">
+              <strong class="poster-export-status__title" id="poster-export-status-title">尚未导出 PNG</strong>
+              <span class="poster-export-status__detail" id="poster-export-status-detail">导出 PNG 时会自动保存当前榜单并记录导出快照。</span>
+            </div>
             <div class="poster-export-actions">
               <button class="bgm-button bgm-button--primary" id="download-poster" type="button">导出透明 PNG</button>
               <button class="bgm-button bgm-button--secondary bgm-button--color-blue" id="download-poster-project" type="button">下载海报项目 JSON</button>
+              <button class="bgm-button bgm-button--secondary" id="download-poster-archive" type="button">导出全套归档包 (ZIP)</button>
             </div>
             <small class="field-message" id="poster-output-message" aria-live="polite"></small>
           </section>
