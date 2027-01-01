@@ -1,4 +1,4 @@
-import {writePsdUint8Array} from '../vendor/ag-psd/ag-psd.mjs';
+import {initializeCanvas, writePsdUint8Array} from '../vendor/ag-psd/ag-psd.mjs';
 import {normalizePosterProject} from './model.js';
 import {POSTER_LAYOUT, normalizeHexColor, renderPoster} from './renderer.js';
 import {normalizePosterPostprocess, resolveFootnoteText} from './postprocess-model.js';
@@ -8,8 +8,16 @@ export const PSD_LAYER_NAMES = Object.freeze({
   ranking: '榜单',
   logo: 'Logo',
   decoration: '前景装饰',
+  decorationTopRight: '右上前景装饰',
   footnote: '右下描述文案',
 });
+
+export const SAFE_ZONE_RECTS = Object.freeze([
+  Object.freeze({id: 'subtitle', label: '最长副标题区', x: 360, y: 94, width: 814, height: 42}),
+  Object.freeze({id: 'right-header', label: '右列头区（VS SCORE RANK）', x: 989, y: 146, width: 187, height: 22}),
+  Object.freeze({id: 'row1-stats', label: '首行数据区', x: 1054, y: 170, width: 122, height: 134}),
+  Object.freeze({id: 'footnote', label: '右下脚注区', x: 340, y: 1664, width: 836, height: 100}),
+]);
 
 export function hexToRgb(hexColor) {
   const normalized = normalizeHexColor(hexColor, '#000000');
@@ -30,7 +38,13 @@ function imageDimensions(image) {
   };
 }
 
-export function computeBackgroundDrawRect(config, imageWidth, imageHeight, canvasWidth = POSTER_LAYOUT.width, canvasHeight = POSTER_LAYOUT.height) {
+export function computeBackgroundDrawRect(
+  config,
+  imageWidth,
+  imageHeight,
+  canvasWidth = POSTER_LAYOUT.width,
+  canvasHeight = POSTER_LAYOUT.height,
+) {
   const iw = Math.max(1, imageWidth);
   const ih = Math.max(1, imageHeight);
   const scaleFactor = Math.max(0.1, Number(config?.scale) || 1);
@@ -56,7 +70,7 @@ export function computeBackgroundDrawRect(config, imageWidth, imageHeight, canva
 export function computeLogoPlacement(config, imageWidth, imageHeight) {
   const iw = Math.max(1, imageWidth);
   const ih = Math.max(1, imageHeight);
-  const width = Math.max(1, Math.round(Number(config?.width) || 220));
+  const width = Math.max(1, Math.round(Number(config?.width) || POSTER_LAYOUT.brandWidth));
   const height = Math.max(1, Math.round(ih * (width / iw)));
   const left = Math.round(Number(config?.x) || 0);
   const top = Math.round(Number(config?.y) || 0);
@@ -67,6 +81,22 @@ export function computeLogoPlacement(config, imageWidth, imageHeight) {
     height,
     right: left + width,
     bottom: top + height,
+  };
+}
+
+export function computeClippedLogoBounds(rect) {
+  const left = Math.max(0, rect.left);
+  const top = Math.max(0, rect.top);
+  const right = Math.min(POSTER_LAYOUT.brandWidth, rect.right);
+  const bottom = Math.min(POSTER_LAYOUT.headerHeight, rect.bottom);
+  if (right <= left || bottom <= top) return null;
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
   };
 }
 
@@ -101,25 +131,36 @@ function defaultCreateCanvas(width, height) {
   throw new Error('当前运行环境缺少可用的 Canvas 实现。');
 }
 
-function measureLineWidth(ctx, line, fontSize) {
+function measureCharWidth(ctx, ch, fontSize) {
   if (ctx && typeof ctx.measureText === 'function') {
+    const measured = Number(ctx.measureText(ch).width);
+    if (Number.isFinite(measured) && measured > 0) return measured;
+  }
+  return (ch.charCodeAt(0) > 0xff ? 1 : 0.56) * fontSize;
+}
+
+function measureLineWidth(ctx, line, fontSize, trackingPx = 0) {
+  const chars = [...line];
+  if (!chars.length) return 0;
+  if (Math.abs(trackingPx) < 0.01 && ctx && typeof ctx.measureText === 'function') {
     const measured = Number(ctx.measureText(line).width);
     if (Number.isFinite(measured) && measured > 0) return measured;
   }
-  let units = 0;
-  for (const ch of line) {
-    units += ch.charCodeAt(0) > 0xff ? 1 : 0.56;
+  let width = 0;
+  for (let i = 0; i < chars.length; i += 1) {
+    width += measureCharWidth(ctx, chars[i], fontSize);
+    if (i < chars.length - 1) width += trackingPx;
   }
-  return Math.ceil(units * fontSize);
+  return width;
 }
 
-function wrapSingleParagraph(ctx, paragraph, maxWidth, fontSize) {
+function wrapSingleParagraph(ctx, paragraph, maxWidth, fontSize, trackingPx = 0) {
   if (!paragraph) return [''];
   const lines = [];
   let current = '';
   for (const ch of paragraph) {
     const trial = current + ch;
-    if (!current || measureLineWidth(ctx, trial, fontSize) <= maxWidth) {
+    if (!current || measureLineWidth(ctx, trial, fontSize, trackingPx) <= maxWidth) {
       current = trial;
     } else {
       lines.push(current);
@@ -134,40 +175,55 @@ export function layoutFootnoteText(ctx, rawText, footnoteStyle) {
   const normalizedText = String(rawText ?? '').replace(/\r\n?/g, '\n').trim();
   if (!normalizedText) return null;
 
-  const fontSize = Math.round(Number(footnoteStyle?.fontSize) || 18);
-  const lineHeight = Math.round(Number(footnoteStyle?.lineHeight) || Math.round(fontSize * 1.44));
-  const rightX = Math.round(Number(footnoteStyle?.rightX) || POSTER_LAYOUT.right);
-  const bottomY = Math.round(Number(footnoteStyle?.bottomY) || 1772);
-  const maxWidth = Math.round(Number(footnoteStyle?.maxWidth) || 760);
-  const fontFamily = footnoteStyle?.fontFamily || '"Microsoft YaHei", "Noto Sans SC", sans-serif';
-  const font = `400 ${fontSize}px ${fontFamily}`;
+  const fontSize = Math.round(Number(footnoteStyle?.fontSize) || 30);
+  const lineHeight = Math.round(Number(footnoteStyle?.lineHeight) || Math.round(fontSize * 1.2));
+  const tracking = Math.round(Number(footnoteStyle?.tracking ?? 100));
+  const trackingPx = (tracking / 1000) * fontSize;
+  const align = footnoteStyle?.align === 'right' ? 'right' : 'left-block';
+  const strokeEnabled = footnoteStyle?.strokeEnabled !== false;
+  const strokeWidth = strokeEnabled ? Math.max(0, Math.round(Number(footnoteStyle?.strokeWidth ?? 4))) : 0;
+  const strokeColor = normalizeHexColor(footnoteStyle?.strokeColor, '#a87656');
+  const rightX = Math.round(Number(footnoteStyle?.rightX) || 1168);
+  const bottomY = Math.round(Number(footnoteStyle?.bottomY) || 1744);
+  const maxWidth = Math.round(Number(footnoteStyle?.maxWidth) || 880);
+  const psFontName = footnoteStyle?.psFontName || 'NotoSansSC-Bold';
+  const weight = psFontName.includes('Bold') ? 700 : 400;
+  const fontFamily = footnoteStyle?.fontFamily || '"Noto Sans SC", "Microsoft YaHei", sans-serif';
+  const font = `${weight} ${fontSize}px ${fontFamily}`;
 
   if (ctx) ctx.font = font;
   const paragraphs = normalizedText.split('\n');
-  const lines = paragraphs.flatMap((line) => wrapSingleParagraph(ctx, line, maxWidth, fontSize));
+  const lines = paragraphs.flatMap((line) => wrapSingleParagraph(ctx, line, maxWidth, fontSize, trackingPx));
 
-  let widest = 0;
-  for (const line of lines) {
-    widest = Math.max(widest, Math.ceil(measureLineWidth(ctx, line, fontSize)));
-  }
-  widest = Math.max(1, widest);
+  const lineWidths = lines.map((line) => Math.ceil(measureLineWidth(ctx, line, fontSize, trackingPx)));
+  const widest = Math.max(1, ...lineWidths);
 
-  const ascent = Math.ceil(fontSize * 0.84);
+  const ascent = Math.ceil(fontSize * 0.88);
   const descent = Math.ceil(fontSize * 0.26);
   const lastBaselineY = bottomY - descent;
   const firstBaselineY = lastBaselineY - (lines.length - 1) * lineHeight;
-  const pad = 4;
-  const left = rightX - widest - pad;
+  const pad = 4 + strokeWidth;
+  const blockLeftX = rightX - widest;
+  const left = blockLeftX - pad;
   const top = firstBaselineY - ascent - pad;
   const right = rightX + pad;
   const bottom = lastBaselineY + descent + pad;
 
   return {
     lines,
+    lineWidths,
     joinedText: lines.join('\n'),
     font,
     fontSize,
     lineHeight,
+    tracking,
+    trackingPx,
+    align,
+    strokeEnabled: strokeWidth > 0,
+    strokeWidth,
+    strokeColor,
+    psFontName,
+    blockLeftX,
     rightX,
     bottomY,
     firstBaselineY,
@@ -182,16 +238,72 @@ export function layoutFootnoteText(ctx, rawText, footnoteStyle) {
   };
 }
 
+function drawTextLineWithTracking(ctx, line, startX, baselineY, fontSize, trackingPx, stroke) {
+  const chars = [...line];
+  if (Math.abs(trackingPx) < 0.01) {
+    if (stroke) ctx.strokeText(line, startX, baselineY);
+    else ctx.fillText(line, startX, baselineY);
+    return;
+  }
+  let x = startX;
+  for (const ch of chars) {
+    if (stroke) ctx.strokeText(ch, x, baselineY);
+    else ctx.fillText(ch, x, baselineY);
+    x += measureCharWidth(ctx, ch, fontSize) + trackingPx;
+  }
+}
+
 function drawFootnoteOnContext(ctx, layout, color, offsetX = 0, offsetY = 0) {
   ctx.save();
   ctx.font = layout.font;
-  ctx.fillStyle = normalizeHexColor(color, '#1f1c1c');
-  ctx.textAlign = 'right';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  layout.lines.forEach((line, index) => {
-    const baselineY = layout.firstBaselineY + index * layout.lineHeight - offsetY;
-    ctx.fillText(line, layout.rightX - offsetX, baselineY);
-  });
+  const fill = normalizeHexColor(color, '#ffffff');
+
+  const drawPass = (isStroke) => {
+    if (isStroke) {
+      ctx.strokeStyle = layout.strokeColor;
+      ctx.lineWidth = layout.strokeWidth * 2;
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+    } else {
+      ctx.fillStyle = fill;
+    }
+    layout.lines.forEach((line, index) => {
+      const baselineY = layout.firstBaselineY + index * layout.lineHeight - offsetY;
+      const lineStartX = layout.align === 'right'
+        ? layout.rightX - layout.lineWidths[index] - offsetX
+        : layout.blockLeftX - offsetX;
+      if (isStroke && layout.lines.length > 1) {
+        const metrics = typeof ctx.measureText === 'function' ? ctx.measureText(line) : null;
+        const asc = Number(metrics?.actualBoundingBoxAscent) > 0
+          ? metrics.actualBoundingBoxAscent
+          : layout.fontSize * 0.8;
+        const desc = Number(metrics?.actualBoundingBoxDescent) > 0
+          ? metrics.actualBoundingBoxDescent
+          : layout.fontSize * 0.16;
+        const clipTop = index === 0
+          ? -1e5
+          : Math.ceil((baselineY - layout.lineHeight + desc + baselineY - asc) / 2) + 1;
+        const clipBottom = index === layout.lines.length - 1
+          ? 1e5
+          : Math.floor((baselineY + desc + baselineY + layout.lineHeight - asc) / 2) - 1;
+        if (clipBottom > clipTop) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-1e5, clipTop, 2e5, clipBottom - clipTop);
+          ctx.clip();
+          drawTextLineWithTracking(ctx, line, lineStartX, baselineY, layout.fontSize, layout.trackingPx, true);
+          ctx.restore();
+          return;
+        }
+      }
+      drawTextLineWithTracking(ctx, line, lineStartX, baselineY, layout.fontSize, layout.trackingPx, isStroke);
+    });
+  };
+
+  if (layout.strokeEnabled && layout.strokeWidth > 0) drawPass(true);
+  drawPass(false);
   ctx.restore();
 }
 
@@ -204,6 +316,87 @@ function drawBackgroundOnCanvas(ctx, config, image) {
   ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
   ctx.restore();
   return true;
+}
+
+function drawDecorationOnCanvas(ctx, config, image, createCanvas = defaultCreateCanvas) {
+  const {width: iw, height: ih} = imageDimensions(image);
+  if (!config?.enabled || !config?.asset || !iw || !ih) return false;
+  const rect = computeDecorationPlacement(config, iw, ih);
+  ctx.save();
+  ctx.globalAlpha = config.opacity;
+  if (config.shadow) {
+    // Match PSD tight zero-offset drop shadow (distance=0, choke=2, size=3) without inflating semi-transparent alpha.
+    const pad = 10;
+    const tempW = rect.width + pad * 2;
+    const tempH = rect.height + pad * 2;
+    if (tempW <= 4096 && tempH <= 4096) {
+      const scratch = createCanvas(tempW, tempH);
+      const sctx = scratch.getContext('2d');
+      if (sctx) {
+        sctx.shadowColor = 'rgba(20, 12, 8, 0.45)';
+        sctx.shadowOffsetX = 0;
+        sctx.shadowOffsetY = 0;
+        sctx.shadowBlur = 3;
+        sctx.drawImage(image, pad, pad, rect.width, rect.height);
+        sctx.shadowBlur = 2;
+        sctx.drawImage(image, pad, pad, rect.width, rect.height);
+        sctx.shadowColor = 'rgba(0, 0, 0, 0)';
+        sctx.shadowBlur = 0;
+        sctx.drawImage(image, pad, pad, rect.width, rect.height);
+        ctx.drawImage(scratch, rect.left - pad, rect.top - pad, tempW, tempH);
+        ctx.restore();
+        return true;
+      }
+    }
+    ctx.shadowColor = 'rgba(20, 12, 8, 0.45)';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.shadowBlur = 3;
+    ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+  } else {
+    ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+  }
+  ctx.restore();
+  return true;
+}
+
+function drawSafeZonesOverlay(ctx) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 224, 102, 0.94)';
+  ctx.fillStyle = 'rgba(255, 224, 102, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.font = '600 15px "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+
+  for (const zone of SAFE_ZONE_RECTS) {
+    ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
+    ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+    ctx.save();
+    ctx.setLineDash([]);
+    const textW = Math.ceil(ctx.measureText(zone.label).width) + 12;
+    const pillH = 22;
+    let labelX = zone.x;
+    let labelY = zone.y - pillH - 2;
+    if (zone.id === 'right-header') {
+      // Place pill to the left of the right column header so VS SCORE RANK remains unobscured.
+      labelX = Math.max(8, zone.x - textW - 6);
+      labelY = zone.y;
+    } else if (zone.id === 'row1-stats') {
+      // Place pill below row 1 stats box so row 1 numbers and bottom strip stay visible.
+      labelX = Math.min(POSTER_LAYOUT.width - textW - 8, zone.x);
+      labelY = zone.y + zone.height + 3;
+    } else if (labelY < 4) {
+      labelY = zone.y + zone.height + 3;
+    }
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.84)';
+    ctx.fillRect(labelX, labelY, textW, pillH);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillText(zone.label, labelX + 6, labelY + 4);
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 export function activePostprocessLayers(rawProject, rawPostprocess, media = {}) {
@@ -220,11 +413,26 @@ export function activePostprocessLayers(rawProject, rawPostprocess, media = {}) 
   if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
     names.push(PSD_LAYER_NAMES.decoration);
   }
+  const decTrDim = imageDimensions(media.decorationTopRightImage);
+  if (
+    postprocess.decorationTopRight.enabled
+    && postprocess.decorationTopRight.asset
+    && decTrDim.width > 0
+    && decTrDim.height > 0
+  ) {
+    names.push(PSD_LAYER_NAMES.decorationTopRight);
+  }
   if (footnoteText.trim()) names.push(PSD_LAYER_NAMES.footnote);
   return names;
 }
 
-export function renderPostprocessPreview(canvas, rawProject, rawPostprocess, media = {}, {createCanvas = defaultCreateCanvas} = {}) {
+export function renderPostprocessPreview(
+  canvas,
+  rawProject,
+  rawPostprocess,
+  media = {},
+  {createCanvas = defaultCreateCanvas, showSafeZones = false} = {},
+) {
   const project = normalizePosterProject(rawProject);
   const postprocess = normalizePosterPostprocess(rawPostprocess);
   const ctx = canvas.getContext('2d');
@@ -249,24 +457,27 @@ export function renderPostprocessPreview(canvas, rawProject, rawPostprocess, med
   if (postprocess.logo.asset && logoDim.width > 0 && logoDim.height > 0) {
     const rect = computeLogoPlacement(postprocess.logo, logoDim.width, logoDim.height);
     ctx.save();
+    if (postprocess.logo.clipToBrand) {
+      ctx.beginPath();
+      ctx.rect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      ctx.clip();
+    }
     ctx.globalAlpha = postprocess.logo.opacity;
     ctx.drawImage(media.logoImage, rect.left, rect.top, rect.width, rect.height);
     ctx.restore();
   }
 
-  const decDim = imageDimensions(media.decorationImage);
-  if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
-    const rect = computeDecorationPlacement(postprocess.decoration, decDim.width, decDim.height);
-    ctx.save();
-    ctx.globalAlpha = postprocess.decoration.opacity;
-    ctx.drawImage(media.decorationImage, rect.left, rect.top, rect.width, rect.height);
-    ctx.restore();
-  }
+  drawDecorationOnCanvas(ctx, postprocess.decoration, media.decorationImage, createCanvas);
+  drawDecorationOnCanvas(ctx, postprocess.decorationTopRight, media.decorationTopRightImage, createCanvas);
 
   const footnoteText = resolveFootnoteText(postprocess, project);
   const footnoteLayout = layoutFootnoteText(ctx, footnoteText, postprocess.footnoteStyle);
   if (footnoteLayout) {
     drawFootnoteOnContext(ctx, footnoteLayout, postprocess.footnoteStyle.color, 0, 0);
+  }
+
+  if (showSafeZones) {
+    drawSafeZonesOverlay(ctx);
   }
 
   return {rankingCanvas, footnoteLayout};
@@ -284,7 +495,54 @@ function extractImageData(canvas) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+function psdDropShadowEffect() {
+  return {
+    dropShadow: [{
+      enabled: true,
+      present: true,
+      showInDialog: true,
+      blendMode: 'normal',
+      color: {r: 20, g: 12, b: 8},
+      opacity: 0.45,
+      useGlobalLight: false,
+      angle: 30,
+      distance: {units: 'Pixels', value: 0},
+      choke: {units: 'Pixels', value: 2},
+      size: {units: 'Pixels', value: 3},
+      antialiased: true,
+    }],
+  };
+}
+
+function appendDecorationPsdLayer(children, layerName, config, image, createCanvas) {
+  const dim = imageDimensions(image);
+  if (!config?.enabled || !config?.asset || !dim.width || !dim.height) return;
+  const rect = computeDecorationPlacement(config, dim.width, dim.height);
+  const decCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
+  const decCtx = decCanvas.getContext('2d');
+  decCtx.drawImage(image, 0, 0, rect.width, rect.height);
+  const layer = {
+    name: layerName,
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    opacity: config.opacity,
+    blendMode: 'normal',
+    hidden: false,
+    imageData: extractImageData(decCanvas),
+  };
+  if (config.shadow) layer.effects = psdDropShadowEffect();
+  children.push(layer);
+}
+
 export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createCanvas = defaultCreateCanvas} = {}) {
+  if (typeof document === 'undefined') {
+    initializeCanvas(
+      createCanvas,
+      (width, height) => ({width, height, data: new Uint8ClampedArray(width * height * 4)}),
+    );
+  }
   const project = normalizePosterProject(rawProject);
   const postprocess = normalizePosterPostprocess(rawPostprocess);
   const children = [];
@@ -328,14 +586,14 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
     imageData: extractImageData(rankingCanvas),
   });
 
-  // 3. Club Logo layer (tight positioned RGBA bounds preserving transparent edges).
+  // 3. Club Logo layer with non-destructive 344x146 brand-block layer mask when clipToBrand is enabled.
   const logoDim = imageDimensions(media.logoImage);
   if (postprocess.logo.asset && logoDim.width > 0 && logoDim.height > 0) {
     const rect = computeLogoPlacement(postprocess.logo, logoDim.width, logoDim.height);
     const logoCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
     const logoCtx = logoCanvas.getContext('2d');
     logoCtx.drawImage(media.logoImage, 0, 0, rect.width, rect.height);
-    children.push({
+    const logoLayer = {
       name: PSD_LAYER_NAMES.logo,
       left: rect.left,
       top: rect.top,
@@ -345,40 +603,48 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
       blendMode: 'normal',
       hidden: false,
       imageData: extractImageData(logoCanvas),
-    });
+    };
+    if (postprocess.logo.clipToBrand) {
+      const maskCanvas = createCanvas(POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      const maskCtx = maskCanvas.getContext('2d');
+      maskCtx.fillStyle = '#ffffff';
+      maskCtx.fillRect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      logoLayer.mask = {
+        top: 0,
+        left: 0,
+        bottom: POSTER_LAYOUT.headerHeight,
+        right: POSTER_LAYOUT.brandWidth,
+        defaultColor: 0,
+        positionRelativeToLayer: false,
+        imageData: extractImageData(maskCanvas),
+      };
+    }
+    children.push(logoLayer);
   }
 
-  // 4. Optional foreground decoration layer (included only when uploaded and enabled).
-  const decDim = imageDimensions(media.decorationImage);
-  if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
-    const rect = computeDecorationPlacement(postprocess.decoration, decDim.width, decDim.height);
-    const decCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
-    const decCtx = decCanvas.getContext('2d');
-    decCtx.drawImage(media.decorationImage, 0, 0, rect.width, rect.height);
-    children.push({
-      name: PSD_LAYER_NAMES.decoration,
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      opacity: postprocess.decoration.opacity,
-      blendMode: 'normal',
-      hidden: false,
-      imageData: extractImageData(decCanvas),
-    });
-  }
+  // 4. Optional dual foreground decoration layers (bottom-left main + top-right accent) with tight drop shadow.
+  appendDecorationPsdLayer(children, PSD_LAYER_NAMES.decoration, postprocess.decoration, media.decorationImage, createCanvas);
+  appendDecorationPsdLayer(
+    children,
+    PSD_LAYER_NAMES.decorationTopRight,
+    postprocess.decorationTopRight,
+    media.decorationTopRightImage,
+    createCanvas,
+  );
 
-  // 5. Editable Photoshop TySh text layer for bottom-right footnote + aligned raster preview.
+  // 5. Editable Photoshop TySh text layer for bottom-right footnote + aligned raster preview & outside stroke.
   const compositeCanvas = createCanvas(POSTER_LAYOUT.width, POSTER_LAYOUT.height);
-  const {footnoteLayout} = renderPostprocessPreview(compositeCanvas, project, postprocess, media, {createCanvas});
+  const {footnoteLayout} = renderPostprocessPreview(compositeCanvas, project, postprocess, media, {createCanvas, showSafeZones: false});
   if (footnoteLayout) {
     const {bounds} = footnoteLayout;
     const textCanvas = createCanvas(bounds.width, bounds.height);
     const textCtx = textCanvas.getContext('2d');
     drawFootnoteOnContext(textCtx, footnoteLayout, postprocess.footnoteStyle.color, bounds.left, bounds.top);
     const fillColor = hexToRgb(postprocess.footnoteStyle.color);
+    const anchorX = footnoteLayout.align === 'right' ? footnoteLayout.rightX : footnoteLayout.blockLeftX;
+    const psdJustification = footnoteLayout.align === 'right' ? 'right' : 'left';
 
-    children.push({
+    const textLayer = {
       name: PSD_LAYER_NAMES.footnote,
       left: bounds.left,
       top: bounds.top,
@@ -390,20 +656,37 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
       imageData: extractImageData(textCanvas),
       text: {
         text: footnoteLayout.joinedText,
-        transform: [1, 0, 0, 1, footnoteLayout.rightX, footnoteLayout.firstBaselineY],
+        transform: [1, 0, 0, 1, anchorX, footnoteLayout.firstBaselineY],
         antiAlias: 'sharp',
         style: {
-          font: {name: postprocess.footnoteStyle.psFontName || 'MicrosoftYaHei'},
+          font: {name: footnoteLayout.psFontName},
           fontSize: footnoteLayout.fontSize,
           leading: footnoteLayout.lineHeight,
           autoLeading: false,
+          tracking: footnoteLayout.tracking,
           fillColor,
         },
         paragraphStyle: {
-          justification: 'right',
+          justification: psdJustification,
         },
       },
-    });
+    };
+    if (footnoteLayout.strokeEnabled && footnoteLayout.strokeWidth > 0) {
+      textLayer.effects = {
+        stroke: [{
+          enabled: true,
+          present: true,
+          showInDialog: true,
+          position: 'outside',
+          fillType: 'color',
+          blendMode: 'normal',
+          opacity: 1,
+          size: {units: 'Pixels', value: footnoteLayout.strokeWidth},
+          color: hexToRgb(footnoteLayout.strokeColor),
+        }],
+      };
+    }
+    children.push(textLayer);
   }
 
   const psd = {

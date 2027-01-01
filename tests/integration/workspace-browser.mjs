@@ -608,8 +608,13 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
   assert.equal(await page.locator('#header-bg-hex').inputValue(),'#264653');
 
   // Use real browser-created images and the actual file inputs. Wide background
-  // must retain the pixels outside the 1200x1800 viewport in the PSD.
-  for(const [id,width,height,color] of [['bg',400,300,'#ebf6ff'],['logo',200,100,'#1450b4'],['decoration',120,120,'#ffd250']]){
+  // must retain the pixels outside the 1200x1800 viewport in the PSD and generate color suggestions.
+  for(const [id,width,height,color] of [
+    ['bg',400,300,'#587394'],
+    ['logo',344,200,'#1450b4'],
+    ['decoration',120,120,'#ffd250'],
+    ['decoration-tr',80,80,'#e06b58'],
+  ]){
     const data=await page.evaluate(({width,height,color})=>{
       const canvas=document.createElement('canvas');
       canvas.width=width;canvas.height=height;
@@ -621,6 +626,9 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
     await page.locator('#'+id+'-file-input').setInputFiles({name:id+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
     await page.waitForFunction(id=>document.querySelector('#'+id+'-status').textContent.includes('已载入')&&!document.querySelector('#postprocess-workspace').inert,id);
   }
+  const suggestionCount=await page.locator('#header-bg-suggestions .postprocess-swatch-chip').count();
+  assert.ok(suggestionCount>=4&&suggestionCount<=6,'expected 4-6 suggested header swatches from uploaded background');
+
   const downloadPromise=page.waitForEvent('download');
   await page.locator('#download-postprocess-psd').click();
   const download=await downloadPromise;
@@ -630,28 +638,39 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
   const result=await page.evaluate(async encoded=>{
     const {readPsd}=await import('/src/vendor/ag-psd/ag-psd.mjs');
     const psd=readPsd(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{useImageData:true});
-    const [bg,ranking,logo,dec,text]=psd.children;
+    const [bg,ranking,logo,dec,decTr,text]=psd.children;
     const pixel=(layer,x,y)=>Array.from(layer.imageData.data.slice((y*layer.imageData.width+x)*4,(y*layer.imageData.width+x)*4+4));
     return {size:[psd.width,psd.height],layers:psd.children.map(l=>l.name),
       background:[bg.left,bg.top,bg.right,bg.bottom],backgroundWidth:bg.imageData.width,
       titleBar:pixel(ranking,400,20),footer:pixel(ranking,600,1720),
-      logoTop:logo.top,logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
-      text:text.text?.text,font:text.text?.style?.font?.name,alignment:text.text?.paragraphStyle?.justification};
+      logoTop:logo.top,logoMask:logo.mask?[logo.mask.left,logo.mask.top,logo.mask.right,logo.mask.bottom]:null,
+      logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
+      decShadow:Boolean(dec.effects?.dropShadow?.[0]?.enabled),
+      decTrShadow:Boolean(decTr.effects?.dropShadow?.[0]?.enabled),
+      text:text.text?.text,font:text.text?.style?.font?.name,tracking:text.text?.style?.tracking,
+      alignment:text.text?.paragraphStyle?.justification,
+      textStroke:Boolean(text.effects?.stroke?.[0]?.enabled)};
   },psdBytes.toString('base64'));
   assert.deepEqual(result.size,[1200,1800]);
-  assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右下描述文案']);
+  assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右上前景装饰','右下描述文案']);
   assert.deepEqual(result.background,[-600,0,1800,1800]);
   assert.equal(result.backgroundWidth,2400);
   assert.deepEqual(result.titleBar,[38,70,83,255]);
   assert.equal(result.footer[3],0);
-  assert.equal(result.logoTop,24);
+  assert.equal(result.logoTop,0);
+  assert.deepEqual(result.logoMask,[0,0,344,146]);
   assert.equal(result.logoAlpha,0);
   assert.equal(result.decAlpha,0);
+  assert.equal(result.decShadow,true);
+  assert.equal(result.decTrShadow,true);
   assert.equal(result.text,'社团喜爱榜独立脚注');
-  assert.equal(result.font,'MicrosoftYaHei');
-  assert.equal(result.alignment,'right');
+  assert.equal(result.font,'NotoSansSC-Bold');
+  assert.equal(result.tracking,100);
+  assert.equal(result.alignment,'left');
+  assert.equal(result.textStroke,true);
 
   await page.locator('#clear-decoration').click();
+  await page.locator('#clear-decoration-tr').click();
   const noDecPromise=page.waitForEvent('download');
   await page.locator('#download-postprocess-psd').click();
   const noDec=await readFile(await (await noDecPromise).path());

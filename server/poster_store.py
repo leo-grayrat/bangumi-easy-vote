@@ -7,7 +7,7 @@ from image_format import image_extension
 from local_store import read_json, write_json, write_bytes, revision, RevisionConflict, safe_name
 
 MODES = {"red","black","controversy","favorite","midseason-change","bgm-deviation"}
-POSTPROCESS_SLOTS = ("background","logo","decoration")
+POSTPROCESS_SLOTS = ("background","logo","decoration","decorationTopRight")
 MIME_TYPES = {".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",
               ".gif":"image/gif",".avif":"image/avif"}
 WRITE_LOCK = threading.Lock()

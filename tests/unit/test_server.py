@@ -350,14 +350,16 @@ class ServerTests(unittest.TestCase):
 
         bg = self.client.post("/api/poster/assets?filename=bg.png",data=png("navy"),content_type="image/png").json["asset"]
         logo = self.client.post("/api/poster/assets?filename=logo.png",data=png("green"),content_type="image/png").json["asset"]
+        tr_dec = self.client.post("/api/poster/assets?filename=leaf.png",data=png("yellow"),content_type="image/png").json["asset"]
         unused = self.client.post("/api/poster/assets?filename=unused.png",data=png("orange"),content_type="image/png").json["asset"]
 
         payload = {
             "version": 1,
-            "headerBackgroundColor": "#1d3557",
+            "headerBackgroundColor": "#4e6b8a",
             "background": {"asset": bg, "fit": "cover", "scale": 1, "x": 0, "y": 0, "opacity": 1},
-            "logo": {"asset": logo, "x": 28, "y": 1666, "width": 220, "opacity": 1},
-            "decoration": {"asset": None, "enabled": True, "scale": 1, "x": 0, "y": 0, "opacity": 1},
+            "logo": {"asset": logo, "x": 0, "y": 0, "width": 344, "opacity": 1, "clipToBrand": True},
+            "decoration": {"asset": None, "enabled": True, "scale": 1, "x": 18, "y": 1600, "opacity": 1, "shadow": True},
+            "decorationTopRight": {"asset": tr_dec, "enabled": True, "scale": 1, "x": 1110, "y": 8, "opacity": 1, "shadow": True},
             "footnotes": {
                 "red": {"usePreset": False, "customText": "自定义红榜脚注"},
                 "favorite": {"usePreset": True, "customText": ""},
@@ -379,6 +381,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":bad_mode,"revision":saved.json["revision"]}).status_code,400)
         missing_asset = {**payload, "decoration": {"asset": {"assetId": "f"*64+".png"}, "enabled": True}}
         self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":missing_asset,"revision":saved.json["revision"]}).status_code,400)
+        missing_tr_asset = {**payload, "decorationTopRight": {"asset": {"assetId": "e"*64+".png"}, "enabled": True}}
+        self.assertEqual(self.client.put("/api/poster/postprocess",json={"postprocess":missing_tr_asset,"revision":saved.json["revision"]}).status_code,400)
 
         # Missing visual index must not cause existing ranking images to be destroyed.
         poster_store.collect_unused_assets(self.root)
@@ -388,6 +392,7 @@ class ServerTests(unittest.TestCase):
         poster_store.collect_unused_assets(self.root)
         self.assertEqual(self.client.get("/api/poster/assets/"+bg["assetId"]).status_code,200)
         self.assertEqual(self.client.get("/api/poster/assets/"+logo["assetId"]).status_code,200)
+        self.assertEqual(self.client.get("/api/poster/assets/"+tr_dec["assetId"]).status_code,200)
         self.assertEqual(self.client.get("/api/poster/assets/"+unused["assetId"]).status_code,404)
 
     def test_stream_contract(self):
