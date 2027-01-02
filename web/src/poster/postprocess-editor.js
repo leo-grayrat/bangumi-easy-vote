@@ -19,20 +19,24 @@ import {
   DEFAULT_FOOTNOTE_STYLE,
   POSTPROCESS_DEFAULTS,
   createDefaultPostprocess,
+  extractHeaderColorSuggestions,
   formatThresholdNumber,
   normalizePosterPostprocess,
   resetModeFootnoteToPreset,
   resolveFootnoteText,
   serializePosterPostprocess,
   setModeFootnoteText,
+  suggestFootnoteStrokeColor,
 } from './postprocess-model.js';
 import {
   activePostprocessLayers,
   buildLayeredPsd,
   computeActiveDecorationBoxes,
+  computeBackgroundDrawRect,
   detectRankingCollisions,
   renderPostprocessPreview,
 } from './psd-export.js';
+import {buildZip} from './zip.js';
 
 const LAST_MODE_KEY = 'bangumi-easy-vote:poster-mode';
 const MAIN_RANKING_MODES = Object.freeze(['red', 'black', 'controversy', 'favorite', 'bgm-deviation']);
@@ -55,15 +59,24 @@ const ALIGN_LABELS = Object.freeze({
 });
 
 const elements = {
+  batchDialog: document.querySelector('#batch-export-dialog'),
+  batchIncludePsd: document.querySelector('#batch-include-psd'),
+  batchModeList: document.querySelector('#batch-export-mode-list'),
+  batchNote: document.querySelector('#batch-export-note'),
   bgFit: document.querySelector('#bg-fit'),
   bgFitLabel: document.querySelector('#bg-fit-label'),
   bgFileInput: document.querySelector('#bg-file-input'),
+  bgFramingBar: document.querySelector('#bg-framing-bar'),
   bgOpacity: document.querySelector('#bg-opacity'),
   bgOpacityValue: document.querySelector('#bg-opacity-value'),
+  bgResetPosition: document.querySelector('#bg-reset-position'),
   bgScale: document.querySelector('#bg-scale'),
   bgStatus: document.querySelector('#bg-status'),
   bgX: document.querySelector('#bg-x'),
   bgY: document.querySelector('#bg-y'),
+  bgZoomIn: document.querySelector('#bg-zoom-in'),
+  bgZoomOut: document.querySelector('#bg-zoom-out'),
+  cancelBatchExport: document.querySelector('#cancel-batch-export'),
   canvas: document.querySelector('#postprocess-canvas'),
   clearBg: document.querySelector('#clear-bg'),
   clearDecoration: document.querySelector('#clear-decoration'),
@@ -72,6 +85,7 @@ const elements = {
   collisionBadge: document.querySelector('#five-ranking-collision-badge'),
   collisionGrid: document.querySelector('#five-ranking-collision-grid'),
   collisionPanel: document.querySelector('#five-ranking-collision-panel'),
+  confirmBatchExport: document.querySelector('#confirm-batch-export'),
   decorationEnabled: document.querySelector('#decoration-enabled'),
   decorationFileInput: document.querySelector('#decoration-file-input'),
   decorationOpacity: document.querySelector('#decoration-opacity'),
@@ -90,6 +104,7 @@ const elements = {
   decorationTrY: document.querySelector('#decoration-tr-y'),
   decorationX: document.querySelector('#decoration-x'),
   decorationY: document.querySelector('#decoration-y'),
+  downloadBatchPng: document.querySelector('#download-postprocess-batch-png'),
   downloadPng: document.querySelector('#download-postprocess-png'),
   downloadPsd: document.querySelector('#download-postprocess-psd'),
   entryCount: document.querySelector('#postprocess-entry-count'),
@@ -108,6 +123,8 @@ const elements = {
   footnotePsFontLabel: document.querySelector('#footnote-ps-font-label'),
   footnoteRightX: document.querySelector('#footnote-right-x'),
   footnoteStateBadge: document.querySelector('#footnote-state-badge'),
+  footnoteStrokeAuto: document.querySelector('#footnote-stroke-auto'),
+  footnoteStrokeAutoDot: document.querySelector('#footnote-stroke-auto-dot'),
   footnoteStrokeColor: document.querySelector('#footnote-stroke-color'),
   footnoteStrokeEnabled: document.querySelector('#footnote-stroke-enabled'),
   footnoteStrokeHex: document.querySelector('#footnote-stroke-hex'),
@@ -115,6 +132,8 @@ const elements = {
   footnoteTracking: document.querySelector('#footnote-tracking'),
   headerBgColor: document.querySelector('#header-bg-color'),
   headerBgHex: document.querySelector('#header-bg-hex'),
+  headerBgSuggestions: document.querySelector('#header-bg-suggestions'),
+  headerBgSuggestionsWrap: document.querySelector('#header-bg-suggestions-wrap'),
   layerStack: document.querySelector('#psd-layer-stack'),
   loadError: document.querySelector('#load-error'),
   logoClipBrand: document.querySelector('#logo-clip-brand'),
@@ -153,6 +172,7 @@ const media = {
 const opaqueBoundsCache = new WeakMap();
 let collisionProjectsCache = null;
 let collisionTimer = null;
+let suggestionTimer = null;
 let currentMode = 'red';
 let currentRankingFromDisk = false;
 let project = normalizePosterWorkspace({mode: 'red'});
@@ -165,7 +185,13 @@ let savingPromise = null;
 let statusTimer = null;
 let switchingMode = false;
 let uploadingAsset = false;
+let batchExporting = false;
 let showSafeZones = false;
+let bgDragState = null;
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
 
 function modeLabel(mode) {
   if (mode === 'black') return '黑榜';
@@ -315,6 +341,75 @@ function assetStatusText(slot, emptyText) {
     return `已暂停显示：${name}（${dim}）`;
   }
   return `已载入：${name}（${dim}）`;
+}
+
+function sampleCurrentBackgroundImageData() {
+  if (!postprocess.background.asset || !media.backgroundImage) return null;
+  const iw = media.backgroundImage.naturalWidth || media.backgroundImage.width;
+  const ih = media.backgroundImage.naturalHeight || media.backgroundImage.height;
+  if (!iw || !ih) return null;
+  const sw = 240;
+  const sh = 360;
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = sw;
+  sampleCanvas.height = sh;
+  const ctx = sampleCanvas.getContext('2d');
+  if (!ctx) return null;
+  const rect = computeBackgroundDrawRect(postprocess.background, iw, ih, POSTER_LAYOUT.width, POSTER_LAYOUT.height);
+  const scaleX = sw / POSTER_LAYOUT.width;
+  const scaleY = sh / POSTER_LAYOUT.height;
+  ctx.drawImage(media.backgroundImage, rect.left * scaleX, rect.top * scaleY, rect.width * scaleX, rect.height * scaleY);
+  return ctx.getImageData(0, 0, sw, sh);
+}
+
+function refreshColorSuggestions() {
+  if (suggestionTimer !== null) {
+    window.clearTimeout(suggestionTimer);
+    suggestionTimer = null;
+  }
+  const imageData = sampleCurrentBackgroundImageData();
+  const colors = imageData ? extractHeaderColorSuggestions(imageData, {maxColors: 5}) : [];
+  elements.headerBgSuggestions.replaceChildren();
+  elements.headerBgSuggestionsWrap.hidden = colors.length === 0;
+  for (const hex of colors) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'postprocess-swatch-chip';
+    button.dataset.suggestedHex = hex;
+    button.dataset.hex = hex;
+    button.dataset.color = hex;
+    const dot = document.createElement('span');
+    dot.className = 'postprocess-swatch-dot';
+    dot.style.backgroundColor = hex;
+    const label = document.createElement('span');
+    label.textContent = hex.toUpperCase();
+    button.append(dot, label);
+    button.addEventListener('click', () => {
+      postprocess.headerBackgroundColor = hex;
+      elements.headerBgColor.value = hex;
+      elements.headerBgHex.value = hex;
+      renderNow();
+    });
+    elements.headerBgSuggestions.append(button);
+  }
+
+  if (imageData) {
+    const suggestedStroke = suggestFootnoteStrokeColor(imageData);
+    elements.footnoteStrokeAutoDot.style.backgroundColor = suggestedStroke;
+    elements.footnoteStrokeAutoDot.hidden = false;
+    elements.footnoteStrokeAuto.title = `推荐底栏柔彩描边：${suggestedStroke.toUpperCase()}`;
+  } else {
+    elements.footnoteStrokeAutoDot.hidden = true;
+    elements.footnoteStrokeAuto.removeAttribute('title');
+  }
+}
+
+function scheduleRefreshColorSuggestions(delay = 180) {
+  if (suggestionTimer !== null) window.clearTimeout(suggestionTimer);
+  suggestionTimer = window.setTimeout(() => {
+    suggestionTimer = null;
+    refreshColorSuggestions();
+  }, delay);
 }
 
 function getOpaqueImageBounds(image) {
@@ -470,7 +565,10 @@ function syncControls() {
   elements.headerBgColor.value = postprocess.headerBackgroundColor;
   elements.headerBgHex.value = postprocess.headerBackgroundColor;
 
+  const hasBg = Boolean(postprocess.background.asset && media.backgroundImage);
   elements.bgStatus.textContent = assetStatusText('background', '未上传背景（保持透明底层）');
+  elements.bgFramingBar.hidden = !hasBg;
+  elements.canvas.classList.toggle('is-bg-draggable', hasBg);
   elements.bgFit.value = postprocess.background.fit;
   elements.bgFitLabel.textContent = FIT_LABELS[postprocess.background.fit] || FIT_LABELS.cover;
   elements.bgScale.value = String(postprocess.background.scale);
@@ -604,6 +702,7 @@ async function uploadSlotImage(slot, file) {
     media[`${slot}Image`] = image;
     await persistPostprocess({silent: true});
     syncControls();
+    if (slot === 'background') refreshColorSuggestions();
     renderNow(false);
     setMessage(elements.outputMessage, '');
     setStatus('素材已更新', true);
@@ -617,6 +716,7 @@ function clearSlotImage(slot) {
   postprocess[slot].asset = null;
   media[`${slot}Image`] = null;
   syncControls();
+  if (slot === 'background') refreshColorSuggestions();
   renderNow(true);
   setStatus('已移除素材', true);
 }
@@ -654,8 +754,8 @@ async function switchMode(targetMode, {forceReload = false} = {}) {
   }
 }
 
-function safeExportFilename(suffix, extension) {
-  const base = (project.title || modeLabel(currentMode))
+function safeExportFilename(suffix, extension, targetProject = project, targetMode = currentMode) {
+  const base = (targetProject.title || modeLabel(targetMode))
     .replace(/[\\/:*?"<>|]/g, '-')
     .replace(/\s+/g, ' ')
     .trim()
@@ -671,12 +771,13 @@ function downloadBlob(blob, filename) {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-function exportLayeredPsd() {
+async function exportLayeredPsd() {
   try {
     setStatus('正在生成分层 PSD');
+    await flushPending().catch(() => {});
     const {bytes, psd} = buildLayeredPsd(project, postprocess, media);
     const blob = new Blob([bytes], {type: 'application/vnd.adobe.photoshop'});
     const filename = safeExportFilename('分层后处理', 'psd');
@@ -690,20 +791,267 @@ function exportLayeredPsd() {
   }
 }
 
-function exportCompositePng() {
+async function exportCompositePng() {
+  await flushPending().catch(() => {});
   const exportCanvas = document.createElement('canvas');
   exportCanvas.width = POSTER_LAYOUT.width;
   exportCanvas.height = POSTER_LAYOUT.height;
   renderPostprocessPreview(exportCanvas, project, postprocess, media, {showSafeZones: false});
-  exportCanvas.toBlob((blob) => {
-    if (!blob) {
-      setMessage(elements.outputMessage, '浏览器未能生成合成 PNG。', true);
+  const blob = await new Promise((resolve) => exportCanvas.toBlob(resolve, 'image/png'));
+  if (!blob) {
+    setMessage(elements.outputMessage, '浏览器未能生成合成 PNG。', true);
+    return;
+  }
+  const filename = safeExportFilename('合成预览', 'png');
+  downloadBlob(blob, filename);
+  setStatus('合成 PNG 已导出', true);
+}
+
+let batchSavedCache = new Map();
+let batchRefreshPromise = null;
+
+function preloadSavedModesCache() {
+  const promise = Promise.all(
+    POSTER_MODES.map(async (mode) => [mode, await loadPosterWorkspace(mode).catch(() => null)]),
+  ).then((entries) => {
+    const next = new Map();
+    for (const [mode, saved] of entries) {
+      if (saved) next.set(mode, saved);
+    }
+    batchSavedCache = next;
+    return next;
+  }).finally(() => {
+    if (batchRefreshPromise === promise) batchRefreshPromise = null;
+  });
+  batchRefreshPromise = promise;
+  return promise;
+}
+
+function renderBatchDialogOptions() {
+  elements.batchModeList.replaceChildren();
+  let savedCount = 0;
+  for (const mode of POSTER_MODES) {
+    const saved = batchSavedCache.get(mode) || null;
+    const isSaved = Boolean(saved);
+    if (isSaved) savedCount += 1;
+
+    const row = document.createElement('label');
+    row.className = `postprocess-batch-item${isSaved ? '' : ' postprocess-batch-item--disabled'}`;
+
+    const left = document.createElement('span');
+    left.className = 'postprocess-checkbox';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'batch-mode';
+    checkbox.value = mode;
+    const defaultChecked = isSaved && (MAIN_RANKING_MODES.includes(mode) || savedCount === 1);
+    checkbox.checked = defaultChecked;
+    checkbox.disabled = !isSaved;
+    const text = document.createElement('span');
+    text.textContent = modeLabel(mode);
+    left.append(checkbox, text);
+
+    const badge = document.createElement('span');
+    badge.className = `postprocess-badge${isSaved ? ' postprocess-badge--ok' : ''}`;
+    badge.textContent = isSaved ? (saved.title ? `已保存 · ${saved.title.slice(0, 14)}` : '已保存') : '未保存';
+    row.append(left, badge);
+    elements.batchModeList.append(row);
+  }
+
+  elements.confirmBatchExport.disabled = savedCount === 0;
+  elements.batchNote.textContent = savedCount > 0
+    ? `已检测到 ${savedCount} 张本地保存的榜单；默认勾选已保存主榜，将打包为单个 .zip 文件。`
+    : '尚未检测到已保存到本地的榜单存档，请先在「排行榜海报」页保存至少一张榜单。';
+}
+
+function openBatchExportDialog() {
+  if (batchExporting || switchingMode || uploadingAsset) {
+    setMessage(elements.outputMessage, '当前有其他任务正在进行，请稍候。', true);
+    return;
+  }
+  renderBatchDialogOptions();
+  elements.batchIncludePsd.checked = false;
+  if (!elements.batchDialog.open) {
+    elements.batchDialog.showModal();
+  }
+  void flushPending().catch(() => {});
+  void preloadSavedModesCache().then(() => {
+    if (elements.batchDialog.open) {
+      const checked = new Set(
+        [...elements.batchModeList.querySelectorAll('input[name="batch-mode"]:checked')].map((el) => el.value),
+      );
+      renderBatchDialogOptions();
+      if (checked.size) {
+        for (const cb of elements.batchModeList.querySelectorAll('input[name="batch-mode"]')) {
+          if (!cb.disabled) cb.checked = checked.has(cb.value);
+        }
+      }
+    }
+  }).catch(() => {});
+}
+
+async function executeBatchZipExport() {
+  if (batchExporting || switchingMode || uploadingAsset) return;
+  const selectedModes = [...elements.batchModeList.querySelectorAll('input[name="batch-mode"]:checked')]
+    .map((el) => validMode(el.value));
+  const includePsd = Boolean(elements.batchIncludePsd.checked);
+  if (elements.batchDialog.open) elements.batchDialog.close();
+
+  if (!selectedModes.length) {
+    setMessage(elements.outputMessage, '请至少勾选一张已保存的榜单。', true);
+    return;
+  }
+
+  batchExporting = true;
+  elements.workspace.inert = true;
+  try {
+    setStatus('正在打包整套榜单 ZIP');
+    await flushPending();
+    if (batchRefreshPromise) await batchRefreshPromise.catch(() => {});
+    const latestVisuals = (await loadPosterVisuals()).map(normalizePosterVisual);
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = POSTER_LAYOUT.width;
+    exportCanvas.height = POSTER_LAYOUT.height;
+    const zipEntries = [];
+    const exportedNames = [];
+    const degradedModes = [];
+    const skippedModes = [];
+
+    for (const mode of selectedModes) {
+      const saved = await loadPosterWorkspace(mode);
+      if (saved) batchSavedCache.set(mode, saved);
+      else batchSavedCache.delete(mode);
+      if (!saved) {
+        skippedModes.push({mode, reason: '本地存档已不存在'});
+        continue;
+      }
+      const workspace = normalizePosterWorkspace({...saved, mode});
+      const materialized = materializePosterProject(workspace, latestVisuals);
+      const rankingImages = new Map();
+      const missingItems = [];
+      for (const item of materialized.items) {
+        if (!item.imageAsset?.assetId) continue;
+        try {
+          rankingImages.set(item.id, await decodeAsset(item.imageAsset));
+        } catch {
+          missingItems.push(item.title || item.id);
+        }
+      }
+      const modeMedia = {...media, rankingImages};
+      renderPostprocessPreview(exportCanvas, materialized, postprocess, modeMedia, {showSafeZones: false});
+      const pngBlob = await new Promise((resolve) => exportCanvas.toBlob(resolve, 'image/png'));
+      if (!pngBlob) {
+        skippedModes.push({mode, reason: 'PNG 编码失败'});
+        continue;
+      }
+      if (missingItems.length) {
+        degradedModes.push({mode, items: missingItems});
+      }
+      const indexPrefix = String(exportedNames.length + 1).padStart(2, '0');
+      const pngName = `${indexPrefix}-${safeExportFilename('成品', 'png', materialized, mode)}`;
+      zipEntries.push({name: pngName, data: new Uint8Array(await pngBlob.arrayBuffer())});
+
+      if (includePsd) {
+        const {bytes} = buildLayeredPsd(materialized, postprocess, modeMedia);
+        const psdName = `${indexPrefix}-${safeExportFilename('分层后处理', 'psd', materialized, mode)}`;
+        zipEntries.push({name: psdName, data: bytes});
+      }
+      exportedNames.push(modeLabel(mode));
+    }
+
+    const skipSummary = skippedModes.length
+      ? `跳过 ${skippedModes.length} 张：${skippedModes.map((s) => `${modeLabel(s.mode)}（${s.reason}）`).join('、')}`
+      : '';
+    const degradedSummary = degradedModes.length
+      ? `降级警告：${degradedModes.map((d) => `${modeLabel(d.mode)}（${d.items.length} 项缺图已用占位图：${d.items.join('、')}）`).join('；')}`
+      : '';
+
+    if (!zipEntries.length) {
+      const detail = skipSummary ? `没有可导出的已保存榜单（${skipSummary}）。` : '没有可导出的已保存榜单。';
+      setMessage(elements.outputMessage, detail, true);
+      setStatus('无可导出榜单', true);
       return;
     }
-    const filename = safeExportFilename('合成预览', 'png');
-    downloadBlob(blob, filename);
-    setStatus('合成 PNG 已导出', true);
-  }, 'image/png');
+
+    const zipBytes = buildZip(zipEntries);
+    const zipBlob = new Blob([zipBytes], {type: 'application/zip'});
+    const zipFilename = includePsd ? '番组排行榜-整套成品与PSD.zip' : '番组排行榜-整套成品.zip';
+    downloadBlob(zipBlob, zipFilename);
+    const hasWarnings = degradedModes.length > 0 || skippedModes.length > 0;
+    const parts = [
+      `已打包导出 ${zipFilename}（包含 ${exportedNames.length} 张榜单：${exportedNames.join('、')}${includePsd ? '，含分层 PSD' : ''}）`,
+    ];
+    if (degradedSummary) parts.push(degradedSummary);
+    if (skipSummary) parts.push(skipSummary);
+    setMessage(elements.outputMessage, `${parts.join('；')}。`, hasWarnings);
+    setStatus(hasWarnings ? `已导出 ${exportedNames.length} 张（含警告）` : `已导出 ${exportedNames.length} 张 ZIP`, true);
+  } catch (error) {
+    setMessage(elements.outputMessage, `批量导出失败：${error.message}`, true);
+    setStatus('批量导出失败', true);
+  } finally {
+    batchExporting = false;
+    elements.workspace.inert = false;
+  }
+}
+
+function applyBackgroundScale(nextScale) {
+  const clamped = Number(clamp(nextScale, 0.1, 8).toFixed(2));
+  postprocess.background.scale = clamped;
+  elements.bgScale.value = String(clamped);
+  renderNow();
+  scheduleRefreshColorSuggestions();
+}
+
+function bindCanvasBackgroundFraming() {
+  elements.canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !postprocess.background.asset || !media.backgroundImage) return;
+    const rect = elements.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    event.preventDefault();
+    bgDragState = {
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startBgX: postprocess.background.x,
+      startBgY: postprocess.background.y,
+      scaleX: POSTER_LAYOUT.width / rect.width,
+      scaleY: POSTER_LAYOUT.height / rect.height,
+    };
+    elements.canvas.classList.add('is-bg-dragging');
+    try {
+      elements.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic mouse events in headless browsers may not require pointer capture.
+    }
+  });
+
+  window.addEventListener('pointermove', (event) => {
+    if (!bgDragState) return;
+    const dx = Math.round((event.clientX - bgDragState.startClientX) * bgDragState.scaleX);
+    const dy = Math.round((event.clientY - bgDragState.startClientY) * bgDragState.scaleY);
+    postprocess.background.x = clamp(bgDragState.startBgX + dx, -20000, 20000);
+    postprocess.background.y = clamp(bgDragState.startBgY + dy, -20000, 20000);
+    elements.bgX.value = String(postprocess.background.x);
+    elements.bgY.value = String(postprocess.background.y);
+    renderNow();
+    scheduleRefreshColorSuggestions(220);
+  });
+
+  const finishDrag = () => {
+    if (!bgDragState) return;
+    bgDragState = null;
+    elements.canvas.classList.remove('is-bg-dragging');
+    scheduleRefreshColorSuggestions(120);
+  };
+  window.addEventListener('pointerup', finishDrag);
+  window.addEventListener('pointercancel', finishDrag);
+
+  elements.canvas.addEventListener('wheel', (event) => {
+    if (!postprocess.background.asset || !media.backgroundImage) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+    applyBackgroundScale(postprocess.background.scale * factor);
+  }, {passive: false});
 }
 
 function applyHexInput(raw, applyColor) {
@@ -761,29 +1109,43 @@ function bindControls() {
     }
   });
   elements.clearBg.addEventListener('click', () => clearSlotImage('background'));
+  elements.bgZoomIn.addEventListener('click', () => applyBackgroundScale(postprocess.background.scale * 1.15));
+  elements.bgZoomOut.addEventListener('click', () => applyBackgroundScale(postprocess.background.scale / 1.15));
+  elements.bgResetPosition.addEventListener('click', () => {
+    postprocess.background.scale = POSTPROCESS_DEFAULTS.background.scale;
+    postprocess.background.x = POSTPROCESS_DEFAULTS.background.x;
+    postprocess.background.y = POSTPROCESS_DEFAULTS.background.y;
+    syncControls();
+    renderNow();
+    scheduleRefreshColorSuggestions(100);
+  });
   elements.bgFit.addEventListener('change', () => {
     postprocess.background.fit = elements.bgFit.value;
     elements.bgFitLabel.textContent = FIT_LABELS[postprocess.background.fit] || FIT_LABELS.cover;
+    scheduleRefreshColorSuggestions(100);
     renderNow();
   });
   elements.bgScale.addEventListener('input', () => {
     const num = Number(elements.bgScale.value);
     if (Number.isFinite(num) && num > 0) {
-      postprocess.background.scale = Math.min(6, Math.max(0.1, num));
+      postprocess.background.scale = clamp(num, 0.1, 8);
+      scheduleRefreshColorSuggestions();
       renderNow();
     }
   });
   elements.bgX.addEventListener('input', () => {
     const num = Number(elements.bgX.value);
     if (Number.isFinite(num)) {
-      postprocess.background.x = Math.round(num);
+      postprocess.background.x = clamp(Math.round(num), -20000, 20000);
+      scheduleRefreshColorSuggestions();
       renderNow();
     }
   });
   elements.bgY.addEventListener('input', () => {
     const num = Number(elements.bgY.value);
     if (Number.isFinite(num)) {
-      postprocess.background.y = Math.round(num);
+      postprocess.background.y = clamp(Math.round(num), -20000, 20000);
+      scheduleRefreshColorSuggestions();
       renderNow();
     }
   });
@@ -792,6 +1154,7 @@ function bindControls() {
     elements.bgOpacityValue.textContent = `${Math.round(postprocess.background.opacity * 100)}%`;
     renderNow();
   });
+  bindCanvasBackgroundFraming();
 
   // Logo layer controls
   elements.logoFileInput.addEventListener('change', async () => {
@@ -1022,6 +1385,14 @@ function bindControls() {
       renderNow();
     }
   });
+  elements.footnoteStrokeAuto.addEventListener('click', () => {
+    const imageData = sampleCurrentBackgroundImageData();
+    const suggested = suggestFootnoteStrokeColor(imageData);
+    postprocess.footnoteStyle.strokeEnabled = true;
+    postprocess.footnoteStyle.strokeColor = suggested;
+    syncControls();
+    renderNow();
+  });
   elements.footnoteFontSize.addEventListener('input', () => {
     const num = Number(elements.footnoteFontSize.value);
     if (Number.isFinite(num) && num >= 10) {
@@ -1091,8 +1462,13 @@ function bindControls() {
     void renderCollisionPreviews({forceReload: true}).catch(() => {});
   });
 
-  elements.downloadPsd.addEventListener('click', exportLayeredPsd);
-  elements.downloadPng.addEventListener('click', exportCompositePng);
+  elements.downloadPsd.addEventListener('click', () => { void exportLayeredPsd(); });
+  elements.downloadPng.addEventListener('click', () => { void exportCompositePng(); });
+  elements.downloadBatchPng.addEventListener('click', () => { openBatchExportDialog(); });
+  elements.confirmBatchExport.addEventListener('click', () => { void executeBatchZipExport(); });
+  elements.cancelBatchExport.addEventListener('click', () => {
+    if (elements.batchDialog.open) elements.batchDialog.close();
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -1132,10 +1508,14 @@ async function init() {
     postprocess = savedPostprocess ? normalizePosterPostprocess(savedPostprocess) : createDefaultPostprocess();
     const missingPackSlots = await restorePostprocessImages();
     const initialMode = readLastMode();
-    const missingVisuals = await loadRankingForMode(initialMode);
+    const [missingVisuals] = await Promise.all([
+      loadRankingForMode(initialMode),
+      preloadSavedModesCache(),
+    ]);
     persistenceReady = true;
 
     syncControls();
+    refreshColorSuggestions();
     renderNow(false);
     elements.workspace.hidden = false;
     elements.loadError.hidden = true;

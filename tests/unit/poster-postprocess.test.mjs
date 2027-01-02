@@ -5,13 +5,16 @@ import {favoriteTrendState} from '../../web/src/poster/model.js';
 import {
   DEFAULT_FOOTNOTE_STYLE,
   createDefaultPostprocess,
+  extractHeaderColorSuggestions,
   normalizePosterPostprocess,
   presetFootnoteForProject,
   resetModeFootnoteToPreset,
   resolveFootnoteText,
   serializePosterPostprocess,
   setModeFootnoteText,
+  suggestFootnoteStrokeColor,
 } from '../../web/src/poster/postprocess-model.js';
+import {buildZip, crc32} from '../../web/src/poster/zip.js';
 import {
   PSD_LAYER_NAMES,
   SAFE_ZONE_RECTS,
@@ -510,4 +513,67 @@ test('postprocess persistence tracks revisions across consecutive saves', async 
   assert.equal(calls.length, 2);
   assert.equal(calls[0][1].revision, null);
   assert.equal(calls[1][1].revision, 'rev-1');
+});
+
+function hexContrastWithWhite(hex) {
+  const rgb = [hex.slice(1, 3), hex.slice(3, 5), hex.slice(5, 7)].map((v) => Number.parseInt(v, 16) / 255);
+  const lin = rgb.map((s) => (s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4));
+  const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  return 1.05 / (lum + 0.05);
+}
+
+function hexDistance(a, b) {
+  const pa = [a.slice(1, 3), a.slice(3, 5), a.slice(5, 7)].map((v) => Number.parseInt(v, 16));
+  const pb = [b.slice(1, 3), b.slice(3, 5), b.slice(5, 7)].map((v) => Number.parseInt(v, 16));
+  return Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+}
+
+test('header color suggestions avoid muddy yellow-brown and brand pink while working on misty low-saturation scenes', () => {
+  // Multi-color trap image containing muddy ochre (#B86F3A, #B87A3C), brand pink (#FF6671), and clean steel blue.
+  const trapCanvas = createMockCanvas(240, 360);
+  const tctx = trapCanvas.getContext('2d');
+  tctx.fillStyle = '#b86f3a';
+  tctx.fillRect(0, 0, 80, 360);
+  tctx.fillStyle = '#ff6671';
+  tctx.fillRect(80, 0, 80, 360);
+  tctx.fillStyle = '#3b6c94';
+  tctx.fillRect(160, 0, 80, 360);
+  const trapColors = extractHeaderColorSuggestions(tctx.getImageData(0, 0, 240, 360));
+  assert.ok(trapColors.length >= 4 && trapColors.length <= 6, JSON.stringify(trapColors));
+  for (const hex of trapColors) {
+    assert.ok(hexContrastWithWhite(hex) >= 4.0, `${hex} failed contrast`);
+    assert.ok(hexDistance(hex, '#b86f3a') > 48, `${hex} too close to #b86f3a`);
+    assert.ok(hexDistance(hex, '#b87a3c') > 48, `${hex} too close to #b87a3c`);
+    assert.ok(hexDistance(hex, '#ff6671') > 78, `${hex} clashes with #ff6671`);
+  }
+
+  // Low-saturation misty blue landscape still yields 4-6 distinct high-contrast swatches + footer stroke suggestion.
+  const mistCanvas = createMockCanvas(240, 360);
+  const mctx = mistCanvas.getContext('2d');
+  mctx.fillStyle = '#c8d4de';
+  mctx.fillRect(0, 0, 240, 360);
+  const mistData = mctx.getImageData(0, 0, 240, 360);
+  const mistColors = extractHeaderColorSuggestions(mistData);
+  assert.ok(mistColors.length >= 4 && mistColors.length <= 6, JSON.stringify(mistColors));
+  assert.equal(new Set(mistColors).size, mistColors.length);
+  for (const hex of mistColors) {
+    assert.ok(hexContrastWithWhite(hex) >= 4.0, `${hex} failed contrast`);
+  }
+  assert.match(suggestFootnoteStrokeColor(mistData), /^#[0-9a-f]{6}$/);
+
+  // Expanded background translation [-20000, 20000] and zoom [0.1, 8] are preserved.
+  const wide = normalizePosterPostprocess({background: {x: -15000, y: 12000, scale: 7.5}});
+  assert.deepEqual({x: wide.background.x, y: wide.background.y, scale: wide.background.scale}, {x: -15000, y: 12000, scale: 7.5});
+});
+
+test('buildZip packs UTF-8 named entries with valid store headers and CRC-32', () => {
+  const payload = new Uint8Array([1, 2, 3, 4, 5, 6]);
+  const archive = buildZip([{name: '01-红榜-成品.png', data: payload}]);
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  assert.equal(view.getUint32(0, true), 0x04034b50);
+  assert.equal(view.getUint16(6, true), 0x0800);
+  assert.equal(view.getUint32(14, true), crc32(payload));
+  assert.equal(view.getUint32(18, true), payload.length);
+  assert.equal(view.getUint32(archive.length - 22, true), 0x06054b50);
+  assert.equal(view.getUint16(archive.length - 12, true), 1);
 });
