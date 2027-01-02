@@ -10,22 +10,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Probe 1000101 with external CDN URLs, Bilibili/BGM URLs, data URI, and compress_img=True
+      - name: Test cdn.jsdmirror.com and real-size Data URI (WebP/JPEG) on WJX 1000101
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
+          python -m pip install -q pillow
           python - <<'PY'
           import base64
           import html
           import http.client
           import json
           import os
+          import random
           import re
-          import struct
           import time
           import urllib.parse
-          import zlib
           from html.parser import HTMLParser
+          from io import BytesIO
+          from PIL import Image, ImageDraw
 
           KEY = os.environ.get("WJX_API_KEY", "").strip()
           if not KEY:
@@ -75,30 +77,36 @@ jobs:
                               return int(raw)
               return None
 
-          def chunk(name, data):
-              return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-          w, h = 24, 24
-          pixels = b"".join(b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(w)) for _ in range(h))
-          png = (
-              b"\x89PNG\r\n\x1a\n"
-              + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-              + chunk(b"IDAT", zlib.compress(pixels))
-              + chunk(b"IEND", b"")
-          )
-          data_uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+          # Generate a realistic ~45KB 800x345 card image (WebP & JPEG)
+          rng = random.Random(42)
+          im = Image.new("RGB", (800, 345), (250, 250, 252))
+          draw = ImageDraw.Draw(im)
+          draw.rectangle([0, 0, 240, 345], fill=(35, 95, 190))
+          for i in range(60):
+              x0, y0 = rng.randint(10, 210), rng.randint(10, 315)
+              draw.rectangle([x0, y0, x0 + 25, y0 + 25], fill=(rng.randint(50, 240), rng.randint(80, 240), rng.randint(120, 255)))
+          draw.rectangle([240, 0, 800, 80], fill=(45, 48, 56))
+          for r in range(100, 320, 24):
+              draw.rectangle([260, r, 760, r + 10], fill=(180, 185, 195))
 
-          urls = [
-              ("Q1_jsDelivr", "https://cdn.jsdelivr.net/gh/github/explore@main/topics/python/python.png"),
-              ("Q2_BGM", "https://lain.bgm.tv/pic/cover/l/a1/ea/587454_1KdKJ.jpg"),
-              ("Q3_DataURI", data_uri),
-              ("Q4_BiliCDN", "https://i0.hdslb.com/bfs/new_dyn/03832cda2f180e905720698d4873d046512995925.jpg"),
-          ]
+          buf_webp, buf_jpg = BytesIO(), BytesIO()
+          im.save(buf_webp, format="WEBP", quality=80)
+          im.save(buf_jpg, format="JPEG", quality=82)
+          webp_uri = "data:image/webp;base64," + base64.b64encode(buf_webp.getvalue()).decode("ascii")
+          jpg_uri = "data:image/jpeg;base64," + base64.b64encode(buf_jpg.getvalue()).decode("ascii")
+          print(f"Prepared realistic card sizes: WebP URI={len(webp_uri)} chars, JPEG URI={len(jpg_uri)} chars")
 
           scores_11 = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
           titles_11 = ["不及格（5分）", "2", "3", "4", "5", "6", "7", "8", "9", "10", "超神作（10分）"]
 
+          cases = [
+              ("Q1_jsdmirror", "https://cdn.jsdmirror.com/gh/github/explore@main/topics/python/python.png"),
+              ("Q2_WebP_DataURI", webp_uri),
+              ("Q3_JPEG_DataURI", jpg_uri),
+          ]
+
           questions = []
-          for idx, (label, u) in enumerate(urls, 1):
+          for idx, (label, u) in enumerate(cases, 1):
               questions.append({
                   "q_index": idx,
                   "q_type": 3,
@@ -115,49 +123,41 @@ jobs:
               })
 
           ts = time.strftime("%H%M%S", time.gmtime())
-          title = f"EasyVote 1000101外链图床探测_{ts}"
+          title = f"EasyVote 国内图床与内嵌实测_{ts}"
           ok, created, err = call(
               "1000101",
               title=title,
               atype=1,
-              desc="测试1000101对外部图床URL与dataURI的处理",
+              desc="测试jsdmirror国内镜像与真实尺寸DataURI",
               questions=json.dumps(questions, ensure_ascii=False),
-              compress_img=True,
+              compress_img=False,
               publish=False,
           )
           if not ok:
-              raise SystemExit(f"1000101 failed: {err}")
-          vid = extract_vid(created)
-          print(f"[1000101] CREATE OK (vid_found={bool(vid)}) title={title}")
+              print("Combined failed; trying jsdmirror alone...")
+              ok_a, _, err_a = call("1000101", title=title+"_jsd", atype=1, desc="", questions=json.dumps([questions[0]], ensure_ascii=False), publish=False)
+              print("jsdmirror alone:", ok_a, err_a)
+              raise SystemExit(0)
 
+          vid = extract_vid(created)
+          print(f"[1000101] CREATE OK title={title} (vid_found={bool(vid)})")
           class ImgFinder(HTMLParser):
               def __init__(self):
                   super().__init__()
-                  self.imgs = []
+                  self.srcs = []
               def handle_starttag(self, tag, attrs):
                   if tag.lower() == "img":
-                      self.imgs.append(dict(attrs))
+                      self.srcs.append(dict(attrs).get("src"))
 
           if vid:
               ok2, det, err2 = call("1000001", vid=vid, nocache=1, get_questions=True, get_items=True)
-              if not ok2:
-                  raise SystemExit(f"readback failed: {err2}")
-              for q in det.get("questions") or []:
-                  if not isinstance(q, dict):
-                      continue
-                  raw_t = str(q.get("q_title") or "")
-                  label = raw_t.split("<br>")[0][:24]
-                  p = ImgFinder()
-                  p.feed(raw_t)
-                  hosts = []
-                  for attrs in p.imgs:
-                      src = attrs.get("src")
-                      if src is None:
-                          hosts.append("NO_SRC_ATTR")
-                      elif src.startswith("data:"):
-                          hosts.append(f"DATA_URI(len={len(src)})")
-                      else:
-                          parsed = urllib.parse.urlsplit(src)
-                          hosts.append(f"{parsed.scheme}://{parsed.hostname}{parsed.path[:30]}")
-                  print(f"  Q{q.get('q_index')} [{label}] img_tags={len(p.imgs)} srcs={hosts}")
+              if ok2 and isinstance(det, dict):
+                  for q, (label, orig_u) in zip(det.get("questions") or [], cases):
+                      raw_t = str(q.get("q_title") or "")
+                      p = ImgFinder()
+                      p.feed(raw_t)
+                      got = p.srcs[0] if p.srcs else None
+                      exact_match = (got == orig_u)
+                      got_len = len(got) if isinstance(got, str) else 0
+                      print(f"  {label}: exact_match={exact_match} orig_len={len(orig_u)} got_len={got_len} prefix={(got or '')[:45]}")
           PY
