@@ -1,0 +1,319 @@
+name: Create 2026Q1 WJX Survey Draft
+on:
+  push:
+    branches: [test/wjx-2026q1-vote]
+    paths: [.github/workflows/wjx-2026q1-create.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  create-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install WeasyPrint system libraries and CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 \
+            libffi-dev shared-mime-info fonts-noto-cjk
+          fc-cache -fv >/dev/null
+      - name: Install Python dependencies
+        run: |
+          python -m pip install -r server/requirements.txt
+      - name: Render 20 images, upload to WJX, create 1000101 draft, and verify readback
+        env:
+          WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
+          PYTHONUTF8: '1'
+        run: |
+          python - <<'PY'
+          import base64
+          import html
+          import json
+          import os
+          import re
+          import sys
+          import time
+          from html.parser import HTMLParser
+          from io import BytesIO
+          from pathlib import Path
+
+          import requests
+          from PIL import Image, ImageDraw
+
+          ROOT = Path.cwd()
+          sys.path.insert(0, str(ROOT / "server"))
+          import questionnaire_store as qstore
+          import wjx_client
+          from yuc.importer import import_events
+
+          SURVEY_TITLE = "2026年新番年度报告·1月新番评选"
+          SURVEY_DESC = (
+              "请为您看过的 2026 年 1 月新番打分（5.0～10.0，0.5 分一档），未观看的作品可留空跳过。"
+              "每五部作品后附一道选填主观评价题。"
+          )
+          YUC_URL = "https://yuc.wiki/202601/"
+          WORKS = [
+              {"id": "w01", "sid": 515759, "display": "葬送的芙莉莲 第二季", "yuc": "葬送的芙莉莲 第2期"},
+              {"id": "w02", "sid": 443831, "display": "Fate/strange Fake", "yuc": "Fate/strange Fake"},
+              {"id": "w03", "sid": 525565, "display": "相反的你和我", "yuc": "相反的你和我"},
+              {"id": "w04", "sid": 493016, "display": "异国日记", "yuc": "异国日记"},
+              {"id": "w05", "sid": 472741, "display": "咒术回战 死灭回游 前篇", "yuc": "咒术回战 第3期"},
+              {"id": "w06", "sid": 517057, "display": "【我推的孩子】 第三季", "yuc": "我推的孩子 第3期"},
+              {"id": "w07", "sid": 548818, "display": "金牌得主 第二季", "yuc": "金牌得主 第2期"},
+              {
+                  "id": "w08",
+                  "sid": 587454,
+                  "display": "我们不可能成为恋人！绝对不行。(※似乎可行？) 〜再次闪耀！〜",
+                  "yuc": None,
+                  "visual_url": "https://lain.bgm.tv/pic/cover/l/a1/ea/587454_1KdKJ.jpg",
+              },
+              {"id": "w09", "sid": 445905, "display": "判处勇者刑 惩罚勇者9004队刑务纪录", "yuc": "勇者处刑 惩罚勇者9004队服刑记录"},
+              {"id": "w10", "sid": 510753, "display": "靠死亡游戏混饭吃。", "yuc": "靠死亡游戏混饭吃"},
+              {"id": "w11", "sid": 544109, "display": "午夜的倾心旋律", "yuc": "午夜的倾心旋律"},
+              {"id": "w12", "sid": 486054, "display": "魔都精兵的奴隶 第二季", "yuc": "魔都精兵的奴隶 第2期"},
+              {"id": "w13", "sid": 443446, "display": "地狱乐 第二季", "yuc": "地狱乐 第2期"},
+              {"id": "w14", "sid": 498791, "display": "现在多闻君是哪一面!?", "yuc": "现在多闻君是哪一面"},
+              {"id": "w15", "sid": 486763, "display": "公主大人“拷问”的时间到了 第二季", "yuc": "公主大人 接下来是“拷问”时间 第2期"},
+              {"id": "w16", "sid": 562430, "display": "能帮我弄干净吗？", "yuc": "能帮我弄干净吗"},
+              {"id": "w17", "sid": 534674, "display": "魔术师库诺看得见一切", "yuc": "魔术师库诺能看见一切"},
+              {"id": "w18", "sid": 526979, "display": "地狱模式～喜欢挑战特殊成就的玩家在废设定的异世界成为无双～", "yuc": "地狱模式 喜欢速通游戏的玩家在废设定异世界无双"},
+              {"id": "w19", "sid": 554013, "display": "安逸领主的愉快领地防卫～以生产系魔术将无名小村打造成最强要塞都市～", "yuc": "安逸领主的愉快领地防卫"},
+              {"id": "w20", "sid": 443106, "display": "黄金神威 最终章", "yuc": "黄金神威 第5期"},
+          ]
+
+          token = wjx_client.credential(os.environ.get("WJX_API_KEY", ""))
+
+          # 0. Pre-flight check: avoid creating duplicate drafts with the exact same title
+          ok_list, existing_records, list_err = wjx_client.list_matching_draft_records(token, SURVEY_TITLE)
+          if not ok_list:
+              raise SystemExit(f"Preflight list failed: {list_err}")
+          if existing_records:
+              raise SystemExit(f"Draft titled '{SURVEY_TITLE}' already exists ({len(existing_records)} found). Aborting to avoid duplicates.")
+          print("Preflight OK: no duplicate draft found.")
+
+          # 1. Render 19 YUC 202601 info cards using EasyVote's real YUC importer
+          project_id = "2026q1-vote"
+          yuc_entries = [{"entryId": w["id"], "title": w["yuc"]} for w in WORKS if w["yuc"]]
+          asset_by_work = {}
+          print(f"Rendering {len(yuc_entries)} YUC 202601 info cards...")
+          for ev in import_events(ROOT, project_id, YUC_URL, yuc_entries):
+              if ev.get("type") == "catalog":
+                  print(f"  YUC catalog={ev['catalogSize']}, matched={ev['matchedCount']}/{ev['total']}")
+              elif ev.get("type") == "entry-result":
+                  res = ev["result"]
+                  eid = res["entryId"]
+                  if res.get("status") != "ok":
+                      raise SystemExit(f"YUC import failed for {eid}: {res}")
+                  asset_by_work[eid] = res["infoCard"]["assetId"]
+                  print(f"  YUC OK {eid}: {res['matchedTitle']} (card={res['infoCard']['width']}x{res['infoCard']['height']})")
+
+          # 2. Fetch Bangumi high-res visual cover for w08 (not in YUC 202601)
+          for w in WORKS:
+              if w["id"] not in asset_by_work:
+                  url = w["visual_url"]
+                  r = requests.get(
+                      url,
+                      headers={"User-Agent": "leo-grayrat/bangumi-easy-vote (https://github.com/leo-grayrat/bangumi-easy-vote)"},
+                      timeout=30,
+                  )
+                  r.raise_for_status()
+                  ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+                  saved = qstore.save_asset(ROOT, project_id, ctype, r.content)
+                  asset_by_work[w["id"]] = saved["assetId"]
+                  print(f"  VISUAL OK {w['id']}: {w['display']} ({saved['width']}x{saved['height']}, {ctype})")
+
+          if len(asset_by_work) != 20:
+              raise SystemExit(f"Expected 20 assets, got {len(asset_by_work)}")
+
+          # 3. Export contact sheet for visual verification artifact
+          out_dir = ROOT / "validation-results"
+          out_dir.mkdir(parents=True, exist_ok=True)
+          cell_w, cell_h = 420, 260
+          sheet = Image.new("RGB", (cell_w * 4, cell_h * 5), (245, 245, 245))
+          draw = ImageDraw.Draw(sheet)
+          prepared_images = {}
+          for idx, w in enumerate(WORKS, 1):
+              aid = asset_by_work[w["id"]]
+              q_stub = {"assetId": aid, "ordinal": idx, "animeTitle": w["display"], "entryId": w["id"]}
+              fname, fbytes = wjx_client.prepare_upload_image(ROOT, project_id, q_stub)
+              prepared_images[w["id"]] = (fname, fbytes)
+              with Image.open(BytesIO(fbytes)) as im:
+                  im = im.convert("RGB")
+                  im.thumbnail((cell_w - 16, cell_h - 32), Image.Resampling.LANCZOS)
+                  col = (idx - 1) % 4
+                  row = (idx - 1) // 4
+                  x0 = col * cell_w + (cell_w - im.width) // 2
+                  y0 = row * cell_h + 24 + (cell_h - 32 - im.height) // 2
+                  sheet.paste(im, (x0, y0))
+                  draw.text((col * cell_w + 8, row * cell_h + 6), f"#{idx:02d} {w['id']} ({len(fbytes)//1024}KB)", fill=(20, 20, 20))
+          sheet.save(out_dir / "contact-sheet-2026q1.png", format="PNG")
+          # Also save individual images for spot-checking if needed
+          for idx, w in enumerate(WORKS, 1):
+              fname, fbytes = prepared_images[w["id"]]
+              (out_dir / fname).write_bytes(fbytes)
+          print("Saved contact sheet to validation-results/contact-sheet-2026q1.png")
+
+          # 4. Upload all 20 images sequentially to WJX via 1000104
+          uploaded_urls = {}
+          for idx, w in enumerate(WORKS, 1):
+              fname, fbytes = prepared_images[w["id"]]
+              encoded = base64.b64encode(fbytes).decode("ascii")
+              ok_up, up_data, up_err = wjx_client.post_wjx_action(
+                  wjx_client.ACTION_UPLOAD_FILE,
+                  token,
+                  {"file_name": fname, "file": encoded},
+                  timeout=wjx_client.UPLOAD_TIMEOUT,
+                  retries=1,
+              )
+              if not ok_up:
+                  raise SystemExit(f"Upload failed for #{idx} {w['id']}: {up_err}")
+              url = wjx_client.extract_uploaded_image_url(up_data)
+              if not url:
+                  raise SystemExit(f"No valid WJX image URL returned for #{idx} {w['id']}")
+              uploaded_urls[w["id"]] = url
+              print(f"  UPLOAD OK [{idx:02d}/20] {w['id']} ({len(fbytes)//1024} KB)")
+              time.sleep(0.2)
+
+          # 5. Build exact 25-question structured payload for Action 1000101
+          SCORES_11 = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
+          TITLES_11 = ["不及格（5分）", "2", "3", "4", "5", "6", "7", "8", "9", "10", "超神作（10分）"]
+
+          questions = []
+          expected_meta = []
+
+          # Q1: CN (required fill-in)
+          questions.append({
+              "q_index": 1,
+              "q_type": 5,
+              "q_subtype": 5,
+              "q_title": "请填写您的 CN",
+              "is_requir": True,
+          })
+          expected_meta.append({"kind": "cn", "q_index": 1, "title": "请填写您的 CN", "is_requir": True})
+
+          q_idx = 2
+          for group_i in range(4):
+              group_works = WORKS[group_i * 5 : (group_i + 1) * 5]
+              for w in group_works:
+                  prompt = f"请为《{w['display']}》评分"
+                  img_url = uploaded_urls[w["id"]]
+                  q_title = wjx_client.build_question_html_title(prompt, img_url)
+                  questions.append({
+                      "q_index": q_idx,
+                      "q_type": 3,
+                      "q_subtype": 302,
+                      "q_title": q_title,
+                      "is_requir": False,
+                      "style": 6,
+                      "has_value": True,
+                      "vector_level": 11,
+                      "items": [
+                          {"q_index": q_idx, "item_index": i, "item_title": t, "item_score": sc}
+                          for i, (t, sc) in enumerate(zip(TITLES_11, SCORES_11), 1)
+                      ],
+                  })
+                  expected_meta.append({
+                      "kind": "scale",
+                      "q_index": q_idx,
+                      "wid": w["id"],
+                      "prompt": prompt,
+                      "img_url": img_url,
+                      "is_requir": False,
+                  })
+                  q_idx += 1
+
+              sp_title = f"SP{group_i + 1}. 你对这五部动画的有什么想评价的？"
+              questions.append({
+                  "q_index": q_idx,
+                  "q_type": 5,
+                  "q_subtype": 5,
+                  "q_title": sp_title,
+                  "is_requir": False,
+              })
+              expected_meta.append({"kind": "sp", "q_index": q_idx, "title": sp_title, "is_requir": False})
+              q_idx += 1
+
+          assert len(questions) == 25, f"Expected 25 questions, got {len(questions)}"
+
+          # 6. Create unpublished draft via Action 1000101
+          ok_create, created_data, create_err = wjx_client.post_wjx_action(
+              "1000101",
+              token,
+              {
+                  "title": SURVEY_TITLE,
+                  "atype": 1,
+                  "desc": SURVEY_DESC,
+                  "questions": json.dumps(questions, ensure_ascii=False),
+                  "publish": False,
+              },
+              timeout=wjx_client.CREATE_TIMEOUT,
+              retries=0,
+          )
+          if not ok_create:
+              raise SystemExit(f"1000101 create failed: {create_err}")
+
+          vid = wjx_client._extract_numeric_vid(created_data)
+          if not vid:
+              ok_l2, after_recs, _ = wjx_client.list_matching_draft_records(token, SURVEY_TITLE)
+              if ok_l2 and after_recs:
+                  vid = sorted(after_recs)[-1]
+          if not vid:
+              raise SystemExit("Draft created but vid could not be resolved.")
+          print(f"CREATE OK via 1000101: title='{SURVEY_TITLE}', total_questions=25 (vid resolved, hidden in public log)")
+
+          # 7. Strict Readback Verification via 1000001 (nocache=1)
+          ok_rb, detail, rb_err = wjx_client.post_wjx_action(
+              wjx_client.ACTION_GET_SURVEY,
+              token,
+              {"vid": vid, "nocache": 1, "get_questions": True, "get_items": True, "get_exts": True},
+              timeout=wjx_client.QUERY_TIMEOUT,
+              retries=1,
+          )
+          if not ok_rb or not isinstance(detail, dict):
+              raise SystemExit(f"Readback failed: {rb_err}")
+
+          assert str(detail.get("status")) == "0", f"Unexpected status: {detail.get('status')}"
+          assert str(detail.get("title") or "").strip() == SURVEY_TITLE, f"Title mismatch: {detail.get('title')}"
+          actual_qs = [q for q in (detail.get("questions") or []) if isinstance(q, dict) and q.get("q_type") not in (1, 2)]
+          assert len(actual_qs) == 25, f"Question count mismatch: {len(actual_qs)}"
+
+          class ImgFinder(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.srcs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "img":
+                      self.srcs.append(dict(attrs).get("src", ""))
+
+          for exp, act in zip(expected_meta, actual_qs):
+              qi = exp["q_index"]
+              assert act.get("q_index") == qi, f"Q{qi} index mismatch: {act.get('q_index')}"
+              assert act.get("is_requir") is exp["is_requir"], f"Q{qi} is_requir mismatch: {act.get('is_requir')}"
+              if exp["kind"] in ("cn", "sp"):
+                  assert int(act.get("q_type")) == 5 and int(act.get("q_subtype")) == 5, f"Q{qi} fill-in type mismatch"
+                  assert str(act.get("q_title") or "").strip() == exp["title"], f"Q{qi} title mismatch"
+              else:
+                  assert int(act.get("q_type")) == 3 and int(act.get("q_subtype")) == 302, f"Q{qi} scale type mismatch"
+                  assert act.get("style") == 6, f"Q{qi} style mismatch: {act.get('style')}"
+                  assert act.get("vector_level") == 11, f"Q{qi} vector_level mismatch: {act.get('vector_level')}"
+                  items = act.get("items") or []
+                  assert [it.get("item_title") for it in items] == TITLES_11, f"Q{qi} item_titles mismatch"
+                  assert [float(it.get("item_score")) for it in items] == SCORES_11, f"Q{qi} item_scores mismatch"
+                  finder = ImgFinder()
+                  finder.feed(str(act.get("q_title") or ""))
+                  assert finder.srcs == [exp["img_url"]], f"Q{qi} image URL mismatch"
+          print("READBACK VERIFY 100% PASSED: 25/25 questions, 20/20 images, 20/20 style=6 5.0-10.0 decimal scales, 1 required CN, 4 optional SP!")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wjx-2026q1-images
+          path: validation-results/
+          retention-days: 7
