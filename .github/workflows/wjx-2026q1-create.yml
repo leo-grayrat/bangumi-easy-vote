@@ -111,8 +111,8 @@ jobs:
                   eid = res["entryId"]
                   if res.get("status") != "ok":
                       raise SystemExit(f"YUC import failed for {eid}: {res}")
-                  asset_by_work[eid] = res["infoCard"]["assetId"]
-                  print(f"  YUC OK {eid}: {res['matchedTitle']} (card={res['infoCard']['width']}x{res['infoCard']['height']})")
+                  asset_by_work[eid] = res["infoCard"]["id"]
+                  print(f"  YUC OK {eid}: {res['matchedTitle']} (card={res['infoCard']['id'][:12]})")
 
           # 2. Fetch Bangumi high-res visual cover for w08 (not in YUC 202601)
           for w in WORKS:
@@ -126,8 +126,8 @@ jobs:
                   r.raise_for_status()
                   ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
                   saved = qstore.save_asset(ROOT, project_id, ctype, r.content)
-                  asset_by_work[w["id"]] = saved["assetId"]
-                  print(f"  VISUAL OK {w['id']}: {w['display']} ({saved['width']}x{saved['height']}, {ctype})")
+                  asset_by_work[w["id"]] = saved["id"]
+                  print(f"  VISUAL OK {w['id']}: {w['display']} ({saved['id'][:12]}, {ctype})")
 
           if len(asset_by_work) != 20:
               raise SystemExit(f"Expected 20 assets, got {len(asset_by_work)}")
