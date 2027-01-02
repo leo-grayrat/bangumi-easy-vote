@@ -20,11 +20,14 @@ import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './renderer.js';
 import {createTmdbPicker} from './tmdb-picker.js';
 import {
   cachePosterImage,
+  createPosterWorkspaceStore,
   loadPosterVisuals,
   loadPosterWorkspace,
   posterAssetUrl,
+  posterWorkspaceRevision,
   savePosterVisual,
   savePosterWorkspace,
+  syncPosterWorkspaceRevision,
 } from './persistence.js';
 
 const LAST_MODE_KEY = 'bangumi-easy-vote:poster-mode';
@@ -155,6 +158,8 @@ let selectingVisual = false;
 let persistenceReady = false;
 let switchingMode = false;
 let exporting = false;
+let exportingPromise = null;
+let projectEditVersion = 0;
 
 function modeLabel(mode) {
   if (mode === 'black') return '黑榜';
@@ -279,23 +284,46 @@ function serializableProjectObject() {
   return serializePosterWorkspace(project);
 }
 
-async function persistProjectState({silent = true, snapshotOverride = null} = {}) {
+async function persistProjectState({
+  silent = true,
+  snapshotOverride = null,
+  onCommitted = null,
+  onlyIfDirty = false,
+} = {}) {
   if (!persistenceReady) return;
-  const wasDirty = stateDirty;
-  stateDirty = true;
-  const snapshot = snapshotOverride || serializableProjectObject();
-  const request = savePosterWorkspace(snapshot.mode,snapshot);
-  stateSaving = request;
+  if (!snapshotOverride && exportingPromise) {
+    await exportingPromise.catch(() => {});
+    if (onlyIfDirty && !stateDirty) return;
+  }
+  const previous = stateSaving;
+  const transaction = (async () => {
+    if (previous) {
+      await previous.catch(() => {});
+    }
+    if (onlyIfDirty && !stateDirty) return;
+    const startEditVersion = projectEditVersion;
+    const wasDirty = stateDirty;
+    stateDirty = true;
+    const snapshot = snapshotOverride || serializableProjectObject();
+    try {
+      await savePosterWorkspace(snapshot.mode, snapshot);
+      if (onCommitted) onCommitted();
+      if (projectEditVersion === startEditVersion
+          && JSON.stringify(snapshot) === JSON.stringify(serializableProjectObject())) {
+        stateDirty = false;
+      }
+      if (!silent) setStatus('已保存到本地', true);
+    } catch (error) {
+      if (snapshotOverride && projectEditVersion === startEditVersion) stateDirty = wasDirty;
+      if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
+      throw error;
+    }
+  })();
+  stateSaving = transaction;
   try {
-    await request;
-    if (!snapshotOverride && stateSaving === request && JSON.stringify(snapshot) === JSON.stringify(serializableProjectObject())) stateDirty = false;
-    if (!silent) setStatus('已保存到本地', true);
-  } catch (error) {
-    if (snapshotOverride) stateDirty = wasDirty;
-    if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
-    throw error;
+    await transaction;
   } finally {
-    if (stateSaving === request) stateSaving = null;
+    if (stateSaving === transaction) stateSaving = null;
   }
 }
 
@@ -316,11 +344,12 @@ function persistVisualPlans() {
 
 function scheduleProjectSave(delay = 180) {
   if (!persistenceReady) return;
+  projectEditVersion += 1;
   stateDirty = true;
   if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
   stateSaveTimer = window.setTimeout(() => {
     stateSaveTimer = null;
-    persistProjectState().catch(error=>setMessage(elements.outputMessage,`本地海报保存失败：${error.message}`,true));
+    persistProjectState({onlyIfDirty: true}).catch(error=>setMessage(elements.outputMessage,`本地海报保存失败：${error.message}`,true));
   }, delay);
 }
 
@@ -336,12 +365,13 @@ function scheduleVisualSave(visual,delay = 180) {
 async function flushPending(allowSelection = false) {
   if (!persistenceReady) return;
   if (selectingVisual && !allowSelection) throw new Error('图片正在保存，请完成后再切换页面。');
+  if (exportingPromise) await exportingPromise.catch(() => {});
   if (visualSaveTimer !== null) window.clearTimeout(visualSaveTimer);
   if (stateSaveTimer !== null) window.clearTimeout(stateSaveTimer);
   visualSaveTimer = stateSaveTimer = null;
   await persistVisualPlans();
   if (stateSaving) await stateSaving;
-  if (stateDirty) await persistProjectState();
+  if (stateDirty) await persistProjectState({onlyIfDirty: true});
 }
 
 function renderNow(save = true) {
@@ -923,6 +953,7 @@ function openCrop(item) {
 async function applyProject(raw, message = '') {
   clearImageResources();
   project = normalizePosterWorkspace(raw);
+  projectEditVersion += 1;
   stateDirty = false;
   selectedItemId = displayRows()[0]?.item.id || project.items[0]?.id || '';
   cropItemId = '';
@@ -1012,8 +1043,8 @@ async function importProjectFile(file) {
   }
 }
 
-function safeFilename(extension) {
-  const base = project.title.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
+function safeFilename(extension, title = project.title) {
+  const base = String(title ?? '').replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
   return `${base || '排行榜海报'}.${extension}`;
 }
 
@@ -1067,47 +1098,71 @@ async function downloadPng() {
   if (exporting || switchingMode || selectingVisual) return;
   setExporting(true);
   setStatus('正在保存并导出 PNG…');
-  try {
-    if (visualSaveTimer !== null) {
-      window.clearTimeout(visualSaveTimer);
-      visualSaveTimer = null;
-    }
-    if (stateSaveTimer !== null) {
-      window.clearTimeout(stateSaveTimer);
-      stateSaveTimer = null;
-    }
-    if (persistenceReady) {
-      await persistVisualPlans();
-      if (stateSaving) {
-        await stateSaving;
+  const exportRun = (async () => {
+    try {
+      if (visualSaveTimer !== null) {
+        window.clearTimeout(visualSaveTimer);
+        visualSaveTimer = null;
       }
-    }
-    const nextLastExported = createExportSnapshot(project);
-    if (persistenceReady) {
-      const candidateWorkspace = serializePosterWorkspace({...project, lastExported: nextLastExported});
-      await persistProjectState({silent: true, snapshotOverride: candidateWorkspace});
-      project.lastExported = nextLastExported;
-      if (JSON.stringify(candidateWorkspace) === JSON.stringify(serializableProjectObject())) {
-        stateDirty = false;
+      if (stateSaveTimer !== null) {
+        window.clearTimeout(stateSaveTimer);
+        stateSaveTimer = null;
       }
-    } else {
-      project.lastExported = nextLastExported;
-    }
-    renderNow(false);
-    const blob = await canvasToPngBlob(elements.canvas);
-    if (!blob) {
-      setMessage(elements.outputMessage, '浏览器未能生成 PNG。', true);
+      if (persistenceReady) {
+        await persistVisualPlans();
+        if (stateSaving) {
+          await stateSaving;
+        }
+      }
+      const frozenWorkspace = serializePosterWorkspace(project);
+      const nextLastExported = createExportSnapshot(frozenWorkspace);
+      const candidateWorkspace = serializePosterWorkspace({...frozenWorkspace, lastExported: nextLastExported});
+      const candidateVisuals = visualPlans.map((visual) => normalizePosterVisual(visual));
+      const candidateMaterialized = materializePosterProject(candidateWorkspace, candidateVisuals);
+      const candidateImages = new Map(resources.images);
+      const filename = safeFilename('png', candidateWorkspace.title);
+
+      if (document.fonts?.ready) await document.fonts.ready;
+      const offscreen = document.createElement('canvas');
+      offscreen.width = POSTER_LAYOUT.width;
+      offscreen.height = POSTER_LAYOUT.height;
+      renderPoster(offscreen, candidateMaterialized, {trendIcons: resources.trendIcons, images: candidateImages});
+      const blob = await canvasToPngBlob(offscreen);
+      if (!blob || blob.size === 0) {
+        setMessage(elements.outputMessage, '浏览器未能生成 PNG。', true);
+        setStatus('PNG 导出失败', true);
+        return;
+      }
+
+      if (persistenceReady) {
+        await persistProjectState({
+          silent: true,
+          snapshotOverride: candidateWorkspace,
+          onCommitted: () => {
+            project.lastExported = nextLastExported;
+            syncExportStatus();
+          },
+        });
+      } else {
+        project.lastExported = nextLastExported;
+        syncExportStatus();
+      }
+
+      downloadBlob(blob, filename);
+      setMessage(elements.outputMessage, '');
+      setStatus('PNG 已导出并同步存档', true);
+    } catch (error) {
+      setMessage(elements.outputMessage, `PNG 导出失败，本地存档未同步：${error.message}`, true);
       setStatus('PNG 导出失败', true);
-      return;
+    } finally {
+      setExporting(false);
     }
-    downloadBlob(blob, safeFilename('png'));
-    setMessage(elements.outputMessage, '');
-    setStatus('PNG 已导出并同步存档', true);
-  } catch (error) {
-    setMessage(elements.outputMessage, `PNG 导出失败，本地存档未同步：${error.message}`, true);
-    setStatus('PNG 导出失败', true);
+  })();
+  exportingPromise = exportRun;
+  try {
+    await exportRun;
   } finally {
-    setExporting(false);
+    if (exportingPromise === exportRun) exportingPromise = null;
   }
 }
 
@@ -1133,52 +1188,102 @@ async function downloadArchiveZip() {
     if (persistenceReady) {
       await flushPending();
     }
-    const visuals = (await loadPosterVisuals()).map(normalizePosterVisual);
-    visualPlans = visuals;
-    const visualById = new Map(visuals.map((visual) => [visual.visualId, visual]));
-    const savedWorkspaces = [];
-    for (const mode of POSTER_MODES) {
-      const raw = await loadPosterWorkspace(mode);
-      if (!raw || !Array.isArray(raw.items) || raw.items.length === 0) continue;
-      savedWorkspaces.push(normalizePosterWorkspace(raw));
-    }
-    if (!savedWorkspaces.length) {
-      setMessage(elements.outputMessage, '当前没有已保存且包含条目的榜单可打包。', true);
-      setStatus('没有可打包的榜单', true);
-      return;
-    }
-    if (document.fonts?.ready) await document.fonts.ready;
+    const exportRun = (async () => {
+      const startEditVersion = projectEditVersion;
+      const visuals = (await loadPosterVisuals()).map(normalizePosterVisual);
+      visualPlans = visuals;
+      const visualById = new Map(visuals.map((visual) => [visual.visualId, visual]));
+      const archiveStore = createPosterWorkspaceStore();
+      const currentModeRevisionBeforeArchive = posterWorkspaceRevision(project.mode);
+      const savedWorkspaces = [];
+      for (const mode of POSTER_MODES) {
+        const raw = await archiveStore.load(mode);
+        if (!raw || !Array.isArray(raw.items) || raw.items.length === 0) continue;
+        savedWorkspaces.push({
+          workspace: normalizePosterWorkspace(raw),
+          loadedRevision: archiveStore.revision(mode),
+        });
+      }
+      if (!savedWorkspaces.length) {
+        setMessage(elements.outputMessage, '当前没有已保存且包含条目的榜单可打包。', true);
+        setStatus('没有可打包的榜单', true);
+        return;
+      }
+      if (document.fonts?.ready) await document.fonts.ready;
 
-    const exportedAt = new Date().toISOString();
-    const zipEntries = [];
-    const offscreen = document.createElement('canvas');
-    offscreen.width = POSTER_LAYOUT.width;
-    offscreen.height = POSTER_LAYOUT.height;
+      const exportedAt = new Date().toISOString();
+      const zipEntries = [];
+      const staged = [];
+      const offscreen = document.createElement('canvas');
+      offscreen.width = POSTER_LAYOUT.width;
+      offscreen.height = POSTER_LAYOUT.height;
 
-    for (const workspace of savedWorkspaces) {
-      const snapshot = createExportSnapshot(workspace, exportedAt);
-      const updatedWorkspace = serializePosterWorkspace({...workspace, lastExported: snapshot});
-      await savePosterWorkspace(workspace.mode, updatedWorkspace);
-      if (workspace.mode === project.mode) {
-        project.lastExported = snapshot;
+      for (const {workspace, loadedRevision} of savedWorkspaces) {
+        const snapshot = createExportSnapshot(workspace, exportedAt);
+        const updatedWorkspace = serializePosterWorkspace({...workspace, lastExported: snapshot});
+        const materialized = materializePosterProject(updatedWorkspace, visuals);
+        const images = await loadImagesForProject(materialized, visualById);
+        renderPoster(offscreen, materialized, {trendIcons: resources.trendIcons, images});
+        const pngBlob = await canvasToPngBlob(offscreen);
+        if (!pngBlob || pngBlob.size === 0) {
+          throw new Error(`浏览器未能生成 ${modeLabel(workspace.mode)} 的 PNG。`);
+        }
+        const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+        const jsonText = serializePosterProject(materialized);
+        zipEntries.push({name: `${workspace.mode}.png`, data: pngBytes});
+        zipEntries.push({name: `${workspace.mode}.json`, data: jsonText});
+        staged.push({
+          mode: workspace.mode,
+          original: serializePosterWorkspace(workspace),
+          updated: updatedWorkspace,
+          snapshot,
+          matchesEditor: workspace.mode === project.mode
+            && loadedRevision !== undefined
+            && loadedRevision === currentModeRevisionBeforeArchive,
+        });
+      }
+
+      const zipBytes = buildZip(zipEntries);
+
+      const committed = [];
+      try {
+        for (const item of staged) {
+          await archiveStore.save(item.mode, item.updated);
+          committed.push(item);
+        }
+      } catch (error) {
+        for (const item of committed.reverse()) {
+          try {
+            await archiveStore.save(item.mode, item.original);
+          } catch {
+            // Best-effort rollback of already-written modes.
+          }
+        }
+        throw error;
+      }
+
+      const currentItem = staged.find((item) => item.matchesEditor && item.mode === project.mode);
+      if (currentItem) {
+        syncPosterWorkspaceRevision(currentItem.mode, archiveStore.revision(currentItem.mode));
+        project.lastExported = currentItem.snapshot;
+        if (projectEditVersion === startEditVersion
+            && JSON.stringify(currentItem.updated) === JSON.stringify(serializableProjectObject())) {
+          stateDirty = false;
+        }
         syncExportStatus();
       }
-      const materialized = materializePosterProject(updatedWorkspace, visuals);
-      const images = await loadImagesForProject(materialized, visualById);
-      renderPoster(offscreen, materialized, {trendIcons: resources.trendIcons, images});
-      const pngBlob = await canvasToPngBlob(offscreen);
-      if (!pngBlob) throw new Error(`浏览器未能生成 ${modeLabel(workspace.mode)} 的 PNG。`);
-      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
-      const jsonText = serializePosterProject(materialized);
-      zipEntries.push({name: `${workspace.mode}.png`, data: pngBytes});
-      zipEntries.push({name: `${workspace.mode}.json`, data: jsonText});
-    }
 
-    const zipBytes = buildZip(zipEntries);
-    const dateStamp = exportedAt.slice(0, 10);
-    downloadBlob(new Blob([zipBytes], {type: 'application/zip'}), `poster-archive-${dateStamp}.zip`);
-    setMessage(elements.outputMessage, '');
-    setStatus(`已导出 ${savedWorkspaces.length} 套榜单归档包`, true);
+      const dateStamp = exportedAt.slice(0, 10);
+      downloadBlob(new Blob([zipBytes], {type: 'application/zip'}), `poster-archive-${dateStamp}.zip`);
+      setMessage(elements.outputMessage, '');
+      setStatus(`已导出 ${savedWorkspaces.length} 套榜单归档包`, true);
+    })();
+    exportingPromise = exportRun;
+    try {
+      await exportRun;
+    } finally {
+      if (exportingPromise === exportRun) exportingPromise = null;
+    }
   } catch (error) {
     setMessage(elements.outputMessage, `全套归档包导出失败：${error.message}`, true);
     setStatus('归档导出失败', true);

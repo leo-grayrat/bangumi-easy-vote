@@ -10,7 +10,9 @@ import {
   serializePosterWorkspace,
 } from '../../web/src/poster/model.js';
 import {
+  createPosterWorkspaceStore,
   loadPosterWorkspace,
+  posterWorkspaceRevision,
   savePosterWorkspace,
 } from '../../web/src/poster/persistence.js';
 
@@ -279,4 +281,49 @@ test('workspace persistence transmits lastExported on save and isolates rejected
   assert.equal(reloaded.title, '恢复后的编辑标题');
   assert.equal(reloaded.lastExported?.title, '10月新番争议度');
   assert.equal(reloaded.lastExported?.exportedAt, '2026-10-22T10:00:00.000Z');
+});
+
+test('createPosterWorkspaceStore keeps archive revisions isolated from shared workspaceRevisions', async () => {
+  let diskProject = {mode: 'red', title: '初始标题', items: []};
+  let diskRev = 'rev-1';
+  const putRevisions = [];
+
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'PUT') {
+      const body = JSON.parse(options.body);
+      putRevisions.push({title: body.project.title, revision: body.revision});
+      if (body.revision !== diskRev) {
+        return Response.json({error: 'revision conflict'}, {status: 409});
+      }
+      diskProject = body.project;
+      diskRev = `rev-${putRevisions.length + 1}`;
+      return Response.json({stored: true, revision: diskRev});
+    }
+    return Response.json({project: diskProject, revision: diskRev});
+  };
+
+  // Shared editor loads rev-1.
+  await loadPosterWorkspace('red', fetchImpl);
+  assert.equal(posterWorkspaceRevision('red'), 'rev-1');
+
+  // Another tab updates disk to rev-2.
+  diskProject = {mode: 'red', title: '另一标签页新标题', items: []};
+  diskRev = 'rev-2';
+
+  // Archive store loads and saves rev-2 -> rev-3 using its own revision map.
+  const archiveStore = createPosterWorkspaceStore(fetchImpl);
+  const loaded = await archiveStore.load('red');
+  assert.equal(loaded.title, '另一标签页新标题');
+  assert.equal(archiveStore.revision('red'), 'rev-2');
+  assert.equal(posterWorkspaceRevision('red'), 'rev-1', 'archive load must not mutate shared workspaceRevisions');
+
+  await archiveStore.save('red', {...loaded, lastExported: {title: loaded.title, exportedAt: '2026-10-22T12:00:00.000Z'}});
+  assert.equal(posterWorkspaceRevision('red'), 'rev-1', 'archive save must not mutate shared workspaceRevisions');
+
+  // Stale shared editor trying to save still sends rev-1 and gets rejected with 409.
+  await assert.rejects(
+    savePosterWorkspace('red', {mode: 'red', title: '旧标签页覆盖尝试', items: []}, fetchImpl),
+    /revision conflict/,
+  );
+  assert.equal(diskProject.title, '另一标签页新标题');
 });

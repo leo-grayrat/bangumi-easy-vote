@@ -18,8 +18,45 @@ const workspaceRevisions = new Map();
 const visualRevisions = new Map();
 const save = createRevisionedSaver();
 
-function saveJson(url,key,value,revisions,fetchImpl) {
-  return save(url,key,value,value.mode ?? value.visualId,revisions,fetchImpl);
+function saveJson(url, key, value, revisions, fetchImpl, saver = save) {
+  return saver(url, key, value, value.mode ?? value.visualId, revisions, fetchImpl);
+}
+
+async function fetchPosterWorkspaceRecord(mode, fetchImpl = globalThis.fetch) {
+  const body = await responseJson(await fetchImpl('/api/poster/state?mode=' + encodeURIComponent(mode), {cache: 'no-store'}));
+  if (body.project !== null && (!body.project || body.project.mode !== mode || !Array.isArray(body.project.items))) {
+    throw new Error('海报存档响应格式无效。');
+  }
+  if (body.project === null ? body.revision !== null : typeof body.revision !== 'string') {
+    throw new Error('海报存档版本格式无效。');
+  }
+  return body;
+}
+
+export function createPosterWorkspaceStore(fetchImpl = globalThis.fetch) {
+  const revisions = new Map();
+  const storeSave = createRevisionedSaver();
+  return {
+    async load(mode, overrideFetch = fetchImpl) {
+      const body = await fetchPosterWorkspaceRecord(mode, overrideFetch);
+      revisions.set(mode, body.revision);
+      return body.project;
+    },
+    save(mode, project, overrideFetch = fetchImpl) {
+      return saveJson('/api/poster/state?mode=' + encodeURIComponent(mode), 'project', project, revisions, overrideFetch, storeSave);
+    },
+    revision(mode) {
+      return revisions.get(mode);
+    },
+  };
+}
+
+export function posterWorkspaceRevision(mode) {
+  return workspaceRevisions.get(mode);
+}
+
+export function syncPosterWorkspaceRevision(mode, revision) {
+  workspaceRevisions.set(mode, revision);
 }
 
 export function posterAssetUrl(asset) {
@@ -37,13 +74,7 @@ export async function cachePosterImage(file, source = 'local', fetchImpl = globa
 }
 
 export async function loadPosterWorkspace(mode,fetchImpl=globalThis.fetch) {
-  const body = await responseJson(await fetchImpl('/api/poster/state?mode='+encodeURIComponent(mode),{cache:'no-store'}));
-  if (body.project !== null && (!body.project || body.project.mode !== mode || !Array.isArray(body.project.items))) {
-    throw new Error('海报存档响应格式无效。');
-  }
-  if (body.project === null ? body.revision !== null : typeof body.revision !== 'string') {
-    throw new Error('海报存档版本格式无效。');
-  }
+  const body = await fetchPosterWorkspaceRecord(mode, fetchImpl);
   workspaceRevisions.set(mode,body.revision);
   return body.project;
 }
