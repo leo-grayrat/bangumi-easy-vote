@@ -27,7 +27,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install -q -r server/requirements.txt
-      - name: Render real YUC card + visual cover and create Data URI quality comparison draft
+      - name: Create real YUC card Q2 (WebP) + Q3 (JPEG) Data URI draft via 1000101
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
           PYTHONUTF8: '1'
@@ -35,26 +35,68 @@ jobs:
           python - <<'PY'
           import base64
           import html
+          import http.client
           import json
           import os
+          import re
           import sys
           import time
           from html.parser import HTMLParser
           from io import BytesIO
           from pathlib import Path
-
-          import requests
           from PIL import Image
 
           ROOT = Path.cwd()
           sys.path.insert(0, str(ROOT / "server"))
           import questionnaire_store as qstore
-          import wjx_client
           from yuc.importer import import_events
 
-          token = wjx_client.credential(os.environ.get("WJX_API_KEY", ""))
+          KEY = os.environ.get("WJX_API_KEY", "").strip()
+          if not KEY:
+              raise SystemExit("WJX_API_KEY secret is empty.")
 
-          # 1. Render 1 real YUC 202601 info card (Frieren S2)
+          def call(action, **params):
+              conn = http.client.HTTPSConnection("www.wjx.cn", timeout=90)
+              try:
+                  conn.request(
+                      "POST",
+                      f"/openapi/default.aspx?action={action}",
+                      json.dumps({"action": action, **params}, ensure_ascii=False).encode("utf-8"),
+                      {"Authorization": "Bearer " + KEY, "Content-Type": "application/json"},
+                  )
+                  resp = conn.getresponse()
+                  raw = resp.read(4_000_000)
+                  if resp.status != 200:
+                      print(f"API {action}: HTTP {resp.status}")
+                      return False, None, f"HTTP {resp.status}"
+                  payload = json.loads(raw.decode("utf-8"))
+              except Exception as err:
+                  print(f"API {action}: {type(err).__name__}: {err}")
+                  return False, None, f"{type(err).__name__}: {err}"
+              finally:
+                  conn.close()
+              if not isinstance(payload, dict) or payload.get("result") is not True:
+                  msg = str(payload.get("errormsg", "") if isinstance(payload, dict) else "").replace(KEY, "[redacted]")
+                  print(f"API {action}: rejected | errormsg={msg[:200]}")
+                  return False, None, msg
+              return True, payload.get("data"), ""
+
+          def extract_vid(data):
+              def walk(v):
+                  yield v
+                  if isinstance(v, dict):
+                      for x in v.values(): yield from walk(x)
+                  elif isinstance(v, list):
+                      for x in v: yield from walk(x)
+              for row in walk(data):
+                  if isinstance(row, dict):
+                      for k in ("vid", "activity", "activityid", "activity_id", "id"):
+                          raw = str(row.get(k, "")).strip()
+                          if re.fullmatch(r"[1-9][0-9]*", raw):
+                              return int(raw)
+              return None
+
+          # Render real YUC 202601 info card (Frieren S2)
           project_id = "yuc-datauri-test"
           card_asset_id = None
           for ev in import_events(
@@ -70,17 +112,6 @@ jobs:
                   card_asset_id = res["infoCard"]["id"]
           card_path = qstore.asset_path(ROOT, project_id, card_asset_id)
           card_im = Image.open(card_path).convert("RGB")
-          print(f"Rendered real YUC card: {card_im.size}, raw PNG={card_path.stat().st_size//1024}KB")
-
-          # 2. Fetch real visual cover for #8 (Watanare)
-          r = requests.get(
-              "https://lain.bgm.tv/pic/cover/l/a1/ea/587454_1KdKJ.jpg",
-              headers={"User-Agent": "leo-grayrat/bangumi-easy-vote"},
-              timeout=30,
-          )
-          r.raise_for_status()
-          cover_im = Image.open(BytesIO(r.content)).convert("RGB")
-          print(f"Fetched real visual cover: {cover_im.size}, raw JPG={len(r.content)//1024}KB")
 
           def encode_data_uri(im, max_w, fmt, quality):
               cp = im.copy()
@@ -92,31 +123,28 @@ jobs:
               cp.save(buf, format=fmt, **save_kw)
               raw = buf.getvalue()
               mime = "image/webp" if fmt == "WEBP" else "image/jpeg"
-              uri = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
-              return cp.size, len(raw), uri
+              return cp.size, len(raw), f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
 
-          variants = [
-              ("Q1_真实YUC卡_WebP_960px", card_im, 960, "WEBP", 82),
-              ("Q2_真实YUC卡_WebP_800px", card_im, 800, "WEBP", 80),
-              ("Q3_真实YUC卡_JPEG_960px", card_im, 960, "JPEG", 82),
-              ("Q4_真实YUC卡_JPEG_800px", card_im, 800, "JPEG", 80),
-              ("Q5_真实视觉图_JPEG_600px", cover_im, 600, "JPEG", 82),
-          ]
+          s_webp, b_webp, uri_webp = encode_data_uri(card_im, 800, "WEBP", 80)
+          s_jpg, b_jpg, uri_jpg = encode_data_uri(card_im, 800, "JPEG", 80)
+          print(f"Real YUC card: WebP={s_webp} {b_webp//1024}KB ({len(uri_webp)} chars) | JPEG={s_jpg} {b_jpg//1024}KB ({len(uri_jpg)} chars)")
 
           SCORES_11 = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
           TITLES_11 = ["不及格（5分）", "2", "3", "4", "5", "6", "7", "8", "9", "10", "超神作（10分）"]
 
+          cases = [
+              ("Q1_jsdmirror对照", "https://cdn.jsdmirror.com/gh/github/explore@main/topics/python/python.png"),
+              (f"Q2_真实YUC卡_WebP_800px({b_webp//1024}KB)", uri_webp),
+              (f"Q3_真实YUC卡_JPEG_800px({b_jpg//1024}KB)", uri_jpg),
+          ]
+
           questions = []
-          expected_uris = []
-          for idx, (label, im, max_w, fmt, q) in enumerate(variants, 1):
-              size, raw_bytes, uri = encode_data_uri(im, max_w, fmt, q)
-              expected_uris.append((label, uri))
-              print(f"  {label}: size={size}, raw={raw_bytes//1024}KB, uri_chars={len(uri)}")
+          for idx, (label, src) in enumerate(cases, 1):
               questions.append({
                   "q_index": idx,
                   "q_type": 3,
                   "q_subtype": 302,
-                  "q_title": f'{label} ({size[0]}x{size[1]}, {raw_bytes//1024}KB)<br><img src="{html.escape(uri, quote=True)}">',
+                  "q_title": f'{label}<br><img src="{html.escape(src, quote=True)}">',
                   "is_requir": False,
                   "style": 6,
                   "has_value": True,
@@ -128,28 +156,22 @@ jobs:
               })
 
           ts = time.strftime("%H%M%S", time.gmtime())
-          title = f"EasyVote 真实YUC卡内嵌清晰度实测_{ts}"
+          title = f"EasyVote 真实YUC卡Q2Q3实测_{ts}"
           payload_json = json.dumps(questions, ensure_ascii=False)
-          print(f"Total questions JSON size: {len(payload_json.encode('utf-8'))//1024} KB")
+          print(f"Total JSON payload: {len(payload_json.encode('utf-8'))//1024} KB")
 
-          ok, created, err = wjx_client.post_wjx_action(
+          ok, created, err = call(
               "1000101",
-              token,
-              {
-                  "title": title,
-                  "atype": 1,
-                  "desc": "对比真实YUC资料卡与视觉图在不同尺寸/格式内嵌DataURI下的清晰度与加载效果",
-                  "questions": payload_json,
-                  "compress_img": False,
-                  "publish": False,
-              },
-              timeout=wjx_client.CREATE_TIMEOUT,
-              retries=0,
+              title=title,
+              atype=1,
+              desc="Q2/Q3为真实YUC资料卡（葬送的芙莉莲第2期）800px内嵌效果对比",
+              questions=payload_json,
+              compress_img=False,
+              publish=False,
           )
           if not ok:
-              raise SystemExit(f"1000101 create failed: {err}")
-
-          vid = wjx_client._extract_numeric_vid(created)
+              raise SystemExit(f"1000101 failed: {err}")
+          vid = extract_vid(created)
           print(f"CREATE OK title={title} (vid_found={bool(vid)})")
 
           class ImgFinder(HTMLParser):
@@ -161,18 +183,12 @@ jobs:
                       self.srcs.append(dict(attrs).get("src"))
 
           if vid:
-              ok2, det, err2 = wjx_client.post_wjx_action(
-                  wjx_client.ACTION_GET_SURVEY,
-                  token,
-                  {"vid": vid, "nocache": 1, "get_questions": True, "get_items": True},
-                  timeout=wjx_client.QUERY_TIMEOUT,
-                  retries=1,
-              )
+              ok2, det, err2 = call("1000001", vid=vid, nocache=1, get_questions=True, get_items=True)
               if not ok2 or not isinstance(det, dict):
                   raise SystemExit(f"Readback failed: {err2}")
-              for q, (label, orig_uri) in zip(det.get("questions") or [], expected_uris):
+              for q, (label, orig) in zip(det.get("questions") or [], cases):
                   p = ImgFinder()
                   p.feed(str(q.get("q_title") or ""))
                   got = p.srcs[0] if p.srcs else None
-                  print(f"  READBACK {label}: exact_match={got == orig_uri} orig_len={len(orig_uri)} got_len={len(got or '')}")
+                  print(f"  READBACK {label}: exact_match={got == orig} orig_len={len(orig)} got_len={len(got or '')}")
           PY
