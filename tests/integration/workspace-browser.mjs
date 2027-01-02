@@ -636,7 +636,8 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
       background:[bg.left,bg.top,bg.right,bg.bottom],backgroundWidth:bg.imageData.width,
       titleBar:pixel(ranking,400,20),footer:pixel(ranking,600,1720),
       logoTop:logo.top,logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
-      text:text.text?.text,font:text.text?.style?.font?.name,alignment:text.text?.paragraphStyle?.justification};
+      text:text.text?.text,font:text.text?.style?.font?.name,tracking:text.text?.style?.tracking,
+      alignment:text.text?.paragraphStyle?.justification,strokeSize:text.effects?.stroke?.[0]?.size?.value};
   },psdBytes.toString('base64'));
   assert.deepEqual(result.size,[1200,1800]);
   assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右下描述文案']);
@@ -648,8 +649,10 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
   assert.equal(result.logoAlpha,0);
   assert.equal(result.decAlpha,0);
   assert.equal(result.text,'社团喜爱榜独立脚注');
-  assert.equal(result.font,'MicrosoftYaHei');
-  assert.equal(result.alignment,'right');
+  assert.equal(result.font,'NotoSansSC-Bold');
+  assert.equal(result.tracking,100);
+  assert.equal(result.alignment,'left');
+  assert.equal(result.strokeSize,4);
 
   await page.locator('#clear-decoration').click();
   const noDecPromise=page.waitForEvent('download');

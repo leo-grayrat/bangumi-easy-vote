@@ -74,6 +74,11 @@
   max-width: 180px;
 }
 
+.postprocess-narrow-field {
+  flex: 0 1 88px;
+  max-width: 96px;
+}
+
 .postprocess-grid-three {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
