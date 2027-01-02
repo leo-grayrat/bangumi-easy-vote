@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Test Action 1000101 exact replication of style=6 decimal scale
+      - name: Probe 1000101 with external CDN URLs, Bilibili/BGM URLs, data URI, and compress_img=True
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
@@ -25,20 +25,14 @@ jobs:
           import time
           import urllib.parse
           import zlib
+          from html.parser import HTMLParser
 
           KEY = os.environ.get("WJX_API_KEY", "").strip()
           if not KEY:
               raise SystemExit("WJX_API_KEY secret is empty.")
 
-          def redact(text):
-              s = str(text or "")
-              if KEY:
-                  s = s.replace(KEY, "[redacted]")
-              s = re.sub(r"Bearer\s+\S+", "Bearer [redacted]", s, flags=re.I)
-              return " ".join(s.split())[:240]
-
           def call(action, **params):
-              conn = http.client.HTTPSConnection("www.wjx.cn", timeout=40)
+              conn = http.client.HTTPSConnection("www.wjx.cn", timeout=60)
               try:
                   conn.request(
                       "POST",
@@ -58,8 +52,8 @@ jobs:
               finally:
                   conn.close()
               if not isinstance(payload, dict) or payload.get("result") is not True:
-                  msg = redact(payload.get("errormsg", "") if isinstance(payload, dict) else "")
-                  print(f"API {action}: rejected | errormsg={msg}")
+                  msg = str(payload.get("errormsg", "") if isinstance(payload, dict) else "").replace(KEY, "[redacted]")
+                  print(f"API {action}: rejected | errormsg={msg[:200]}")
                   return False, None, msg
               return True, payload.get("data"), ""
 
@@ -81,10 +75,9 @@ jobs:
                               return int(raw)
               return None
 
-          # Upload tiny test PNG
           def chunk(name, data):
               return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-          w, h = 64, 40
+          w, h = 24, 24
           pixels = b"".join(b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(w)) for _ in range(h))
           png = (
               b"\x89PNG\r\n\x1a\n"
@@ -92,93 +85,79 @@ jobs:
               + chunk(b"IDAT", zlib.compress(pixels))
               + chunk(b"IEND", b"")
           )
-          ok_up, uploaded, _ = call("1000104", file_name="easyvote-rep101-20270102.png", file=base64.b64encode(png).decode("ascii"))
-          img_url = ""
-          if ok_up:
-              for val in values(uploaded):
-                  if isinstance(val, str) and val.startswith(("https://", "http://", "//")):
-                      img_url = urllib.parse.urlsplit(urllib.parse.urljoin("https://www.wjx.cn/", val.strip()))._replace(scheme="https").geturl()
-                      break
-          img_tag = f'<br><img src="{html.escape(img_url, quote=True)}">' if img_url else ""
+          data_uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+
+          urls = [
+              ("Q1_jsDelivr", "https://cdn.jsdelivr.net/gh/github/explore@main/topics/python/python.png"),
+              ("Q2_BGM", "https://lain.bgm.tv/pic/cover/l/a1/ea/587454_1KdKJ.jpg"),
+              ("Q3_DataURI", data_uri),
+              ("Q4_BiliCDN", "https://i0.hdslb.com/bfs/new_dyn/03832cda2f180e905720698d4873d046512995925.jpg"),
+          ]
 
           scores_11 = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
-          titles_11 = ["非常不满意"] + [str(i) for i in range(2, 11)] + ["非常满意"]
+          titles_11 = ["不及格（5分）", "2", "3", "4", "5", "6", "7", "8", "9", "10", "超神作（10分）"]
 
-          scores_10 = [5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
-          titles_10 = ["非常不满意"] + [str(i) for i in range(2, 10)] + ["非常满意"]
-
-          questions = [
-              {
-                  "q_index": 1,
+          questions = []
+          for idx, (label, u) in enumerate(urls, 1):
+              questions.append({
+                  "q_index": idx,
                   "q_type": 3,
                   "q_subtype": 302,
-                  "q_title": "Rep1 11级量表(5.0-10.0) style=6 选填+图" + img_tag,
+                  "q_title": f'{label}<br><img src="{html.escape(u, quote=True)}">',
                   "is_requir": False,
                   "style": 6,
                   "has_value": True,
                   "vector_level": 11,
                   "items": [
-                      {"q_index": 1, "item_index": idx, "item_title": t, "item_score": sc}
-                      for idx, (t, sc) in enumerate(zip(titles_11, scores_11), 1)
+                      {"q_index": idx, "item_index": i, "item_title": t, "item_score": sc}
+                      for i, (t, sc) in enumerate(zip(titles_11, scores_11), 1)
                   ],
-              },
-              {
-                  "q_index": 2,
-                  "q_type": 3,
-                  "q_subtype": 302,
-                  "q_title": "Rep2 10级量表(5.5-10.0) style=6 选填+图" + img_tag,
-                  "is_requir": False,
-                  "style": 6,
-                  "has_value": True,
-                  "vector_level": 10,
-                  "items": [
-                      {"q_index": 2, "item_index": idx, "item_title": t, "item_score": sc}
-                      for idx, (t, sc) in enumerate(zip(titles_10, scores_10), 1)
-                  ],
-              },
-              {
-                  "q_index": 3,
-                  "q_type": 3,
-                  "q_subtype": 302,
-                  "q_title": "Rep3 11级量表(5.0-10.0) 无style字段 选填",
-                  "is_requir": False,
-                  "items": [
-                      {"q_index": 3, "item_index": idx, "item_title": t, "item_score": sc}
-                      for idx, (t, sc) in enumerate(zip(titles_11, scores_11), 1)
-                  ],
-              },
-          ]
+              })
 
           ts = time.strftime("%H%M%S", time.gmtime())
-          title = f"EasyVote 1000101伪装量表复刻_{ts}"
+          title = f"EasyVote 1000101外链图床探测_{ts}"
           ok, created, err = call(
               "1000101",
               title=title,
               atype=1,
-              desc="1000101复刻style=6与小数item_score验证",
+              desc="测试1000101对外部图床URL与dataURI的处理",
               questions=json.dumps(questions, ensure_ascii=False),
+              compress_img=True,
               publish=False,
           )
           if not ok:
               raise SystemExit(f"1000101 failed: {err}")
           vid = extract_vid(created)
           print(f"[1000101] CREATE OK (vid_found={bool(vid)}) title={title}")
+
+          class ImgFinder(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.imgs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "img":
+                      self.imgs.append(dict(attrs))
+
           if vid:
-              ok2, det, err2 = call("1000001", vid=vid, nocache=1, get_questions=True, get_items=True, get_exts=True)
+              ok2, det, err2 = call("1000001", vid=vid, nocache=1, get_questions=True, get_items=True)
               if not ok2:
                   raise SystemExit(f"readback failed: {err2}")
-              print(f"READBACK status={det.get('status')} q_count={len(det.get('questions') or [])}")
               for q in det.get("questions") or []:
                   if not isinstance(q, dict):
                       continue
-                  qt_raw = str(q.get("q_title") or "")
-                  qt = qt_raw.split("<br>")[0][:50]
-                  meta = {k: q.get(k) for k in sorted(q.keys()) if k not in ("items", "q_title")}
-                  items = [
-                      {k: it.get(k) for k in ("item_index", "item_title", "item_score") if k in it}
-                      for it in (q.get("items") or [])
-                      if isinstance(it, dict)
-                  ]
-                  print(f"  Q{q.get('q_index')} [{qt}] img_ok={bool(img_url and img_url in qt_raw)} meta={json.dumps(meta, ensure_ascii=False)}")
-                  print(f"    items={json.dumps(items, ensure_ascii=False)}")
+                  raw_t = str(q.get("q_title") or "")
+                  label = raw_t.split("<br>")[0][:24]
+                  p = ImgFinder()
+                  p.feed(raw_t)
+                  hosts = []
+                  for attrs in p.imgs:
+                      src = attrs.get("src")
+                      if src is None:
+                          hosts.append("NO_SRC_ATTR")
+                      elif src.startswith("data:"):
+                          hosts.append(f"DATA_URI(len={len(src)})")
+                      else:
+                          parsed = urllib.parse.urlsplit(src)
+                          hosts.append(f"{parsed.scheme}://{parsed.hostname}{parsed.path[:30]}")
+                  print(f"  Q{q.get('q_index')} [{label}] img_tags={len(p.imgs)} srcs={hosts}")
           PY
