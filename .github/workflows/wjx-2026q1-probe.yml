@@ -10,16 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Test Action 1000109 in-place update on existing draft (questions vs surveydatajson)
+      - name: Test 1000109 allowBreakingChanges=true and check 1000105 on throwaway draft
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
           python - <<'PY'
+          import base64
           import html
           import http.client
           import json
           import os
           import re
+          import struct
+          import zlib
           from html.parser import HTMLParser
 
           KEY = os.environ.get("WJX_API_KEY", "").strip()
@@ -68,74 +71,75 @@ jobs:
                               return int(raw)
               return None
 
-          # Find our existing probe draft "EasyVote 国内图床与内嵌实测_122433"
+          # Pick throwaway draft "EasyVote 1000106小数分值语法探测_"
           ok, listing, _ = call("1000002", page_index=1, page_size=30, status=0)
           target_vid = None
+          target_title = None
           if ok:
               for row in walk(listing):
-                  if isinstance(row, dict) and str(row.get("title") or "").startswith("EasyVote 国内图床与内嵌实测"):
+                  if isinstance(row, dict) and str(row.get("title") or "").startswith("EasyVote 1000106小数分值语法探测"):
                       target_vid = extract_vid(row)
+                      target_title = row.get("title")
                       if target_vid:
                           break
           if not target_vid:
-              raise SystemExit("Target probe draft not found.")
-          print("Found existing probe draft (vid hidden).")
+              raise SystemExit("Throwaway draft not found.")
+          print("Targeting throwaway draft:", target_title)
 
-          # Test 1: Does 1000109 accept structured `questions` JSON (like 1000101)?
-          scores_11 = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
-          titles_11 = ["不及格（5分）", "2", "3", "4", "5", "6", "7", "8", "9", "10", "超神作（10分）"]
+          # Check if 1000105 exists
+          ok105, _, err105 = call("1000105", vid=target_vid)
+          print("Action 1000105 probe:", ok105, err105)
+
+          # Build tiny PNG data URI
+          def chunk(name, data):
+              return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+          pixels = b"".join(b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(16)) for _ in range(16))
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
+          data_uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
           jsd_url = "https://cdn.jsdmirror.com/gh/github/explore@main/topics/python/python.png"
-          structured_qs = [{
-              "q_index": 1,
-              "q_type": 3,
-              "q_subtype": 302,
-              "q_title": f'U1_1000109_structured<br><img src="{html.escape(jsd_url, quote=True)}">',
-              "is_requir": False,
-              "style": 6,
-              "has_value": True,
-              "vector_level": 11,
-              "items": [
-                  {"q_index": 1, "item_index": i, "item_title": t, "item_score": sc}
-                  for i, (t, sc) in enumerate(zip(titles_11, scores_11), 1)
-              ],
-          }]
 
-          ok_q, _, err_q = call(
+          rows = [
+              {"qtype": "问卷基础信息", "title": target_title, "atype": 1},
+              {
+                  "qtype": "量表题",
+                  "title": f'U1_1000109_jsdmirror<br><img src="{html.escape(jsd_url, quote=True)}">',
+                  "select": ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"],
+                  "requir": False,
+              },
+              {
+                  "qtype": "量表题",
+                  "title": f'U2_1000109_DataURI<br><img src="{html.escape(data_uri, quote=True)}">',
+                  "select": ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"],
+                  "requir": False,
+              },
+          ]
+          ok_u, _, err_u = call(
               "1000109",
               vid=target_vid,
-              title="EasyVote 国内图床与内嵌实测_122433",
-              desc="1000109原地更新探测",
-              questions=json.dumps(structured_qs, ensure_ascii=False),
+              title=target_title,
+              desc="1000109原位覆写验证",
+              surveydatajson="\n".join(json.dumps(r, ensure_ascii=False) for r in rows),
+              allowBreakingChanges=True,
               publish=False,
           )
-          print("Test1 (1000109 + questions JSON):", ok_q, err_q)
+          print("1000109 update result:", ok_u, err_u)
 
-          # Test 2: Try 1000109 with surveydatajson (JSONL)
-          if not ok_q:
-              rows = [
-                  {"qtype": "问卷基础信息", "title": "EasyVote 国内图床与内嵌实测_122433", "atype": 1},
-                  {
-                      "qtype": "量表题",
-                      "title": f'U2_1000109_jsonl<br><img src="{html.escape(jsd_url, quote=True)}">',
-                      "select": ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"],
-                      "requir": False,
-                  },
-              ]
-              ok_j, _, err_j = call(
-                  "1000109",
-                  vid=target_vid,
-                  title="EasyVote 国内图床与内嵌实测_122433",
-                  desc="1000109原地更新JSONL探测",
-                  surveydatajson="\n".join(json.dumps(r, ensure_ascii=False) for r in rows),
-                  publish=False,
-              )
-              print("Test2 (1000109 + surveydatajson):", ok_j, err_j)
+          class ImgFinder(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.imgs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "img":
+                      self.imgs.append(dict(attrs))
 
-          # Readback whatever succeeded
-          ok_rb, det, _ = call("1000001", vid=target_vid, nocache=1, get_questions=True, get_items=True)
-          if ok_rb and isinstance(det, dict):
-              for q in det.get("questions") or []:
-                  if isinstance(q, dict):
-                      qt = str(q.get("q_title") or "")
-                      print("  RB Q", q.get("q_index"), qt.split("<br>")[0][:30], "style=", q.get("style"), "is_requir=", q.get("is_requir"), "has_src=", ("src=" in qt), "scores=", [it.get("item_score") for it in (q.get("items") or [])[:3]])
+          if ok_u:
+              ok_rb, det, _ = call("1000001", vid=target_vid, nocache=1, get_questions=True, get_items=True)
+              if ok_rb and isinstance(det, dict):
+                  for q in det.get("questions") or []:
+                      if isinstance(q, dict):
+                          qt = str(q.get("q_title") or "")
+                          p = ImgFinder()
+                          p.feed(qt)
+                          srcs = [a.get("src", "NO_SRC")[:45] for a in p.imgs]
+                          print("  RB Q", q.get("q_index"), qt.split("<br>")[0][:24], "style=", q.get("style"), "is_requir=", q.get("is_requir"), "srcs=", srcs, "scores=", [it.get("item_score") for it in (q.get("items") or [])[:3]])
           PY
