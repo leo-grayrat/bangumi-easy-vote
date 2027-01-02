@@ -1,0 +1,247 @@
+name: WJX 2026Q1 half-step scale and optional probe
+on:
+  push:
+    branches: [test/wjx-2026q1-vote]
+    paths: [.github/workflows/wjx-2026q1-probe.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe WJX API for 5.0-10.0 0.5-step scale, optional flag, and image readback
+        env:
+          WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
+        run: |
+          python - <<'PY'
+          import base64
+          import html
+          import http.client
+          import json
+          import os
+          import re
+          import struct
+          import time
+          import urllib.parse
+          import zlib
+          from html.parser import HTMLParser
+
+          KEY = os.environ.get("WJX_API_KEY", "").strip()
+          if not KEY:
+              raise SystemExit("WJX_API_KEY secret is empty.")
+
+          def redact(text):
+              s = str(text or "")
+              if KEY:
+                  s = s.replace(KEY, "[redacted]")
+              s = re.sub(r"Bearer\s+\S+", "Bearer [redacted]", s, flags=re.I)
+              return " ".join(s.split())[:240]
+
+          def call(action, **params):
+              conn = http.client.HTTPSConnection("www.wjx.cn", timeout=40)
+              try:
+                  conn.request(
+                      "POST",
+                      f"/openapi/default.aspx?action={action}",
+                      json.dumps({"action": action, **params}, ensure_ascii=False).encode("utf-8"),
+                      {"Authorization": "Bearer " + KEY, "Content-Type": "application/json"},
+                  )
+                  resp = conn.getresponse()
+                  raw = resp.read(4_000_000)
+                  if resp.status != 200:
+                      print(f"API {action}: HTTP {resp.status}")
+                      return False, None, f"HTTP {resp.status}"
+                  payload = json.loads(raw.decode("utf-8"))
+              except Exception as err:
+                  print(f"API {action}: {type(err).__name__}")
+                  return False, None, type(err).__name__
+              finally:
+                  conn.close()
+              if not isinstance(payload, dict) or payload.get("result") is not True:
+                  msg = redact(payload.get("errormsg", "") if isinstance(payload, dict) else "")
+                  print(f"API {action}: rejected | errormsg={msg}")
+                  return False, None, msg
+              return True, payload.get("data"), ""
+
+          def values(v):
+              yield v
+              if isinstance(v, dict):
+                  for x in v.values():
+                      yield from values(x)
+              elif isinstance(v, list):
+                  for x in v:
+                      yield from values(x)
+
+          def extract_vid(data):
+              for row in values(data):
+                  if isinstance(row, dict):
+                      for k in ("vid", "activity", "activityid", "activity_id", "id"):
+                          raw = str(row.get(k, "")).strip()
+                          if re.fullmatch(r"[1-9][0-9]*", raw):
+                              return int(raw)
+              return None
+
+          # 1. Create a tiny valid PNG and upload via 1000104
+          def chunk(name, data):
+              return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+          w, h = 64, 40
+          pixels = b"".join(
+              b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(w))
+              for _ in range(h)
+          )
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(pixels))
+              + chunk(b"IEND", b"")
+          )
+          ok, uploaded, _ = call(
+              "1000104",
+              file_name="easyvote-probe-20270102.png",
+              file=base64.b64encode(png).decode("ascii"),
+          )
+          if not ok:
+              raise SystemExit("Image upload failed.")
+
+          img_url = None
+          for val in values(uploaded):
+              if isinstance(val, str) and val.startswith(("https://", "http://", "//")):
+                  addr = urllib.parse.urljoin("https://www.wjx.cn/", val.strip())
+                  parsed = urllib.parse.urlsplit(addr)
+                  if parsed.hostname and not parsed.username:
+                      img_url = parsed._replace(scheme="https").geturl()
+                      break
+          if not img_url:
+              raise SystemExit("Could not extract uploaded image URL.")
+          print("Image upload OK, host=", urllib.parse.urlsplit(img_url).hostname)
+
+          img_tag = '<br><img src="' + html.escape(img_url, quote=True) + '">'
+          half_steps = ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"]
+          int_steps = ["5", "6", "7", "8", "9", "10"]
+
+          cases = [
+              (
+                  "CaseA",
+                  {
+                      "qtype": "量表题",
+                      "title": "CaseA 量表 5.0-10.0(0.5档) 选填+图" + img_tag,
+                      "select": half_steps,
+                      "minvaluetext": "5.0 一般",
+                      "maxvaluetext": "10.0 神作",
+                      "requir": False,
+                  },
+              ),
+              (
+                  "CaseB",
+                  {
+                      "qtype": "量表题",
+                      "title": "CaseB 量表 5.0-10.0(0.5档) 必填",
+                      "select": half_steps,
+                      "minvaluetext": "5.0 一般",
+                      "maxvaluetext": "10.0 神作",
+                      "requir": True,
+                  },
+              ),
+              (
+                  "CaseC",
+                  {
+                      "qtype": "单选",
+                      "title": "CaseC 单选 5.0-10.0(0.5档) 选填+图" + img_tag,
+                      "select": half_steps,
+                      "requir": False,
+                  },
+              ),
+              (
+                  "CaseD",
+                  {
+                      "qtype": "量表题",
+                      "title": "CaseD 量表 整数5-10 选填",
+                      "select": int_steps,
+                      "minvaluetext": "5",
+                      "maxvaluetext": "10",
+                      "requir": False,
+                  },
+              ),
+          ]
+
+          class ImgFinder(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.srcs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "img":
+                      self.srcs.append(dict(attrs).get("src", ""))
+
+          def try_create_and_readback(label, q_rows):
+              ts = time.strftime("%H%M%S", time.gmtime())
+              title = f"EasyVote 5-10半档探测_{label}_{ts}"
+              rows = [{"qtype": "问卷基础信息", "title": title, "atype": 1}] + q_rows
+              jsonl = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
+              ok, created, err = call(
+                  "1000106",
+                  title=title,
+                  atype=1,
+                  desc="临时API能力探测草稿",
+                  publish=False,
+                  surveydatajson=jsonl,
+              )
+              if not ok:
+                  print(f"[{label}] CREATE FAILED: {err}")
+                  return False
+              vid = extract_vid(created)
+              if not vid:
+                  ok2, listing, _ = call("1000002", page_index=1, page_size=20, status=0)
+                  if ok2:
+                      for row in values(listing):
+                          if isinstance(row, dict) and row.get("title") == title:
+                              vid = extract_vid(row)
+                              if vid:
+                                  break
+              print(f"[{label}] CREATE OK (vid_found={bool(vid)})")
+              if not vid:
+                  return True
+              ok3, detail, err3 = call(
+                  "1000001",
+                  vid=vid,
+                  get_questions=True,
+                  get_items=True,
+                  get_exts=True,
+              )
+              if not ok3:
+                  print(f"[{label}] READBACK FAILED: {err3}")
+                  return False
+              print(f"[{label}] READBACK status={detail.get('status')} question_count={len(detail.get('questions') or [])}")
+              for q in detail.get("questions") or []:
+                  if not isinstance(q, dict):
+                      continue
+                  qt = str(q.get("q_title") or "")
+                  parser = ImgFinder()
+                  parser.feed(qt)
+                  safe_label = qt.split("<br>")[0][:40]
+                  img_match = (parser.srcs == [img_url]) if "图" in safe_label else (len(parser.srcs) == 0)
+                  items = q.get("items") or []
+                  item_summary = [
+                      {k: it.get(k) for k in ("item_title", "item_value", "item_index", "item_score") if k in it}
+                      for it in items
+                      if isinstance(it, dict)
+                  ]
+                  item_keys = sorted(items[0].keys()) if items and isinstance(items[0], dict) else []
+                  q_keys = sorted(k for k in q.keys() if k not in ("items", "q_title"))
+                  print(
+                      f"  Q{q.get('q_index')} [{safe_label}] | q_type={q.get('q_type')} q_subtype={q.get('q_subtype')} "
+                      f"is_requir={q.get('is_requir')} min={q.get('min_value_text')!r} max={q.get('max_value_text')!r} "
+                      f"img_ok={img_match} items_n={len(items)}"
+                  )
+                  print(f"    q_keys={q_keys}")
+                  print(f"    item_keys={item_keys}")
+                  print(f"    items={json.dumps(item_summary, ensure_ascii=False)}")
+              return True
+
+          # First try all 4 cases together in one draft
+          if not try_create_and_readback("ALL4", [row for _, row in cases]):
+              print("Combined draft rejected; isolating each case individually...")
+              for name, row in cases:
+                  try_create_and_readback(name, [row])
+          PY
