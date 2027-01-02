@@ -160,6 +160,62 @@
   border-top: 1px solid #e8e3e3;
 }
 
+.postprocess-suggestions {
+  display: grid;
+  gap: 6px;
+}
+
+.postprocess-swatch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.postprocess-swatch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid #d9d3d3;
+  border-radius: 999px;
+  background: #fff;
+  color: #3a3636;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  cursor: pointer;
+}
+
+.postprocess-swatch-chip:hover {
+  border-color: #4e6b8a;
+}
+
+.postprocess-swatch-dot {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  flex-shrink: 0;
+}
+
+.postprocess-stroke-auto-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.postprocess-bg-framing-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f7fa;
+  border: 1px solid #dde5ee;
+}
+
 .postprocess-preview-panel {
   height: auto;
   max-height: none;
@@ -182,6 +238,15 @@
   height: auto;
   max-width: 100%;
   max-height: 100%;
+}
+
+#postprocess-canvas.is-bg-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+#postprocess-canvas.is-bg-dragging {
+  cursor: grabbing;
 }
 
 .postprocess-collision-panel {
@@ -259,6 +324,58 @@
   height: auto;
   border-radius: 4px;
   background: #1d1d1d;
+}
+
+.postprocess-batch-dialog {
+  padding: 0;
+  border: 1px solid #d9d3d3;
+  border-radius: 14px;
+  max-width: 460px;
+  width: calc(100vw - 32px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+}
+
+.postprocess-batch-dialog::backdrop {
+  background: rgba(15, 20, 28, 0.48);
+}
+
+.postprocess-batch-dialog__content {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+.postprocess-batch-list {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e8e3e3;
+  border-radius: 10px;
+  background: #fbfbfb;
+}
+
+.postprocess-batch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: #2f2c2c;
+}
+
+.postprocess-batch-item--disabled {
+  color: #8f8a8a;
+}
+
+.postprocess-batch-psd-option {
+  padding-top: 2px;
+}
+
+.postprocess-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 @media (max-width: 980px) {

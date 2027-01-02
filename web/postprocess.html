@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="为排行榜海报组合背景、Logo、前景装饰与脚注，并导出可编辑分层 PSD。" />
+    <meta name="description" content="为排行榜海报组合背景、Logo、前景装饰与脚注，并导出可编辑分层 PSD 或整套成品 ZIP。" />
     <title>番组海报后处理工作台</title>
     <link rel="stylesheet" href="css/bangumi-components.css" />
     <link rel="stylesheet" href="css/common.css" />
@@ -61,7 +61,7 @@
             <div class="section-heading">
               <div>
                 <h2 id="postprocess-pack-heading">共享包装风格</h2>
-                <p class="poster-section-note">标题栏背景色、背景、Logo 与前景装饰在整套榜单之间共享；切换榜单时自动复用。</p>
+                <p class="poster-section-note">标题栏背景色、背景、Logo 与对角前景装饰在整套榜单之间共享；切换榜单时自动复用。</p>
               </div>
             </div>
 
@@ -82,6 +82,10 @@
                   </span>
                 </label>
               </div>
+              <div class="postprocess-suggestions" id="header-bg-suggestions-wrap" hidden>
+                <span class="poster-section-note">根据当前背景推荐（避开脏灰与品牌粉撞色，满足白字可读对比度）：</span>
+                <div class="postprocess-swatch-list" id="header-bg-suggestions"></div>
+              </div>
             </div>
 
             <div class="postprocess-card">
@@ -94,6 +98,14 @@
                   <label class="bgm-button bgm-button--secondary bgm-button--color-blue poster-file-button postprocess-compact-btn" for="bg-file-input">选择背景图</label>
                   <input id="bg-file-input" class="poster-hidden-file" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.avif" />
                   <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="clear-bg" type="button">移除</button>
+                </div>
+              </div>
+              <div class="postprocess-bg-framing-bar" id="bg-framing-bar" hidden>
+                <span class="poster-section-note">在右侧预览画布上拖拽平移、滚轮缩放即可直接裁取风景一角</span>
+                <div class="postprocess-inline-actions">
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="bg-zoom-out" type="button">缩小</button>
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="bg-zoom-in" type="button">放大</button>
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="bg-reset-position" type="button">重置位置</button>
                 </div>
               </div>
               <details class="postprocess-advanced">
@@ -117,19 +129,19 @@
                 <label class="field" for="bg-scale">
                   <span class="field__label">缩放</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="bg-scale" type="number" min="0.1" max="6" step="0.05" value="1" />
+                    <input class="bgm-input" id="bg-scale" type="number" min="0.1" max="8" step="0.05" value="1" />
                   </span>
                 </label>
                 <label class="field" for="bg-x">
                   <span class="field__label">水平偏移 X</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="bg-x" type="number" min="-2400" max="2400" step="1" value="0" />
+                    <input class="bgm-input" id="bg-x" type="number" min="-20000" max="20000" step="1" value="0" />
                   </span>
                 </label>
                 <label class="field" for="bg-y">
                   <span class="field__label">垂直偏移 Y</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="bg-y" type="number" min="-2400" max="2400" step="1" value="0" />
+                    <input class="bgm-input" id="bg-y" type="number" min="-20000" max="20000" step="1" value="0" />
                   </span>
                 </label>
               </div>
@@ -358,6 +370,10 @@
                       <input class="bgm-input" id="footnote-stroke-width" type="number" min="0" max="12" step="1" value="4" />
                     </span>
                   </label>
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn postprocess-stroke-auto-btn" id="footnote-stroke-auto" type="button">
+                    <span class="postprocess-swatch-dot" id="footnote-stroke-auto-dot" hidden></span>
+                    <span>取底栏柔彩</span>
+                  </button>
                 </div>
 
                 <div class="postprocess-grid-four">
@@ -449,6 +465,7 @@
             <div class="poster-export-actions">
               <button class="bgm-button bgm-button--primary" id="download-postprocess-psd" type="button">导出分层 PSD</button>
               <button class="bgm-button bgm-button--secondary bgm-button--color-blue" id="download-postprocess-png" type="button">导出合成 PNG</button>
+              <button class="bgm-button bgm-button--secondary" id="download-postprocess-batch-png" type="button">批量导出整套榜单（ZIP）</button>
             </div>
             <small class="field-message" id="postprocess-output-message" aria-live="polite"></small>
 
@@ -469,6 +486,26 @@
         </aside>
       </div>
     </main>
+
+    <dialog class="postprocess-batch-dialog" id="batch-export-dialog" aria-labelledby="batch-export-title">
+      <div class="postprocess-batch-dialog__content">
+        <div class="section-heading">
+          <div>
+            <h2 id="batch-export-title">批量导出整套榜单（ZIP）</h2>
+            <p class="poster-section-note" id="batch-export-note">默认勾选已在本地保存的主榜并跳过未保存空榜；将打包为单个 .zip 文件避免多下载拦截。</p>
+          </div>
+        </div>
+        <div class="postprocess-batch-list" id="batch-export-mode-list"></div>
+        <label class="postprocess-checkbox postprocess-batch-psd-option">
+          <input id="batch-include-psd" type="checkbox" />
+          <span>同时在 ZIP 中打包每张榜单的可编辑分层 PSD</span>
+        </label>
+        <div class="postprocess-batch-actions">
+          <button class="bgm-button bgm-button--primary" id="confirm-batch-export" type="button">开始打包导出 ZIP</button>
+          <button class="bgm-button bgm-button--secondary" id="cancel-batch-export" type="button">取消</button>
+        </div>
+      </div>
+    </dialog>
 
     <script type="module" src="src/poster/postprocess-editor.js"></script>
   </body>

@@ -95,9 +95,9 @@ function normalizeBackgroundLayer(input = {}) {
   return {
     asset: normalizeImageAsset(input?.asset),
     fit: BACKGROUND_FIT_MODES.includes(requestedFit) ? requestedFit : POSTPROCESS_DEFAULTS.background.fit,
-    scale: clamp(finite(input?.scale, POSTPROCESS_DEFAULTS.background.scale), 0.1, 6),
-    x: Math.round(clamp(finite(input?.x, POSTPROCESS_DEFAULTS.background.x), -2400, 2400)),
-    y: Math.round(clamp(finite(input?.y, POSTPROCESS_DEFAULTS.background.y), -2400, 2400)),
+    scale: clamp(finite(input?.scale, POSTPROCESS_DEFAULTS.background.scale), 0.1, 8),
+    x: Math.round(clamp(finite(input?.x, POSTPROCESS_DEFAULTS.background.x), -20000, 20000)),
+    y: Math.round(clamp(finite(input?.y, POSTPROCESS_DEFAULTS.background.y), -20000, 20000)),
     opacity: clamp(finite(input?.opacity, POSTPROCESS_DEFAULTS.background.opacity), 0, 1),
   };
 }
@@ -347,4 +347,248 @@ export function resetModeFootnoteToPreset(postprocess, mode) {
 
 export function serializePosterPostprocess(postprocess) {
   return normalizePosterPostprocess(postprocess);
+}
+
+function rgbToHsv(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+  let h = 0;
+  if (delta > 1e-6) {
+    if (max === rn) h = ((gn - bn) / delta) % 6;
+    else if (max === gn) h = (bn - rn) / delta + 2;
+    else h = (rn - gn) / delta + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max <= 1e-6 ? 0 : delta / max;
+  return {h, s, v: max};
+}
+
+function hsvToHex(h, s, v) {
+  const hn = ((h % 360) + 360) % 360;
+  const sn = clamp(s, 0, 1);
+  const vn = clamp(v, 0, 1);
+  const c = vn * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = vn - c;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hn < 60) [r, g, b] = [c, x, 0];
+  else if (hn < 120) [r, g, b] = [x, c, 0];
+  else if (hn < 180) [r, g, b] = [0, c, x];
+  else if (hn < 240) [r, g, b] = [0, x, c];
+  else if (hn < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const hex = (channel) => Math.round(clamp((channel + m) * 255, 0, 255)).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+function hexRgb(hex) {
+  const clean = normalizeHexColor(hex, '#000000');
+  return [
+    Number.parseInt(clean.slice(1, 3), 16),
+    Number.parseInt(clean.slice(3, 5), 16),
+    Number.parseInt(clean.slice(5, 7), 16),
+  ];
+}
+
+function wcagLuminance(r, g, b) {
+  const lin = [r, g, b].map((channel) => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function contrastWithWhite(hex) {
+  const [r, g, b] = hexRgb(hex);
+  return 1.05 / (wcagLuminance(r, g, b) + 0.05);
+}
+
+function colorDistance(hexA, hexB) {
+  const [r1, g1, b1] = hexRgb(hexA);
+  const [r2, g2, b2] = hexRgb(hexB);
+  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+}
+
+function isDisallowedHeaderColor(hex) {
+  const [r, g, b] = hexRgb(hex);
+  const {h, s, v} = rgbToHsv(r, g, b);
+  if (colorDistance(hex, '#b86f3a') <= 48 || colorDistance(hex, '#b87a3c') <= 48) return true;
+  if (h >= 24 && h <= 66 && s > 0.14) return true;
+  if (colorDistance(hex, '#ff6671') <= 78) return true;
+  if ((h >= 340 || h <= 6) && s >= 0.35 && v >= 0.55) return true;
+  if (contrastWithWhite(hex) < 4.0) return true;
+  return false;
+}
+
+function tuneCleanHeaderHex(h, s, v) {
+  const hue = ((h % 360) + 360) % 360;
+  if (hue >= 24 && hue <= 66) return null;
+
+  let sat = clamp(s, 0.24, 0.76);
+  let val = clamp(v, 0.24, 0.68);
+  let hex = hsvToHex(hue, sat, val);
+
+  let guard = 0;
+  while (contrastWithWhite(hex) < 4.5 && val > 0.18 && guard < 18) {
+    val = Math.max(0.18, val - 0.035);
+    sat = clamp(sat * 1.03, 0.24, 0.78);
+    hex = hsvToHex(hue, sat, val);
+    guard += 1;
+  }
+
+  if (isDisallowedHeaderColor(hex)) return null;
+  return hex;
+}
+
+export function extractHeaderColorSuggestions(imageData, {maxColors = 5} = {}) {
+  const width = Number(imageData?.width) || 0;
+  const height = Number(imageData?.height) || 0;
+  const data = imageData?.data;
+  if (!width || !height || !data || data.length < width * height * 4) return [];
+
+  const targetCount = clamp(Math.round(finite(maxColors, 5)), 4, 6);
+  const buckets = new Map();
+  const sampleBottom = Math.max(1, Math.floor(height * 0.76));
+  const stepX = Math.max(1, Math.floor(width / 64));
+  const stepY = Math.max(1, Math.floor(sampleBottom / 48));
+
+  let totalWeight = 0;
+  let totalR = 0;
+  let totalG = 0;
+  let totalB = 0;
+
+  for (let y = 0; y < sampleBottom; y += stepY) {
+    const upperBoost = y < height * 0.35 ? 1.8 : 1;
+    for (let x = 0; x < width; x += stepX) {
+      const idx = (y * width + x) * 4;
+      if (data[idx + 3] < 180) continue;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      totalWeight += upperBoost;
+      totalR += r * upperBoost;
+      totalG += g * upperBoost;
+      totalB += b * upperBoost;
+
+      const {h, s, v} = rgbToHsv(r, g, b);
+      if (v < 0.1 || s < 0.08) continue;
+
+      const hueBin = Math.floor(h / 18) % 20;
+      const entry = buckets.get(hueBin) || {weight: 0, rSum: 0, gSum: 0, bSum: 0};
+      const satWeight = (0.35 + s) * upperBoost;
+      entry.weight += satWeight;
+      entry.rSum += r * satWeight;
+      entry.gSum += g * satWeight;
+      entry.bSum += b * satWeight;
+      buckets.set(hueBin, entry);
+    }
+  }
+
+  if (totalWeight <= 0) return [];
+
+  const suggestions = [];
+  const tryPush = (hex, minDist = 42) => {
+    if (!hex || suggestions.length >= targetCount) return false;
+    if (isDisallowedHeaderColor(hex)) return false;
+    if (suggestions.some((existing) => existing === hex || colorDistance(existing, hex) < minDist)) {
+      return false;
+    }
+    suggestions.push(hex);
+    return true;
+  };
+
+  const ranked = [...buckets.values()].sort((a, b) => b.weight - a.weight);
+  let primaryHue = null;
+  for (const bucket of ranked) {
+    const avgR = bucket.rSum / bucket.weight;
+    const avgG = bucket.gSum / bucket.weight;
+    const avgB = bucket.bSum / bucket.weight;
+    const rawHex = hsvToHex(...Object.values(rgbToHsv(avgR, avgG, avgB)));
+    if (
+      colorDistance(rawHex, '#b86f3a') <= 48
+      || colorDistance(rawHex, '#b87a3c') <= 48
+      || colorDistance(rawHex, '#ff6671') <= 78
+    ) {
+      continue;
+    }
+    const {h, s, v} = rgbToHsv(avgR, avgG, avgB);
+    if (h >= 24 && h <= 66) continue;
+    const tuned = tuneCleanHeaderHex(h, Math.max(s, 0.34), clamp(v, 0.34, 0.66));
+    if (tuned) {
+      if (primaryHue === null) primaryHue = h;
+      tryPush(tuned, 44);
+    }
+  }
+
+  const avgHsv = rgbToHsv(totalR / totalWeight, totalG / totalWeight, totalB / totalWeight);
+  const baseHue = primaryHue !== null
+    ? primaryHue
+    : (avgHsv.s >= 0.03 && !(avgHsv.h >= 24 && avgHsv.h <= 66) ? avgHsv.h : 210);
+
+  const warmEchoHue = (baseHue >= 350 || baseHue <= 24) ? 285 : 10;
+  const coolContrastHue = (baseHue >= 150 && baseHue <= 200) ? 224 : 172;
+  const harmonicCandidates = [
+    tuneCleanHeaderHex(baseHue, 0.42, 0.54),
+    tuneCleanHeaderHex(baseHue, 0.36, 0.34),
+    tuneCleanHeaderHex(coolContrastHue, 0.48, 0.40),
+    tuneCleanHeaderHex(warmEchoHue, 0.62, 0.54),
+    tuneCleanHeaderHex(222, 0.46, 0.46),
+    tuneCleanHeaderHex(316, 0.44, 0.40),
+    tuneCleanHeaderHex(baseHue, 0.22, 0.28),
+    '#4e6b8a',
+    '#2d5a4c',
+    '#8f3b2e',
+    '#3b4754',
+    '#5c3b66',
+  ];
+
+  for (const hex of harmonicCandidates) {
+    if (suggestions.length >= targetCount) break;
+    tryPush(hex, 42);
+  }
+  if (suggestions.length < 4) {
+    for (const hex of harmonicCandidates) {
+      if (suggestions.length >= targetCount) break;
+      tryPush(hex, 30);
+    }
+  }
+
+  return suggestions;
+}
+
+export function suggestFootnoteStrokeColor(imageData) {
+  const width = Number(imageData?.width) || 0;
+  const height = Number(imageData?.height) || 0;
+  const data = imageData?.data;
+  if (!width || !height || !data || data.length < width * height * 4) {
+    return DEFAULT_FOOTNOTE_STYLE.strokeColor;
+  }
+  const yStart = Math.max(0, Math.floor(height * 0.90));
+  const xStart = Math.floor(width * 0.30);
+  const stepX = Math.max(1, Math.floor((width - xStart) / 48));
+  const stepY = Math.max(1, Math.floor((height - yStart) / 16));
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  let count = 0;
+  for (let y = yStart; y < height; y += stepY) {
+    for (let x = xStart; x < width; x += stepX) {
+      const idx = (y * width + x) * 4;
+      if (data[idx + 3] < 180) continue;
+      rSum += data[idx];
+      gSum += data[idx + 1];
+      bSum += data[idx + 2];
+      count += 1;
+    }
+  }
+  if (!count) return DEFAULT_FOOTNOTE_STYLE.strokeColor;
+  const {h, s, v} = rgbToHsv(rSum / count, gSum / count, bSum / count);
+  return hsvToHex(h, clamp(Math.max(s, 0.28), 0.28, 0.56), clamp(v * 0.84, 0.56, 0.72));
 }
