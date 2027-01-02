@@ -154,29 +154,33 @@
                 </div>
               </div>
               <div class="postprocess-quick-row">
+                <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="logo-pos-brand-top" type="button">左上品牌区（344×146）</button>
                 <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="logo-pos-footer-left" type="button">左下页脚</button>
-                <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="logo-pos-brand-top" type="button">左上品牌区</button>
               </div>
-              <details class="postprocess-advanced">
+              <label class="postprocess-checkbox">
+                <input id="logo-clip-brand" type="checkbox" checked />
+                <span>裁切在左上角品牌块（344×146）内，PSD 中使用无损图层蒙版</span>
+              </label>
+              <details class="postprocess-advanced" open>
                 <summary>Logo 大小与位置</summary>
                 <div class="postprocess-advanced-fields">
               <div class="postprocess-grid-three">
                 <label class="field" for="logo-width">
                   <span class="field__label">宽度 (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="logo-width" type="number" min="16" max="1200" step="2" value="220" />
+                    <input class="bgm-input" id="logo-width" type="number" min="16" max="1200" step="2" value="344" />
                   </span>
                 </label>
                 <label class="field" for="logo-x">
                   <span class="field__label">位置 X (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="logo-x" type="number" min="-1200" max="2400" step="1" value="28" />
+                    <input class="bgm-input" id="logo-x" type="number" min="-1200" max="2400" step="1" value="0" />
                   </span>
                 </label>
                 <label class="field" for="logo-y">
                   <span class="field__label">位置 Y (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="logo-y" type="number" min="-1200" max="2400" step="1" value="24" />
+                    <input class="bgm-input" id="logo-y" type="number" min="-1200" max="2400" step="1" value="0" />
                   </span>
                 </label>
               </div>
@@ -191,7 +195,7 @@
             <div class="postprocess-card">
               <div class="postprocess-card__header">
                 <div>
-                  <h3 class="postprocess-card__title">前景装饰（可选）</h3>
+                  <h3 class="postprocess-card__title">左下主装饰（可选）</h3>
                   <p class="poster-section-note" id="decoration-status">未上传前景装饰（导出 PSD 时不生成该图层）</p>
                 </div>
                 <div class="postprocess-inline-actions">
@@ -200,10 +204,16 @@
                   <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="clear-decoration" type="button">移除</button>
                 </div>
               </div>
-              <label class="postprocess-checkbox">
-                <input id="decoration-enabled" type="checkbox" checked />
-                <span>启用前景装饰图层（关闭后预览与导出 PSD 均不包含该层）</span>
-              </label>
+              <div class="postprocess-checkbox-row">
+                <label class="postprocess-checkbox">
+                  <input id="decoration-enabled" type="checkbox" checked />
+                  <span>启用左下主装饰图层</span>
+                </label>
+                <label class="postprocess-checkbox">
+                  <input id="decoration-shadow" type="checkbox" checked />
+                  <span>叠加轻量外投影</span>
+                </label>
+              </div>
               <details class="postprocess-advanced">
                 <summary>装饰大小与位置</summary>
                 <div class="postprocess-advanced-fields">
@@ -217,19 +227,72 @@
                 <label class="field" for="decoration-x">
                   <span class="field__label">位置 X (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="decoration-x" type="number" min="-2400" max="2400" step="1" value="0" />
+                    <input class="bgm-input" id="decoration-x" type="number" min="-2400" max="2400" step="1" value="18" />
                   </span>
                 </label>
                 <label class="field" for="decoration-y">
                   <span class="field__label">位置 Y (px)</span>
                   <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
-                    <input class="bgm-input" id="decoration-y" type="number" min="-2400" max="2400" step="1" value="0" />
+                    <input class="bgm-input" id="decoration-y" type="number" min="-2400" max="2400" step="1" value="1600" />
                   </span>
                 </label>
               </div>
               <label class="field postprocess-range-field" for="decoration-opacity">
                 <span class="field__label">不透明度 <span id="decoration-opacity-value">100%</span></span>
                 <input id="decoration-opacity" type="range" min="0" max="1" step="0.01" value="1" />
+              </label>
+                </div>
+              </details>
+            </div>
+
+            <div class="postprocess-card">
+              <div class="postprocess-card__header">
+                <div>
+                  <h3 class="postprocess-card__title">右上角点缀（可选，呼应左下装饰）</h3>
+                  <p class="poster-section-note" id="decoration-tr-status">未上传右上角点缀（导出 PSD 时不生成该图层）</p>
+                </div>
+                <div class="postprocess-inline-actions">
+                  <label class="bgm-button bgm-button--secondary bgm-button--color-blue poster-file-button postprocess-compact-btn" for="decoration-tr-file-input">选择点缀图</label>
+                  <input id="decoration-tr-file-input" class="poster-hidden-file" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.avif" />
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="clear-decoration-tr" type="button">移除</button>
+                </div>
+              </div>
+              <div class="postprocess-checkbox-row">
+                <label class="postprocess-checkbox">
+                  <input id="decoration-tr-enabled" type="checkbox" checked />
+                  <span>启用右上角点缀图层</span>
+                </label>
+                <label class="postprocess-checkbox">
+                  <input id="decoration-tr-shadow" type="checkbox" checked />
+                  <span>叠加轻量外投影</span>
+                </label>
+              </div>
+              <details class="postprocess-advanced">
+                <summary>点缀大小与位置</summary>
+                <div class="postprocess-advanced-fields">
+              <div class="postprocess-grid-three">
+                <label class="field" for="decoration-tr-scale">
+                  <span class="field__label">缩放比例</span>
+                  <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
+                    <input class="bgm-input" id="decoration-tr-scale" type="number" min="0.05" max="6" step="0.05" value="1" />
+                  </span>
+                </label>
+                <label class="field" for="decoration-tr-x">
+                  <span class="field__label">位置 X (px)</span>
+                  <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
+                    <input class="bgm-input" id="decoration-tr-x" type="number" min="-2400" max="2400" step="1" value="1110" />
+                  </span>
+                </label>
+                <label class="field" for="decoration-tr-y">
+                  <span class="field__label">位置 Y (px)</span>
+                  <span class="bgm-input__wrapper bgm-input__wrapper--rounded">
+                    <input class="bgm-input" id="decoration-tr-y" type="number" min="-2400" max="2400" step="1" value="8" />
+                  </span>
+                </label>
+              </div>
+              <label class="field postprocess-range-field" for="decoration-tr-opacity">
+                <span class="field__label">不透明度 <span id="decoration-tr-opacity-value">100%</span></span>
+                <input id="decoration-tr-opacity" type="range" min="0" max="1" step="0.01" value="1" />
               </label>
                 </div>
               </details>
@@ -374,6 +437,12 @@
               </div>
               <span class="entry-count">1200 × 1800</span>
             </div>
+            <div class="postprocess-preview-toolbar">
+              <label class="postprocess-checkbox">
+                <input id="toggle-safe-zones" type="checkbox" />
+                <span>显示跨榜防撞字安全区（仅预览，不写入导出文件）</span>
+              </label>
+            </div>
             <div class="poster-canvas-frame">
               <canvas id="postprocess-canvas" width="1200" height="1800" aria-label="海报后处理合成预览"></canvas>
             </div>
@@ -382,6 +451,20 @@
               <button class="bgm-button bgm-button--secondary bgm-button--color-blue" id="download-postprocess-png" type="button">导出合成 PNG</button>
             </div>
             <small class="field-message" id="postprocess-output-message" aria-live="polite"></small>
+
+            <details class="postprocess-collision-panel" id="five-ranking-collision-panel">
+              <summary class="postprocess-collision-summary">
+                <span>五榜右上角防撞联动检查（缩略预览）</span>
+                <span class="postprocess-badge" id="five-ranking-collision-badge">展开核对</span>
+              </summary>
+              <div class="postprocess-collision-body">
+                <div class="postprocess-collision-toolbar">
+                  <span class="poster-section-note">联动展示五张主榜右上角（含 BGM 偏差最长副标题 MOST ABOVE BANGUMI 与喜爱榜 VS SCORE RANK），点击卡片可切换主预览。</span>
+                  <button class="bgm-button bgm-button--secondary postprocess-compact-btn" id="refresh-collision-previews" type="button">刷新缩略</button>
+                </div>
+                <div class="postprocess-collision-grid" id="five-ranking-collision-grid"></div>
+              </div>
+            </details>
           </section>
         </aside>
       </div>

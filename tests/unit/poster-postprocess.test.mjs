@@ -12,14 +12,23 @@ import {
   serializePosterPostprocess,
   setModeFootnoteText,
 } from '../../web/src/poster/postprocess-model.js';
-import {buildLayeredPsd, layoutFootnoteText} from '../../web/src/poster/psd-export.js';
+import {
+  PSD_LAYER_NAMES,
+  SAFE_ZONE_RECTS,
+  activePostprocessLayers,
+  buildLayeredPsd,
+  computeActiveDecorationBoxes,
+  detectRankingCollisions,
+  layoutFootnoteText,
+  renderPostprocessPreview,
+} from '../../web/src/poster/psd-export.js';
 import {loadPosterPostprocess, savePosterPostprocess} from '../../web/src/poster/persistence.js';
 
 function createMockCanvas(width = 1200, height = 1800) {
-  let w = width;
-  let h = height;
+  let w = Math.max(1, Math.round(width));
+  let h = Math.max(1, Math.round(height));
   let data = new Uint8ClampedArray(w * h * 4);
-  const ctx = {
+  let state = {
     fillStyle: '#000000',
     strokeStyle: '#000000',
     globalAlpha: 1,
@@ -30,18 +39,86 @@ function createMockCanvas(width = 1200, height = 1800) {
     lineWidth: 1,
     lineJoin: 'round',
     miterLimit: 2,
-    save() {},
-    restore() {
-      this.globalAlpha = 1;
-      this.filter = 'none';
+    shadowColor: 'rgba(0, 0, 0, 0)',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    clipRect: {x0: 0, y0: 0, x1: w, y1: h},
+  };
+  const stack = [];
+  let pendingRect = null;
+
+  function blendPixel(px, py, r, g, b, a) {
+    if (px < state.clipRect.x0 || px >= state.clipRect.x1 || py < state.clipRect.y0 || py >= state.clipRect.y1) return;
+    if (px < 0 || px >= w || py < 0 || py >= h) return;
+    const srcA = (a / 255) * state.globalAlpha;
+    if (srcA <= 0) return;
+    const idx = (py * w + px) * 4;
+    const dstA = data[idx + 3] / 255;
+    const outA = srcA + dstA * (1 - srcA);
+    if (outA <= 0) return;
+    data[idx] = Math.round((r * srcA + data[idx] * dstA * (1 - srcA)) / outA);
+    data[idx + 1] = Math.round((g * srcA + data[idx + 1] * dstA * (1 - srcA)) / outA);
+    data[idx + 2] = Math.round((b * srcA + data[idx + 2] * dstA * (1 - srcA)) / outA);
+    data[idx + 3] = Math.round(outA * 255);
+  }
+
+  const ctx = {
+    get fillStyle() { return state.fillStyle; },
+    set fillStyle(v) { state.fillStyle = v; },
+    get strokeStyle() { return state.strokeStyle; },
+    set strokeStyle(v) { state.strokeStyle = v; },
+    get globalAlpha() { return state.globalAlpha; },
+    set globalAlpha(v) { state.globalAlpha = Number(v); },
+    get filter() { return state.filter; },
+    set filter(v) { state.filter = v; },
+    get font() { return state.font; },
+    set font(v) { state.font = v; },
+    get textAlign() { return state.textAlign; },
+    set textAlign(v) { state.textAlign = v; },
+    get textBaseline() { return state.textBaseline; },
+    set textBaseline(v) { state.textBaseline = v; },
+    get lineWidth() { return state.lineWidth; },
+    set lineWidth(v) { state.lineWidth = Number(v); },
+    get lineJoin() { return state.lineJoin; },
+    set lineJoin(v) { state.lineJoin = v; },
+    get miterLimit() { return state.miterLimit; },
+    set miterLimit(v) { state.miterLimit = Number(v); },
+    get shadowColor() { return state.shadowColor; },
+    set shadowColor(v) { state.shadowColor = v; },
+    get shadowBlur() { return state.shadowBlur; },
+    set shadowBlur(v) { state.shadowBlur = Number(v); },
+    get shadowOffsetX() { return state.shadowOffsetX; },
+    set shadowOffsetX(v) { state.shadowOffsetX = Number(v); },
+    get shadowOffsetY() { return state.shadowOffsetY; },
+    set shadowOffsetY(v) { state.shadowOffsetY = Number(v); },
+    save() {
+      stack.push({...state, clipRect: {...state.clipRect}});
     },
-    beginPath() {},
-    rect() {},
-    clip() {},
+    restore() {
+      if (stack.length) state = stack.pop();
+    },
+    beginPath() {
+      pendingRect = null;
+    },
+    rect(x, y, rw, rh) {
+      pendingRect = {x0: x, y0: y, x1: x + rw, y1: y + rh};
+    },
+    clip() {
+      if (!pendingRect) return;
+      state.clipRect = {
+        x0: Math.max(state.clipRect.x0, pendingRect.x0),
+        y0: Math.max(state.clipRect.y0, pendingRect.y0),
+        x1: Math.min(state.clipRect.x1, pendingRect.x1),
+        y1: Math.min(state.clipRect.y1, pendingRect.y1),
+      };
+    },
     moveTo() {},
     lineTo() {},
     closePath() {},
     fill() {},
+    setLineDash() {},
+    strokeRect() {},
     createLinearGradient() {
       return {addColorStop() {}};
     },
@@ -50,32 +127,90 @@ function createMockCanvas(width = 1200, height = 1800) {
       for (const ch of String(text ?? '')) {
         units += ch.charCodeAt(0) > 0xff ? 1 : 0.56;
       }
-      const match = String(this.font).match(/(\d+(?:\.\d+)?)px/);
+      const match = String(state.font).match(/(\d+(?:\.\d+)?)px/);
       const size = match ? Number(match[1]) : 30;
       return {
         width: units * size,
         actualBoundingBoxAscent: size * 0.8,
-        actualBoundingBoxDescent: size * 0.2,
+        actualBoundingBoxDescent: size * 0.1,
       };
     },
     clearRect() {
       data.fill(0);
     },
-    fillRect() {},
+    fillRect(x, y, rw, rh) {
+      if (typeof state.fillStyle !== 'string') return;
+      const m = state.fillStyle.match(/^#([0-9a-f]{6})$/i);
+      if (!m) return;
+      const r = Number.parseInt(m[1].slice(0, 2), 16);
+      const g = Number.parseInt(m[1].slice(2, 4), 16);
+      const b = Number.parseInt(m[1].slice(4, 6), 16);
+      const x0 = Math.max(0, Math.floor(x));
+      const y0 = Math.max(0, Math.floor(y));
+      const x1 = Math.min(w, Math.floor(x + rw));
+      const y1 = Math.min(h, Math.floor(y + rh));
+      for (let py = y0; py < y1; py += 1) {
+        for (let px = x0; px < x1; px += 1) {
+          blendPixel(px, py, r, g, b, 255);
+        }
+      }
+    },
     fillText() {},
     strokeText() {},
-    drawImage() {},
+    drawImage(src, dx = 0, dy = 0, dw = src.naturalWidth || src.width, dh = src.naturalHeight || src.height) {
+      if (!src) return;
+      const sw = src.naturalWidth || src.width || 0;
+      const sh = src.naturalHeight || src.height || 0;
+      const srcPixels = src._pixels || src.getContext?.('2d')?.getImageData(0, 0, sw, sh)?.data;
+      if (!sw || !sh || !srcPixels) return;
+      const x0 = Math.max(0, Math.floor(dx));
+      const y0 = Math.max(0, Math.floor(dy));
+      const x1 = Math.min(w, Math.floor(dx + dw));
+      const y1 = Math.min(h, Math.floor(dy + dh));
+      for (let py = y0; py < y1; py += 1) {
+        const sy = Math.min(sh - 1, Math.max(0, Math.floor(((py - dy) / dh) * sh)));
+        for (let px = x0; px < x1; px += 1) {
+          const sx = Math.min(sw - 1, Math.max(0, Math.floor(((px - dx) / dw) * sw)));
+          const sidx = (sy * sw + sx) * 4;
+          blendPixel(px, py, srcPixels[sidx], srcPixels[sidx + 1], srcPixels[sidx + 2], srcPixels[sidx + 3]);
+        }
+      }
+    },
     getImageData() {
       return {width: w, height: h, data: new Uint8ClampedArray(data)};
     },
   };
   return {
     get width() { return w; },
-    set width(next) { w = next; data = new Uint8ClampedArray(w * h * 4); },
+    set width(next) {
+      w = Math.max(1, Math.round(next));
+      data = new Uint8ClampedArray(w * h * 4);
+      state.clipRect = {x0: 0, y0: 0, x1: w, y1: h};
+    },
     get height() { return h; },
-    set height(next) { h = next; data = new Uint8ClampedArray(w * h * 4); },
+    set height(next) {
+      h = Math.max(1, Math.round(next));
+      data = new Uint8ClampedArray(w * h * 4);
+      state.clipRect = {x0: 0, y0: 0, x1: w, y1: h};
+    },
+    get _pixels() { return data; },
+    pixelAt(x, y) {
+      const idx = (y * w + x) * 4;
+      return [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]];
+    },
     getContext(kind) { return kind === '2d' ? ctx : null; },
   };
+}
+
+function createSolidMockImage(width, height, rgba) {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    pixels[i * 4] = rgba[0];
+    pixels[i * 4 + 1] = rgba[1];
+    pixels[i * 4 + 2] = rgba[2];
+    pixels[i * 4 + 3] = rgba[3];
+  }
+  return {width, height, naturalWidth: width, naturalHeight: height, _pixels: pixels};
 }
 
 test('footnote presets stay within two lines across all five main modes and dynamically substitute thresholds', () => {
@@ -98,7 +233,11 @@ test('footnote presets stay within two lines across all five main modes and dyna
   }
 
   assert.equal(presetFootnoteForProject({mode: 'midseason-change'}), '');
-  assert.equal(normalizePosterPostprocess().logo.y, 24);
+  assert.equal(createDefaultPostprocess().logo.y, 0);
+  assert.equal(createDefaultPostprocess().logo.width, 344);
+  assert.equal(createDefaultPostprocess().logo.clipToBrand, true);
+  assert.equal(createDefaultPostprocess().decoration.shadow, true);
+  assert.equal(createDefaultPostprocess().decorationTopRight.shadow, true);
 });
 
 test('favorite footnote threshold boundaries match favoriteTrendState exactly for decimal thresholds', () => {
@@ -159,6 +298,21 @@ test('createDefaultPostprocess uses new PSD footnote defaults while legacy saves
   const legacySaved = {
     version: 1,
     headerBackgroundColor: '#123456',
+    logo: {
+      asset: {assetId: `${'c'.repeat(64)}.png`, fileName: 'footer-logo.png'},
+      x: 28,
+      y: 1666,
+      width: 220,
+      opacity: 1,
+    },
+    decoration: {
+      asset: {assetId: `${'d'.repeat(64)}.png`, fileName: 'prop.png'},
+      enabled: true,
+      scale: 1,
+      x: 0,
+      y: 0,
+      opacity: 1,
+    },
     footnoteStyle: {
       color: '#1f1c1c',
       fontSize: 18,
@@ -171,6 +325,10 @@ test('createDefaultPostprocess uses new PSD footnote defaults while legacy saves
     },
   };
   const migrated = normalizePosterPostprocess(legacySaved);
+  assert.equal(migrated.logo.clipToBrand, false);
+  assert.equal(migrated.logo.x, 28);
+  assert.equal(migrated.logo.y, 1666);
+  assert.equal(migrated.decoration.shadow, false);
   assert.equal(migrated.footnoteStyle.color, '#1f1c1c');
   assert.equal(migrated.footnoteStyle.fontSize, 18);
   assert.equal(migrated.footnoteStyle.lineHeight, 26);
@@ -179,9 +337,99 @@ test('createDefaultPostprocess uses new PSD footnote defaults while legacy saves
   assert.equal(migrated.footnoteStyle.align, 'right');
   assert.equal(migrated.footnoteStyle.psFontName, 'MicrosoftYaHei');
 
+  // Legacy footer logo remains visible on preview canvas after migration.
+  const canvas = createMockCanvas(1200, 1800);
+  const logoImage = createSolidMockImage(220, 80, [20, 80, 180, 255]);
+  renderPostprocessPreview(canvas, {mode: 'red', items: []}, migrated, {logoImage}, {createCanvas: createMockCanvas});
+  assert.deepEqual(canvas.pixelAt(40, 1680), [20, 80, 180, 255]);
+
   // Round-trip serialization remains idempotent for both legacy and new configs.
-  assert.deepEqual(serializePosterPostprocess(migrated).footnoteStyle, migrated.footnoteStyle);
-  assert.deepEqual(serializePosterPostprocess(fresh).footnoteStyle, fresh.footnoteStyle);
+  assert.deepEqual(serializePosterPostprocess(migrated), migrated);
+  assert.deepEqual(serializePosterPostprocess(fresh), fresh);
+});
+
+test('brand logo mask clips canvas cleanly, keeps PSD mask non-destructive, and stays consistent off-brand', () => {
+  const logoAsset = {assetId: `${'b'.repeat(64)}.png`, fileName: 'logo.png'};
+  const logoImage = createSolidMockImage(344, 240, [30, 110, 210, 255]);
+  const project = {mode: 'red', items: []};
+
+  const clipped = createDefaultPostprocess();
+  clipped.logo.asset = logoAsset;
+  const canvas = createMockCanvas(1200, 1800);
+  renderPostprocessPreview(canvas, project, clipped, {logoImage}, {createCanvas: createMockCanvas});
+  assert.deepEqual(canvas.pixelAt(100, 100), [30, 110, 210, 255]);
+  assert.notDeepEqual(canvas.pixelAt(100, 155), [30, 110, 210, 255]);
+
+  const offBrand = {...clipped, logo: {...clipped.logo, x: 500, y: 1650, clipToBrand: true}};
+  const layers = activePostprocessLayers(project, offBrand, {logoImage});
+  const {bytes} = buildLayeredPsd(project, offBrand, {logoImage}, {createCanvas: createMockCanvas});
+  const parsed = readPsd(bytes, {useImageData: true});
+  assert.deepEqual(parsed.children.map((layer) => layer.name), layers);
+  const logoLayer = parsed.children.find((layer) => layer.name === PSD_LAYER_NAMES.logo);
+  assert.deepEqual(
+    [logoLayer.mask.left, logoLayer.mask.top, logoLayer.mask.right, logoLayer.mask.bottom],
+    [0, 0, 344, 146],
+  );
+});
+
+test('decoration drop shadow composites semi-transparent artwork only once and matches PSD alpha', () => {
+  const decAsset = {assetId: `${'d'.repeat(64)}.png`, fileName: 'translucent.png'};
+  const decImage = createSolidMockImage(80, 80, [40, 160, 220, 128]);
+  const project = {mode: 'midseason-change', items: []};
+
+  const withoutShadow = createDefaultPostprocess();
+  withoutShadow.decoration = {...withoutShadow.decoration, asset: decAsset, x: 40, y: 1680, shadow: false};
+  const withShadow = createDefaultPostprocess();
+  withShadow.decoration = {...withShadow.decoration, asset: decAsset, x: 40, y: 1680, shadow: true};
+
+  const canvasOff = createMockCanvas(1200, 1800);
+  const canvasOn = createMockCanvas(1200, 1800);
+  renderPostprocessPreview(canvasOff, project, withoutShadow, {decorationImage: decImage}, {createCanvas: createMockCanvas});
+  renderPostprocessPreview(canvasOn, project, withShadow, {decorationImage: decImage}, {createCanvas: createMockCanvas});
+
+  // Semi-transparent pixel alpha must remain 128 (never inflated to 224 by triple drawImage).
+  assert.equal(canvasOff.pixelAt(80, 1720)[3], 128);
+  assert.equal(canvasOn.pixelAt(80, 1720)[3], 128);
+
+  const {bytes} = buildLayeredPsd(project, withShadow, {decorationImage: decImage}, {createCanvas: createMockCanvas});
+  const parsed = readPsd(bytes, {useImageData: true});
+  const decLayer = parsed.children.find((layer) => layer.name === PSD_LAYER_NAMES.decoration);
+  assert.equal(decLayer.imageData.data[(40 * 80 + 40) * 4 + 3], 128);
+  assert.equal(decLayer.effects?.dropShadow?.[0]?.enabled, true);
+  assert.equal(decLayer.effects?.dropShadow?.[0]?.distance?.value, 0);
+  assert.equal(decLayer.effects?.dropShadow?.[0]?.choke?.value, 2);
+  assert.equal(decLayer.effects?.dropShadow?.[0]?.size?.value, 3);
+});
+
+test('collision detection skips opacity=0 layers and uses dynamic subtitle layout from renderer', () => {
+  const rightHeaderZone = SAFE_ZONE_RECTS.find((z) => z.id === 'right-header');
+  const row1Zone = SAFE_ZONE_RECTS.find((z) => z.id === 'row1-stats');
+  assert.deepEqual({x: rightHeaderZone.x, width: rightHeaderZone.width}, {x: 989, width: 187});
+  assert.deepEqual({y: row1Zone.y, height: row1Zone.height}, {y: 170, height: 134});
+
+  const decAsset = {assetId: `${'e'.repeat(64)}.png`, fileName: 'accent.png'};
+  const decImage = createSolidMockImage(60, 20, [255, 0, 0, 255]);
+  const measureCtx = createMockCanvas(1200, 1800).getContext('2d');
+
+  // Opacity 0 over right header must not report a collision.
+  const hiddenCfg = createDefaultPostprocess();
+  hiddenCfg.decorationTopRight = {...hiddenCfg.decorationTopRight, asset: decAsset, x: 1000, y: 146, opacity: 0};
+  const hiddenBoxes = computeActiveDecorationBoxes(hiddenCfg, {decorationTopRightImage: decImage});
+  assert.deepEqual(hiddenBoxes, []);
+  assert.deepEqual(detectRankingCollisions({mode: 'favorite', items: []}, hiddenBoxes, measureCtx), []);
+
+  // Custom small title/subtitle (10px/10px, gap 0) places subtitle near y=73..82; decoration at y=70..85 must collide.
+  const smallTitleProject = {
+    mode: 'red',
+    title: 'Small',
+    subtitle: 'COMPACT SUBTITLE',
+    style: {fontSizes: {headerTitle: 10, headerSubtitle: 10}, headerLineGap: 0},
+    items: [],
+  };
+  const compactCfg = createDefaultPostprocess();
+  compactCfg.decorationTopRight = {...compactCfg.decorationTopRight, asset: decAsset, x: 370, y: 70, opacity: 1};
+  const compactBoxes = computeActiveDecorationBoxes(compactCfg, {decorationTopRightImage: createSolidMockImage(60, 15, [255, 0, 0, 255])});
+  assert.deepEqual(detectRankingCollisions(smallTitleProject, compactBoxes, measureCtx), ['副标题']);
 });
 
 test('layered PSD round-trip preserves footnote tracking, alignment, font, and outside stroke', () => {

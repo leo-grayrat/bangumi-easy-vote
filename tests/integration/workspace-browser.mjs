@@ -609,7 +609,12 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
 
   // Use real browser-created images and the actual file inputs. Wide background
   // must retain the pixels outside the 1200x1800 viewport in the PSD.
-  for(const [id,width,height,color] of [['bg',400,300,'#ebf6ff'],['logo',200,100,'#1450b4'],['decoration',120,120,'#ffd250']]){
+  for(const [id,width,height,color] of [
+    ['bg',400,300,'#ebf6ff'],
+    ['logo',344,200,'#1450b4'],
+    ['decoration',120,120,'#ffd250'],
+    ['decoration-tr',80,80,'#e06b58'],
+  ]){
     const data=await page.evaluate(({width,height,color})=>{
       const canvas=document.createElement('canvas');
       canvas.width=width;canvas.height=height;
@@ -630,31 +635,81 @@ scenario("poster postprocess shares packaging across modes, updates threshold fo
   const result=await page.evaluate(async encoded=>{
     const {readPsd}=await import('/src/vendor/ag-psd/ag-psd.mjs');
     const psd=readPsd(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{useImageData:true});
-    const [bg,ranking,logo,dec,text]=psd.children;
+    const [bg,ranking,logo,dec,decTr,text]=psd.children;
     const pixel=(layer,x,y)=>Array.from(layer.imageData.data.slice((y*layer.imageData.width+x)*4,(y*layer.imageData.width+x)*4+4));
     return {size:[psd.width,psd.height],layers:psd.children.map(l=>l.name),
       background:[bg.left,bg.top,bg.right,bg.bottom],backgroundWidth:bg.imageData.width,
       titleBar:pixel(ranking,400,20),footer:pixel(ranking,600,1720),
-      logoTop:logo.top,logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
+      logoTop:logo.top,logoMask:logo.mask?[logo.mask.left,logo.mask.top,logo.mask.right,logo.mask.bottom]:null,
+      logoAlpha:pixel(logo,0,0)[3],decAlpha:pixel(dec,0,0)[3],
+      decShadow:Boolean(dec.effects?.dropShadow?.[0]?.enabled),
+      decTrShadow:Boolean(decTr.effects?.dropShadow?.[0]?.enabled),
       text:text.text?.text,font:text.text?.style?.font?.name,tracking:text.text?.style?.tracking,
       alignment:text.text?.paragraphStyle?.justification,strokeSize:text.effects?.stroke?.[0]?.size?.value};
   },psdBytes.toString('base64'));
   assert.deepEqual(result.size,[1200,1800]);
-  assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右下描述文案']);
+  assert.deepEqual(result.layers,['背景','榜单','Logo','前景装饰','右上前景装饰','右下描述文案']);
   assert.deepEqual(result.background,[-600,0,1800,1800]);
   assert.equal(result.backgroundWidth,2400);
   assert.deepEqual(result.titleBar,[38,70,83,255]);
   assert.equal(result.footer[3],0);
-  assert.equal(result.logoTop,24);
+  assert.equal(result.logoTop,0);
+  assert.deepEqual(result.logoMask,[0,0,344,146]);
   assert.equal(result.logoAlpha,0);
   assert.equal(result.decAlpha,0);
+  assert.equal(result.decShadow,true);
+  assert.equal(result.decTrShadow,true);
   assert.equal(result.text,'社团喜爱榜独立脚注');
   assert.equal(result.font,'NotoSansSC-Bold');
   assert.equal(result.tracking,100);
   assert.equal(result.alignment,'left');
   assert.equal(result.strokeSize,4);
 
+  // Verify real Chrome renders outer drop shadow halo without triple-compositing translucent pixels.
+  const shadowProbe=await page.evaluate(async()=>{
+    const {renderPostprocessPreview}=await import('/src/poster/psd-export.js');
+    const {createDefaultPostprocess}=await import('/src/poster/postprocess-model.js');
+    const makeImg=(rgba)=>{
+      const c=document.createElement('canvas');c.width=40;c.height=40;
+      const ctx=c.getContext('2d');ctx.fillStyle=rgba;ctx.fillRect(0,0,40,40);
+      return c;
+    };
+    const opaqueImg=makeImg('rgba(255,210,80,1)');
+    const semiImg=makeImg('rgba(40,160,220,0.5)');
+    const run=(img,shadow)=>{
+      const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1800;
+      const cfg=createDefaultPostprocess();
+      cfg.decoration={...cfg.decoration,asset:{assetId:'a'.repeat(64)+'.png'},x:60,y:1680,shadow};
+      renderPostprocessPreview(canvas,{mode:'midseason-change',items:[]},cfg,{decorationImage:img});
+      const ctx=canvas.getContext('2d');
+      return {
+        haloAlpha:ctx.getImageData(58,1700,1,1).data[3],
+        centerAlpha:ctx.getImageData(80,1700,1,1).data[3],
+      };
+    };
+    return {
+      opaqueOff:run(opaqueImg,false),
+      opaqueOn:run(opaqueImg,true),
+      semiOff:run(semiImg,false),
+      semiOn:run(semiImg,true),
+    };
+  });
+  assert.equal(shadowProbe.opaqueOff.haloAlpha,0);
+  assert.ok(shadowProbe.opaqueOn.haloAlpha>10,'expected visible outer drop-shadow halo in browser canvas: '+JSON.stringify(shadowProbe));
+  assert.ok(Math.abs(shadowProbe.semiOff.centerAlpha-128)<=2);
+  assert.ok(shadowProbe.semiOn.centerAlpha<210,'semi-transparent interior must not triple-composite: '+JSON.stringify(shadowProbe));
+
+  // Verify 5-board collision check panel renders all 5 boards, detects overlap, and ignores opacity=0.
+  await page.locator('#five-ranking-collision-panel > summary').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#five-ranking-collision-grid .postprocess-collision-card').length===5);
+  await page.locator('#decoration-tr-x').evaluate(e=>{e.value='1020';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.locator('#decoration-tr-y').evaluate(e=>{e.value='140';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.waitForFunction(()=>document.querySelector('#five-ranking-collision-badge').textContent.includes('可能撞字'));
+  await page.locator('#decoration-tr-opacity').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.waitForFunction(()=>document.querySelector('#five-ranking-collision-badge').textContent==='五榜安全');
+
   await page.locator('#clear-decoration').click();
+  await page.locator('#clear-decoration-tr').click();
   const noDecPromise=page.waitForEvent('download');
   await page.locator('#download-postprocess-psd').click();
   const noDec=await readFile(await (await noDecPromise).path());
