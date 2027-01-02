@@ -2,26 +2,32 @@ import {recentProjectId, updateProjectLinks} from '../project-context.js';
 import {
   POSTER_DEFAULTS,
   POSTER_MODES,
+  createExportSnapshot,
   cropTransform,
   normalizePosterWorkspace,
   materializePosterProject,
   serializePosterWorkspace,
   normalizePosterVisual,
   posterDisplayRows,
+  posterExportDivergence,
   posterVisualMatchesItem,
   serializePosterProject,
 } from './model.js';
+import {buildZip} from './zip.js';
 import {mountPosterCrop} from './crop.js';
 import {loadTrendIcons} from './assets.js';
 import {POSTER_LAYOUT, renderPoster, rowAtCanvasPoint} from './renderer.js';
 import {createTmdbPicker} from './tmdb-picker.js';
 import {
   cachePosterImage,
+  createPosterWorkspaceStore,
   loadPosterVisuals,
   loadPosterWorkspace,
   posterAssetUrl,
+  posterWorkspaceRevision,
   savePosterVisual,
   savePosterWorkspace,
+  syncPosterWorkspaceRevision,
 } from './persistence.js';
 
 const LAST_MODE_KEY = 'bangumi-easy-vote:poster-mode';
@@ -96,10 +102,14 @@ const elements = {
   cropItemTitle: document.querySelector('#crop-item-title'),
   cropZoom: document.querySelector('#crop-zoom'),
   dataMessage: document.querySelector('#poster-data-message'),
+  downloadArchive: document.querySelector('#download-poster-archive'),
   downloadPoster: document.querySelector('#download-poster'),
   downloadProject: document.querySelector('#download-poster-project'),
   entryCount: document.querySelector('#poster-entry-count'),
   entryList: document.querySelector('#poster-entry-list'),
+  exportStatus: document.querySelector('#poster-export-status'),
+  exportStatusDetail: document.querySelector('#poster-export-status-detail'),
+  exportStatusTitle: document.querySelector('#poster-export-status-title'),
   headerLineGap: document.querySelector('#header-line-gap'),
   loadError: document.querySelector('#load-error'),
   minusYOffset: document.querySelector('#minus-y-offset'),
@@ -147,6 +157,9 @@ const dirtyVisuals = new Map();
 let selectingVisual = false;
 let persistenceReady = false;
 let switchingMode = false;
+let exporting = false;
+let exportingPromise = null;
+let projectEditVersion = 0;
 
 function modeLabel(mode) {
   if (mode === 'black') return '黑榜';
@@ -215,6 +228,42 @@ function syncThresholdControls() {
   elements.thresholdUp.value = String(project.thresholds[config.upKey]);
 }
 
+function formatExportTime(iso) {
+  if (!iso) return '未知时间';
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return iso;
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function syncExportStatus() {
+  if (!elements.exportStatus) return;
+  const divergence = posterExportDivergence(project);
+  const config = THRESHOLD_CONFIG[project.mode] || THRESHOLD_CONFIG.red;
+  elements.exportStatus.classList.remove('poster-export-status--synced', 'poster-export-status--diverged');
+  if (!divergence.hasSnapshot) {
+    elements.exportStatus.dataset.exportState = 'none';
+    elements.exportStatusTitle.textContent = '尚未导出 PNG';
+    elements.exportStatusDetail.textContent = '导出 PNG 时会自动保存当前榜单并记录导出快照。';
+    return;
+  }
+  const snap = divergence.snapshot;
+  const downVal = snap.thresholds[config.downKey];
+  const upVal = snap.thresholds[config.upKey];
+  const timeText = formatExportTime(snap.exportedAt);
+  if (divergence.diverged) {
+    elements.exportStatus.dataset.exportState = 'diverged';
+    elements.exportStatus.classList.add('poster-export-status--diverged');
+    elements.exportStatusTitle.textContent = '已偏离上次导出';
+    elements.exportStatusDetail.textContent = `已改动：${divergence.reasons.join('、')}；上次导出 ${timeText}（${snap.title}，阈值 ${downVal} / ${upVal}），请重新导出 PNG 同步。`;
+  } else {
+    elements.exportStatus.dataset.exportState = 'synced';
+    elements.exportStatus.classList.add('poster-export-status--synced');
+    elements.exportStatusTitle.textContent = '导出快照已同步';
+    elements.exportStatusDetail.textContent = `上次导出：${timeText} · ${snap.title}（阈值 ${downVal} / ${upVal}）`;
+  }
+}
+
 function syncProjectControls() {
   for (const button of elements.modeButtons) {
     const active = button.dataset.posterMode === project.mode;
@@ -228,27 +277,53 @@ function syncProjectControls() {
   elements.minusYOffset.value = String(project.style.deltaMinusYOffset);
   elements.entryCount.textContent = `${project.items.length} 项`;
   syncThresholdControls();
+  syncExportStatus();
 }
 
 function serializableProjectObject() {
   return serializePosterWorkspace(project);
 }
 
-async function persistProjectState({silent = true} = {}) {
+async function persistProjectState({
+  silent = true,
+  snapshotOverride = null,
+  onCommitted = null,
+  onlyIfDirty = false,
+} = {}) {
   if (!persistenceReady) return;
-  stateDirty = true;
-  const snapshot = serializableProjectObject();
-  const request = savePosterWorkspace(snapshot.mode,snapshot);
-  stateSaving = request;
+  if (!snapshotOverride && exportingPromise) {
+    await exportingPromise.catch(() => {});
+    if (onlyIfDirty && !stateDirty) return;
+  }
+  const previous = stateSaving;
+  const transaction = (async () => {
+    if (previous) {
+      await previous.catch(() => {});
+    }
+    if (onlyIfDirty && !stateDirty) return;
+    const startEditVersion = projectEditVersion;
+    const wasDirty = stateDirty;
+    stateDirty = true;
+    const snapshot = snapshotOverride || serializableProjectObject();
+    try {
+      await savePosterWorkspace(snapshot.mode, snapshot);
+      if (onCommitted) onCommitted();
+      if (projectEditVersion === startEditVersion
+          && JSON.stringify(snapshot) === JSON.stringify(serializableProjectObject())) {
+        stateDirty = false;
+      }
+      if (!silent) setStatus('已保存到本地', true);
+    } catch (error) {
+      if (snapshotOverride && projectEditVersion === startEditVersion) stateDirty = wasDirty;
+      if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
+      throw error;
+    }
+  })();
+  stateSaving = transaction;
   try {
-    await request;
-    if (stateSaving === request && JSON.stringify(snapshot) === JSON.stringify(serializableProjectObject())) stateDirty = false;
-    if (!silent) setStatus('已保存到本地', true);
-  } catch (error) {
-    if (!silent) setMessage(elements.outputMessage, `本地海报保存失败：${error.message}`, true);
-    throw error;
+    await transaction;
   } finally {
-    if (stateSaving === request) stateSaving = null;
+    if (stateSaving === transaction) stateSaving = null;
   }
 }
 
@@ -269,11 +344,12 @@ function persistVisualPlans() {
 
 function scheduleProjectSave(delay = 180) {
   if (!persistenceReady) return;
+  projectEditVersion += 1;
   stateDirty = true;
   if (stateSaveTimer) window.clearTimeout(stateSaveTimer);
   stateSaveTimer = window.setTimeout(() => {
     stateSaveTimer = null;
-    persistProjectState().catch(error=>setMessage(elements.outputMessage,`本地海报保存失败：${error.message}`,true));
+    persistProjectState({onlyIfDirty: true}).catch(error=>setMessage(elements.outputMessage,`本地海报保存失败：${error.message}`,true));
   }, delay);
 }
 
@@ -289,17 +365,19 @@ function scheduleVisualSave(visual,delay = 180) {
 async function flushPending(allowSelection = false) {
   if (!persistenceReady) return;
   if (selectingVisual && !allowSelection) throw new Error('图片正在保存，请完成后再切换页面。');
+  if (exportingPromise) await exportingPromise.catch(() => {});
   if (visualSaveTimer !== null) window.clearTimeout(visualSaveTimer);
   if (stateSaveTimer !== null) window.clearTimeout(stateSaveTimer);
   visualSaveTimer = stateSaveTimer = null;
   await persistVisualPlans();
   if (stateSaving) await stateSaving;
-  if (stateDirty) await persistProjectState();
+  if (stateDirty) await persistProjectState({onlyIfDirty: true});
 }
 
 function renderNow(save = true) {
   renderPoster(elements.canvas, materializePosterProject(project,visualPlans), resources);
   elements.entryCount.textContent = `${project.items.length} 项`;
+  syncExportStatus();
   if (save) scheduleProjectSave();
 }
 
@@ -395,7 +473,7 @@ async function restoreProjectImages() {
 }
 
 async function withVisualSelection(item,operation) {
-  if (switchingMode || selectingVisual) throw new Error('正在切换榜单或保存图片，请完成后再操作。');
+  if (switchingMode || selectingVisual || exporting) throw new Error('正在切换榜单、导出或保存图片，请完成后再操作。');
   selectingVisual = true;
   elements.workspace.inert = true;
   try {
@@ -875,6 +953,7 @@ function openCrop(item) {
 async function applyProject(raw, message = '') {
   clearImageResources();
   project = normalizePosterWorkspace(raw);
+  projectEditVersion += 1;
   stateDirty = false;
   selectedItemId = displayRows()[0]?.item.id || project.items[0]?.id || '';
   cropItemId = '';
@@ -912,7 +991,7 @@ async function loadBuiltin(mode, {saveCurrent = true} = {}) {
 
 async function switchMode(mode) {
   const targetMode = validMode(mode);
-  if (switchingMode || targetMode === project.mode) {
+  if (switchingMode || exporting || targetMode === project.mode) {
     syncProjectControls();
     return;
   }
@@ -945,7 +1024,7 @@ async function switchMode(mode) {
 }
 
 async function importProjectFile(file) {
-  if (switchingMode || selectingVisual) throw new Error('正在切换榜单或保存图片。');
+  if (switchingMode || selectingVisual || exporting) throw new Error('正在切换榜单、导出或保存图片。');
   switchingMode = true;
   elements.workspace.inert = true;
   try {
@@ -964,8 +1043,8 @@ async function importProjectFile(file) {
   }
 }
 
-function safeFilename(extension) {
-  const base = project.title.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
+function safeFilename(extension, title = project.title) {
+  const base = String(title ?? '').replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
   return `${base || '排行榜海报'}.${extension}`;
 }
 
@@ -980,21 +1059,237 @@ function downloadBlob(blob, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function downloadProjectJson() {
-  const blob = new Blob([serializePosterProject(materializePosterProject(project,visualPlans))], {type: 'application/json;charset=utf-8'});
-  downloadBlob(blob, safeFilename('json'));
-  setStatus('项目 JSON 已导出', true);
+function setExporting(active) {
+  exporting = active;
+  elements.downloadPoster.disabled = active;
+  elements.downloadProject.disabled = active;
+  if (elements.downloadArchive) elements.downloadArchive.disabled = active;
 }
 
-function downloadPng() {
-  elements.canvas.toBlob((blob) => {
-    if (!blob) {
-      setMessage(elements.outputMessage, '浏览器未能生成 PNG。', true);
-      return;
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+async function downloadProjectJson() {
+  if (exporting || switchingMode || selectingVisual) return;
+  setExporting(true);
+  try {
+    let flushFailed = false;
+    if (persistenceReady) {
+      try {
+        await flushPending();
+      } catch (error) {
+        flushFailed = true;
+        setMessage(elements.outputMessage, `本地存档同步失败，已按当前内容导出 JSON：${error.message}`, true);
+      }
     }
-    downloadBlob(blob, safeFilename('png'));
-    setStatus('PNG 已导出', true);
-  }, 'image/png');
+    const blob = new Blob([serializePosterProject(materializePosterProject(project,visualPlans))], {type: 'application/json;charset=utf-8'});
+    downloadBlob(blob, safeFilename('json'));
+    if (!flushFailed) setMessage(elements.outputMessage, '');
+    setStatus('项目 JSON 已导出', true);
+  } finally {
+    setExporting(false);
+  }
+}
+
+async function downloadPng() {
+  if (exporting || switchingMode || selectingVisual) return;
+  setExporting(true);
+  setStatus('正在保存并导出 PNG…');
+  const exportRun = (async () => {
+    try {
+      if (visualSaveTimer !== null) {
+        window.clearTimeout(visualSaveTimer);
+        visualSaveTimer = null;
+      }
+      if (stateSaveTimer !== null) {
+        window.clearTimeout(stateSaveTimer);
+        stateSaveTimer = null;
+      }
+      if (persistenceReady) {
+        await persistVisualPlans();
+        if (stateSaving) {
+          await stateSaving;
+        }
+      }
+      const frozenWorkspace = serializePosterWorkspace(project);
+      const nextLastExported = createExportSnapshot(frozenWorkspace);
+      const candidateWorkspace = serializePosterWorkspace({...frozenWorkspace, lastExported: nextLastExported});
+      const candidateVisuals = visualPlans.map((visual) => normalizePosterVisual(visual));
+      const candidateMaterialized = materializePosterProject(candidateWorkspace, candidateVisuals);
+      const candidateImages = new Map(resources.images);
+      const filename = safeFilename('png', candidateWorkspace.title);
+
+      if (document.fonts?.ready) await document.fonts.ready;
+      const offscreen = document.createElement('canvas');
+      offscreen.width = POSTER_LAYOUT.width;
+      offscreen.height = POSTER_LAYOUT.height;
+      renderPoster(offscreen, candidateMaterialized, {trendIcons: resources.trendIcons, images: candidateImages});
+      const blob = await canvasToPngBlob(offscreen);
+      if (!blob || blob.size === 0) {
+        setMessage(elements.outputMessage, '浏览器未能生成 PNG。', true);
+        setStatus('PNG 导出失败', true);
+        return;
+      }
+
+      if (persistenceReady) {
+        await persistProjectState({
+          silent: true,
+          snapshotOverride: candidateWorkspace,
+          onCommitted: () => {
+            project.lastExported = nextLastExported;
+            syncExportStatus();
+          },
+        });
+      } else {
+        project.lastExported = nextLastExported;
+        syncExportStatus();
+      }
+
+      downloadBlob(blob, filename);
+      setMessage(elements.outputMessage, '');
+      setStatus('PNG 已导出并同步存档', true);
+    } catch (error) {
+      setMessage(elements.outputMessage, `PNG 导出失败，本地存档未同步：${error.message}`, true);
+      setStatus('PNG 导出失败', true);
+    } finally {
+      setExporting(false);
+    }
+  })();
+  exportingPromise = exportRun;
+  try {
+    await exportRun;
+  } finally {
+    if (exportingPromise === exportRun) exportingPromise = null;
+  }
+}
+
+async function loadImagesForProject(materialized, visualById) {
+  const images = new Map();
+  for (const item of materialized.items) {
+    const asset = item.imageAsset || visualById.get(item.visualId)?.asset;
+    if (!asset) continue;
+    try {
+      images.set(item.id, await decodeCachedAsset(asset));
+    } catch {
+      // Missing local asset falls back to placeholder without aborting archive export.
+    }
+  }
+  return images;
+}
+
+async function downloadArchiveZip() {
+  if (exporting || switchingMode || selectingVisual) return;
+  setExporting(true);
+  setStatus('正在同步并打包全套归档…');
+  try {
+    if (persistenceReady) {
+      await flushPending();
+    }
+    const exportRun = (async () => {
+      const startEditVersion = projectEditVersion;
+      const visuals = (await loadPosterVisuals()).map(normalizePosterVisual);
+      visualPlans = visuals;
+      const visualById = new Map(visuals.map((visual) => [visual.visualId, visual]));
+      const archiveStore = createPosterWorkspaceStore();
+      const currentModeRevisionBeforeArchive = posterWorkspaceRevision(project.mode);
+      const savedWorkspaces = [];
+      for (const mode of POSTER_MODES) {
+        const raw = await archiveStore.load(mode);
+        if (!raw || !Array.isArray(raw.items) || raw.items.length === 0) continue;
+        savedWorkspaces.push({
+          workspace: normalizePosterWorkspace(raw),
+          loadedRevision: archiveStore.revision(mode),
+        });
+      }
+      if (!savedWorkspaces.length) {
+        setMessage(elements.outputMessage, '当前没有已保存且包含条目的榜单可打包。', true);
+        setStatus('没有可打包的榜单', true);
+        return;
+      }
+      if (document.fonts?.ready) await document.fonts.ready;
+
+      const exportedAt = new Date().toISOString();
+      const zipEntries = [];
+      const staged = [];
+      const offscreen = document.createElement('canvas');
+      offscreen.width = POSTER_LAYOUT.width;
+      offscreen.height = POSTER_LAYOUT.height;
+
+      for (const {workspace, loadedRevision} of savedWorkspaces) {
+        const snapshot = createExportSnapshot(workspace, exportedAt);
+        const updatedWorkspace = serializePosterWorkspace({...workspace, lastExported: snapshot});
+        const materialized = materializePosterProject(updatedWorkspace, visuals);
+        const images = await loadImagesForProject(materialized, visualById);
+        renderPoster(offscreen, materialized, {trendIcons: resources.trendIcons, images});
+        const pngBlob = await canvasToPngBlob(offscreen);
+        if (!pngBlob || pngBlob.size === 0) {
+          throw new Error(`浏览器未能生成 ${modeLabel(workspace.mode)} 的 PNG。`);
+        }
+        const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+        const jsonText = serializePosterProject(materialized);
+        zipEntries.push({name: `${workspace.mode}.png`, data: pngBytes});
+        zipEntries.push({name: `${workspace.mode}.json`, data: jsonText});
+        staged.push({
+          mode: workspace.mode,
+          original: serializePosterWorkspace(workspace),
+          updated: updatedWorkspace,
+          snapshot,
+          matchesEditor: workspace.mode === project.mode
+            && loadedRevision !== undefined
+            && loadedRevision === currentModeRevisionBeforeArchive,
+        });
+      }
+
+      const zipBytes = buildZip(zipEntries);
+
+      const committed = [];
+      try {
+        for (const item of staged) {
+          await archiveStore.save(item.mode, item.updated);
+          committed.push(item);
+        }
+      } catch (error) {
+        for (const item of committed.reverse()) {
+          try {
+            await archiveStore.save(item.mode, item.original);
+          } catch {
+            // Best-effort rollback of already-written modes.
+          }
+        }
+        throw error;
+      }
+
+      const currentItem = staged.find((item) => item.matchesEditor && item.mode === project.mode);
+      if (currentItem) {
+        syncPosterWorkspaceRevision(currentItem.mode, archiveStore.revision(currentItem.mode));
+        project.lastExported = currentItem.snapshot;
+        if (projectEditVersion === startEditVersion
+            && JSON.stringify(currentItem.updated) === JSON.stringify(serializableProjectObject())) {
+          stateDirty = false;
+        }
+        syncExportStatus();
+      }
+
+      const dateStamp = exportedAt.slice(0, 10);
+      downloadBlob(new Blob([zipBytes], {type: 'application/zip'}), `poster-archive-${dateStamp}.zip`);
+      setMessage(elements.outputMessage, '');
+      setStatus(`已导出 ${savedWorkspaces.length} 套榜单归档包`, true);
+    })();
+    exportingPromise = exportRun;
+    try {
+      await exportRun;
+    } finally {
+      if (exportingPromise === exportRun) exportingPromise = null;
+    }
+  } catch (error) {
+    setMessage(elements.outputMessage, `全套归档包导出失败：${error.message}`, true);
+    setStatus('归档导出失败', true);
+  } finally {
+    setExporting(false);
+  }
 }
 
 function updateThreshold(direction, value) {
@@ -1040,8 +1335,9 @@ function bindControls() {
     project.style.deltaMinusYOffset = Number(elements.minusYOffset.value) || 0;
     renderNow();
   });
-  elements.downloadPoster.addEventListener('click', downloadPng);
-  elements.downloadProject.addEventListener('click', downloadProjectJson);
+  elements.downloadPoster.addEventListener('click', () => void downloadPng());
+  elements.downloadProject.addEventListener('click', () => void downloadProjectJson());
+  elements.downloadArchive?.addEventListener('click', () => void downloadArchiveZip());
   elements.visualClose.addEventListener('click', () => elements.visualDialog.close());
   elements.visualDialog.addEventListener('close', () => { visualItemId = ''; });
 
@@ -1078,7 +1374,7 @@ function bindControls() {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       try {
-        if (switchingMode) return;
+        if (switchingMode || exporting) return;
         await flushPending();
         window.location.href=link.href;
       } catch(error) {
@@ -1087,7 +1383,7 @@ function bindControls() {
     });
   });
   window.addEventListener('beforeunload',event=>{
-    if (stateDirty || stateSaving || dirtyVisuals.size || visualSaving || selectingVisual) {
+    if (stateDirty || stateSaving || dirtyVisuals.size || visualSaving || selectingVisual || exporting) {
       void flushPending().catch(()=>{});
       event.preventDefault();
       event.returnValue='';

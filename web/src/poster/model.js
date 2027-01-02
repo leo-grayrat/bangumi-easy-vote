@@ -13,6 +13,15 @@ export const POSTER_MODES = Object.freeze([
 
 const DUAL_SECTION_MODES = new Set(['controversy', 'midseason-change', 'bgm-deviation']);
 
+const MODE_THRESHOLD_KEYS = Object.freeze({
+  red: Object.freeze(['scoreBgmDown', 'scoreBgmUp']),
+  black: Object.freeze(['scoreBgmDown', 'scoreBgmUp']),
+  'bgm-deviation': Object.freeze(['scoreBgmDown', 'scoreBgmUp']),
+  controversy: Object.freeze(['controversyDown', 'controversyUp']),
+  favorite: Object.freeze(['favoriteDown', 'favoriteUp']),
+  'midseason-change': Object.freeze(['midseasonDown', 'midseasonUp']),
+});
+
 const DEFAULT_THRESHOLDS = Object.freeze({
   scoreBgmDown: 0,
   scoreBgmUp: 0.7,
@@ -300,11 +309,106 @@ function defaultCopy(mode) {
   };
 }
 
+function createRankingSnapshot(items, mode) {
+  return posterDisplayRows(items, mode).slice(0, 10).map(({item, section, displayRank}) => ({
+    id: String(item.id ?? ''),
+    title: String(item.title ?? ''),
+    section: String(section ?? mode),
+    displayRank: Number(displayRank) || 0,
+  }));
+}
+
+export function normalizeLastExported(raw, mode = 'red') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const resolvedMode = POSTER_MODES.includes(mode) ? mode : 'red';
+  const exportedAt = String(raw.exportedAt ?? raw.exported_at ?? '').trim();
+  const hasThresholds = Boolean(raw.thresholds && typeof raw.thresholds === 'object' && !Array.isArray(raw.thresholds));
+  const rawRanking = Array.isArray(raw.ranking) ? raw.ranking : (Array.isArray(raw.entries) ? raw.entries : null);
+  const hasContent = Boolean(
+    exportedAt
+    || raw.title !== undefined
+    || raw.subtitle !== undefined
+    || raw.comparisonLabel !== undefined
+    || raw.comparison_label !== undefined
+    || hasThresholds
+    || rawRanking,
+  );
+  if (!hasContent) return null;
+
+  const copy = defaultCopy(resolvedMode);
+  const snapshot = {
+    exportedAt,
+    title: String(raw.title ?? copy.title),
+    subtitle: String(raw.subtitle ?? copy.subtitle),
+    comparisonLabel: String(raw.comparisonLabel ?? raw.comparison_label ?? copy.comparisonLabel),
+    thresholds: normalizeThresholds(hasThresholds ? raw.thresholds : {}, resolvedMode),
+  };
+  if (rawRanking) {
+    snapshot.ranking = rawRanking
+      .filter((entry) => entry && typeof entry === 'object')
+      .map((entry, index) => ({
+        id: String(entry.id ?? ''),
+        title: String(entry.title ?? ''),
+        section: String(entry.section ?? resolvedMode),
+        displayRank: nullablePositiveInteger(entry.displayRank ?? entry.display_rank) ?? (index + 1),
+      }));
+  }
+  return snapshot;
+}
+
+export function createExportSnapshot(project = {}, exportedAt = new Date().toISOString()) {
+  const normalized = normalizePosterProject(project);
+  return normalizeLastExported({
+    exportedAt: String(exportedAt || new Date().toISOString()),
+    title: normalized.title,
+    subtitle: normalized.subtitle,
+    comparisonLabel: normalized.comparisonLabel,
+    thresholds: normalized.thresholds,
+    ranking: createRankingSnapshot(normalized.items, normalized.mode),
+  }, normalized.mode);
+}
+
+export function posterExportDivergence(project = {}) {
+  const normalized = normalizePosterProject(project);
+  const snapshot = normalized.lastExported ?? null;
+  if (!snapshot) {
+    return {hasSnapshot: false, diverged: false, reasons: [], snapshot: null};
+  }
+  const reasons = [];
+  if (normalized.title !== snapshot.title) reasons.push('主标题');
+  if (normalized.subtitle !== snapshot.subtitle) reasons.push('英文副标题');
+  if (normalized.comparisonLabel !== snapshot.comparisonLabel) reasons.push('对比列标题');
+  const thresholdKeys = MODE_THRESHOLD_KEYS[normalized.mode] || MODE_THRESHOLD_KEYS.red;
+  if (thresholdKeys.some((key) => normalized.thresholds[key] !== snapshot.thresholds[key])) {
+    reasons.push('箭头阈值');
+  }
+  if (Array.isArray(snapshot.ranking)) {
+    const currentRanking = createRankingSnapshot(normalized.items, normalized.mode);
+    const rankingChanged = currentRanking.length !== snapshot.ranking.length
+      || currentRanking.some((entry, index) => {
+        const prev = snapshot.ranking[index];
+        return !prev
+          || entry.id !== prev.id
+          || entry.title !== prev.title
+          || entry.section !== prev.section
+          || entry.displayRank !== prev.displayRank;
+      });
+    if (rankingChanged) reasons.push('条目排序');
+  }
+  return {
+    hasSnapshot: true,
+    diverged: reasons.length > 0,
+    reasons,
+    snapshot,
+  };
+}
+
 export function normalizePosterProject(input = {}) {
   const requestedMode = String(input.mode ?? '').trim();
   const mode = POSTER_MODES.includes(requestedMode) ? requestedMode : 'red';
   const copy = defaultCopy(mode);
   const maxItems = DUAL_SECTION_MODES.has(mode) ? 100 : 10;
+  const lastExported = normalizeLastExported(input.lastExported ?? input.last_exported, mode);
   return {
     version: 1,
     mode,
@@ -314,6 +418,7 @@ export function normalizePosterProject(input = {}) {
     thresholds: normalizeThresholds(input.thresholds, mode),
     style: normalizeStyle(input.style ?? input),
     items: (Array.isArray(input.items) ? input.items : []).map(normalizeItem).slice(0, maxItems),
+    ...(lastExported ? {lastExported} : {}),
   };
 }
 
