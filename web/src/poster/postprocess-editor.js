@@ -16,7 +16,9 @@ import {
   savePosterPostprocess,
 } from './persistence.js';
 import {
+  DEFAULT_FOOTNOTE_STYLE,
   POSTPROCESS_DEFAULTS,
+  createDefaultPostprocess,
   formatThresholdNumber,
   normalizePosterPostprocess,
   resetModeFootnoteToPreset,
@@ -43,6 +45,10 @@ const FIT_LABELS = Object.freeze({
   cover: '铺满裁切',
   contain: '完整适应',
   original: '原始尺寸',
+});
+const ALIGN_LABELS = Object.freeze({
+  'left-block': '左对齐块',
+  right: '右对齐',
 });
 
 const elements = {
@@ -71,6 +77,8 @@ const elements = {
   downloadPsd: document.querySelector('#download-postprocess-psd'),
   entryCount: document.querySelector('#postprocess-entry-count'),
   footnote: document.querySelector('#postprocess-footnote'),
+  footnoteAlign: document.querySelector('#footnote-align'),
+  footnoteAlignLabel: document.querySelector('#footnote-align-label'),
   footnoteBottomY: document.querySelector('#footnote-bottom-y'),
   footnoteColor: document.querySelector('#footnote-color'),
   footnoteColorDark: document.querySelector('#footnote-color-dark'),
@@ -79,8 +87,15 @@ const elements = {
   footnoteFieldLabel: document.querySelector('#footnote-field-label'),
   footnoteFontSize: document.querySelector('#footnote-font-size'),
   footnoteLineHeight: document.querySelector('#footnote-line-height'),
+  footnotePsFont: document.querySelector('#footnote-ps-font'),
+  footnotePsFontLabel: document.querySelector('#footnote-ps-font-label'),
   footnoteRightX: document.querySelector('#footnote-right-x'),
   footnoteStateBadge: document.querySelector('#footnote-state-badge'),
+  footnoteStrokeColor: document.querySelector('#footnote-stroke-color'),
+  footnoteStrokeEnabled: document.querySelector('#footnote-stroke-enabled'),
+  footnoteStrokeHex: document.querySelector('#footnote-stroke-hex'),
+  footnoteStrokeWidth: document.querySelector('#footnote-stroke-width'),
+  footnoteTracking: document.querySelector('#footnote-tracking'),
   headerBgColor: document.querySelector('#header-bg-color'),
   headerBgHex: document.querySelector('#header-bg-hex'),
   layerStack: document.querySelector('#psd-layer-stack'),
@@ -118,7 +133,7 @@ let currentMode = 'red';
 let currentRankingFromDisk = false;
 let project = normalizePosterWorkspace({mode: 'red'});
 let visualPlans = [];
-let postprocess = normalizePosterPostprocess();
+let postprocess = createDefaultPostprocess();
 let persistenceReady = false;
 let dirty = false;
 let saveTimer = null;
@@ -323,10 +338,19 @@ function syncControls() {
 
   elements.footnoteColor.value = postprocess.footnoteStyle.color;
   elements.footnoteColorHex.value = postprocess.footnoteStyle.color;
+  elements.footnoteStrokeEnabled.checked = postprocess.footnoteStyle.strokeEnabled;
+  elements.footnoteStrokeColor.value = postprocess.footnoteStyle.strokeColor;
+  elements.footnoteStrokeHex.value = postprocess.footnoteStyle.strokeColor;
+  elements.footnoteStrokeWidth.value = String(postprocess.footnoteStyle.strokeWidth);
   elements.footnoteFontSize.value = String(postprocess.footnoteStyle.fontSize);
   elements.footnoteLineHeight.value = String(postprocess.footnoteStyle.lineHeight);
+  elements.footnoteTracking.value = String(postprocess.footnoteStyle.tracking);
+  elements.footnoteAlign.value = postprocess.footnoteStyle.align;
+  elements.footnoteAlignLabel.textContent = ALIGN_LABELS[postprocess.footnoteStyle.align] || ALIGN_LABELS['left-block'];
   elements.footnoteRightX.value = String(postprocess.footnoteStyle.rightX);
   elements.footnoteBottomY.value = String(postprocess.footnoteStyle.bottomY);
+  elements.footnotePsFont.value = postprocess.footnoteStyle.psFontName;
+  elements.footnotePsFontLabel.textContent = postprocess.footnoteStyle.psFontName;
 
   const layers = activePostprocessLayers(project, postprocess, media);
   elements.layerStack.textContent = `PSD 图层（底 → 顶）：${layers.join(' → ')}`;
@@ -694,7 +718,7 @@ function bindControls() {
   });
 
   elements.footnoteColor.addEventListener('input', () => {
-    postprocess.footnoteStyle.color = normalizeHexColor(elements.footnoteColor.value, '#1f1c1c');
+    postprocess.footnoteStyle.color = normalizeHexColor(elements.footnoteColor.value, DEFAULT_FOOTNOTE_STYLE.color);
     elements.footnoteColorHex.value = postprocess.footnoteStyle.color;
     renderNow();
   });
@@ -710,13 +734,42 @@ function bindControls() {
   });
   elements.footnoteColorDark.addEventListener('click', () => {
     postprocess.footnoteStyle.color = '#1f1c1c';
+    postprocess.footnoteStyle.strokeEnabled = false;
     syncControls();
     renderNow();
   });
   elements.footnoteColorWhite.addEventListener('click', () => {
     postprocess.footnoteStyle.color = '#ffffff';
+    postprocess.footnoteStyle.strokeEnabled = true;
+    postprocess.footnoteStyle.strokeWidth = Math.max(1, postprocess.footnoteStyle.strokeWidth || DEFAULT_FOOTNOTE_STYLE.strokeWidth);
     syncControls();
     renderNow();
+  });
+  elements.footnoteStrokeEnabled.addEventListener('change', () => {
+    postprocess.footnoteStyle.strokeEnabled = elements.footnoteStrokeEnabled.checked;
+    renderNow();
+  });
+  elements.footnoteStrokeColor.addEventListener('input', () => {
+    postprocess.footnoteStyle.strokeColor = normalizeHexColor(elements.footnoteStrokeColor.value, DEFAULT_FOOTNOTE_STYLE.strokeColor);
+    elements.footnoteStrokeHex.value = postprocess.footnoteStyle.strokeColor;
+    renderNow();
+  });
+  elements.footnoteStrokeHex.addEventListener('input', () => {
+    applyHexInput(elements.footnoteStrokeHex.value, (hex) => {
+      postprocess.footnoteStyle.strokeColor = hex;
+      elements.footnoteStrokeColor.value = hex;
+      renderNow();
+    });
+  });
+  elements.footnoteStrokeHex.addEventListener('blur', () => {
+    elements.footnoteStrokeHex.value = postprocess.footnoteStyle.strokeColor;
+  });
+  elements.footnoteStrokeWidth.addEventListener('input', () => {
+    const num = Number(elements.footnoteStrokeWidth.value);
+    if (Number.isFinite(num) && num >= 0) {
+      postprocess.footnoteStyle.strokeWidth = Math.min(12, Math.round(num));
+      renderNow();
+    }
   });
   elements.footnoteFontSize.addEventListener('input', () => {
     const num = Number(elements.footnoteFontSize.value);
@@ -736,6 +789,18 @@ function bindControls() {
       renderNow();
     }
   });
+  elements.footnoteTracking.addEventListener('input', () => {
+    const num = Number(elements.footnoteTracking.value);
+    if (Number.isFinite(num)) {
+      postprocess.footnoteStyle.tracking = Math.min(400, Math.max(-100, Math.round(num)));
+      renderNow();
+    }
+  });
+  elements.footnoteAlign.addEventListener('change', () => {
+    postprocess.footnoteStyle.align = elements.footnoteAlign.value === 'right' ? 'right' : 'left-block';
+    elements.footnoteAlignLabel.textContent = ALIGN_LABELS[postprocess.footnoteStyle.align] || ALIGN_LABELS['left-block'];
+    renderNow();
+  });
   elements.footnoteRightX.addEventListener('input', () => {
     const num = Number(elements.footnoteRightX.value);
     if (Number.isFinite(num) && num >= 120) {
@@ -749,6 +814,16 @@ function bindControls() {
       postprocess.footnoteStyle.bottomY = Math.min(1800, Math.round(num));
       renderNow();
     }
+  });
+  elements.footnotePsFont.addEventListener('change', () => {
+    postprocess.footnoteStyle.psFontName = elements.footnotePsFont.value === 'MicrosoftYaHei'
+      ? 'MicrosoftYaHei'
+      : 'NotoSansSC-Bold';
+    postprocess.footnoteStyle.fontFamily = postprocess.footnoteStyle.psFontName === 'MicrosoftYaHei'
+      ? '"Microsoft YaHei", "Noto Sans SC", sans-serif'
+      : DEFAULT_FOOTNOTE_STYLE.fontFamily;
+    elements.footnotePsFontLabel.textContent = postprocess.footnoteStyle.psFontName;
+    renderNow();
   });
 
   elements.downloadPsd.addEventListener('click', exportLayeredPsd);
@@ -789,7 +864,7 @@ async function init() {
     media.trendIcons = await loadTrendIcons();
 
     const savedPostprocess = await loadPosterPostprocess();
-    postprocess = normalizePosterPostprocess(savedPostprocess ?? {});
+    postprocess = savedPostprocess ? normalizePosterPostprocess(savedPostprocess) : createDefaultPostprocess();
     const missingPackSlots = await restorePostprocessImages();
     const initialMode = readLastMode();
     const missingVisuals = await loadRankingForMode(initialMode);
