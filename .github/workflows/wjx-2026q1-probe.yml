@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Probe WJX API for 5.0-10.0 0.5-step scale, optional flag, and image readback
+      - name: Read back user-edited Q4 and test exact API replication
         env:
           WJX_API_KEY: ${{ secrets.WJX_API_KEY }}
         run: |
@@ -82,166 +82,176 @@ jobs:
                               return int(raw)
               return None
 
-          # 1. Create a tiny valid PNG and upload via 1000104
+          def dump_q(prefix, q):
+              qt = str(q.get("q_title") or "").split("<br>")[0][:50]
+              meta = {
+                  k: q.get(k)
+                  for k in sorted(q.keys())
+                  if k not in ("items", "q_title")
+              }
+              items = [
+                  {k: it.get(k) for k in ("item_index", "item_title", "item_score") if k in it}
+                  for it in (q.get("items") or [])
+                  if isinstance(it, dict)
+              ]
+              print(f"{prefix} Q{q.get('q_index')} [{qt}] meta={json.dumps(meta, ensure_ascii=False)}")
+              print(f"{prefix}   items={json.dumps(items, ensure_ascii=False)}")
+
+          # === PART 1: Read back user's edited draft EasyVote 5-10半档探测_ALL4_100303 ===
+          ok, listing, _ = call("1000002", page_index=1, page_size=30, status=0)
+          edited_vid = None
+          if ok:
+              for row in values(listing):
+                  if isinstance(row, dict) and str(row.get("title") or "").startswith("EasyVote 5-10半档探测_ALL4"):
+                      edited_vid = extract_vid(row)
+                      if edited_vid:
+                          break
+          edited_q4_style = None
+          edited_q4_has_value = None
+          edited_q4_vector = None
+          if edited_vid:
+              ok2, detail, _ = call("1000001", vid=edited_vid, nocache=1, get_questions=True, get_items=True, get_exts=True)
+              if ok2 and isinstance(detail, dict):
+                  print("=== PART 1: User-edited draft readback ===")
+                  for q in detail.get("questions") or []:
+                      if isinstance(q, dict):
+                          dump_q("[EDITED]", q)
+                          if q.get("q_index") == 4:
+                              edited_q4_style = q.get("style")
+                              edited_q4_has_value = q.get("has_value")
+                              edited_q4_vector = q.get("vector_level")
+          else:
+              print("PART 1: Could not locate previous ALL4 draft.")
+
+          # Upload tiny test PNG for PART 2 image check
           def chunk(name, data):
               return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-
           w, h = 64, 40
-          pixels = b"".join(
-              b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(w))
-              for _ in range(h)
-          )
+          pixels = b"".join(b"\x00" + b"".join(bytes((45, 110, 210)) for _ in range(w)) for _ in range(h))
           png = (
               b"\x89PNG\r\n\x1a\n"
               + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
               + chunk(b"IDAT", zlib.compress(pixels))
               + chunk(b"IEND", b"")
           )
-          ok, uploaded, _ = call(
-              "1000104",
-              file_name="easyvote-probe-20270102.png",
-              file=base64.b64encode(png).decode("ascii"),
-          )
-          if not ok:
-              raise SystemExit("Image upload failed.")
-
-          img_url = None
-          for val in values(uploaded):
-              if isinstance(val, str) and val.startswith(("https://", "http://", "//")):
-                  addr = urllib.parse.urljoin("https://www.wjx.cn/", val.strip())
-                  parsed = urllib.parse.urlsplit(addr)
-                  if parsed.hostname and not parsed.username:
-                      img_url = parsed._replace(scheme="https").geturl()
+          ok_up, uploaded, _ = call("1000104", file_name="easyvote-rep-20270102.png", file=base64.b64encode(png).decode("ascii"))
+          img_url = ""
+          if ok_up:
+              for val in values(uploaded):
+                  if isinstance(val, str) and val.startswith(("https://", "http://", "//")):
+                      img_url = urllib.parse.urlsplit(urllib.parse.urljoin("https://www.wjx.cn/", val.strip()))._replace(scheme="https").geturl()
                       break
-          if not img_url:
-              raise SystemExit("Could not extract uploaded image URL.")
-          print("Image upload OK, host=", urllib.parse.urlsplit(img_url).hostname)
+          img_tag = f'<br><img src="{html.escape(img_url, quote=True)}">' if img_url else ""
 
-          img_tag = '<br><img src="' + html.escape(img_url, quote=True) + '">'
-          half_steps = ["5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0", "9.5", "10.0"]
-          int_steps = ["5", "6", "7", "8", "9", "10"]
-
-          cases = [
-              (
-                  "CaseA",
-                  {
-                      "qtype": "量表题",
-                      "title": "CaseA 量表 5.0-10.0(0.5档) 选填+图" + img_tag,
-                      "select": half_steps,
-                      "minvaluetext": "5.0 一般",
-                      "maxvaluetext": "10.0 神作",
-                      "requir": False,
-                  },
-              ),
-              (
-                  "CaseB",
-                  {
-                      "qtype": "量表题",
-                      "title": "CaseB 量表 5.0-10.0(0.5档) 必填",
-                      "select": half_steps,
-                      "minvaluetext": "5.0 一般",
-                      "maxvaluetext": "10.0 神作",
-                      "requir": True,
-                  },
-              ),
-              (
-                  "CaseC",
-                  {
-                      "qtype": "单选",
-                      "title": "CaseC 单选 5.0-10.0(0.5档) 选填+图" + img_tag,
-                      "select": half_steps,
-                      "requir": False,
-                  },
-              ),
-              (
-                  "CaseD",
-                  {
-                      "qtype": "量表题",
-                      "title": "CaseD 量表 整数5-10 选填",
-                      "select": int_steps,
-                      "minvaluetext": "5",
-                      "maxvaluetext": "10",
-                      "requir": False,
-                  },
-              ),
+          # Build 11-step 5.0..10.0 items with custom endpoint titles and decimal item_score
+          scores = [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0]
+          titles_11 = ["非常不满意"] + [str(i) for i in range(2, 11)] + ["非常满意"]
+          wire_items = [
+              {"q_index": 1, "item_index": idx, "item_title": t, "item_score": sc}
+              for idx, (t, sc) in enumerate(zip(titles_11, scores), 1)
+          ]
+          wire_items_2 = [
+              {"q_index": 2, "item_index": idx, "item_title": t, "item_score": sc}
+              for idx, (t, sc) in enumerate(zip(titles_11, scores), 1)
           ]
 
-          class ImgFinder(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.srcs = []
-              def handle_starttag(self, tag, attrs):
-                  if tag.lower() == "img":
-                      self.srcs.append(dict(attrs).get("src", ""))
+          # === PART 2A: Test Action 1000101 (structured questions JSON) ===
+          print("\n=== PART 2A: Test Action 1000101 (structured scale with decimal item_score) ===")
+          q1_wire = {
+              "q_index": 1,
+              "q_type": 3,
+              "q_subtype": 302,
+              "q_title": "Rep1 1000101 11级量表(5.0-10.0) 选填+图" + img_tag,
+              "is_requir": False,
+              "items": wire_items,
+          }
+          q2_wire = {
+              "q_index": 2,
+              "q_type": 3,
+              "q_subtype": 302,
+              "q_title": "Rep2 1000101 复刻Q4样式+小数分值" + img_tag,
+              "is_requir": False,
+              "items": wire_items_2,
+          }
+          if edited_q4_style is not None:
+              q2_wire["style"] = edited_q4_style
+          if edited_q4_has_value is not None:
+              q2_wire["has_value"] = edited_q4_has_value
+          if edited_q4_vector is not None:
+              q2_wire["vector_level"] = edited_q4_vector
 
-          def try_create_and_readback(label, q_rows):
-              ts = time.strftime("%H%M%S", time.gmtime())
-              title = f"EasyVote 5-10半档探测_{label}_{ts}"
-              rows = [{"qtype": "问卷基础信息", "title": title, "atype": 1}] + q_rows
-              jsonl = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
-              ok, created, err = call(
-                  "1000106",
-                  title=title,
-                  atype=1,
-                  desc="临时API能力探测草稿",
-                  publish=False,
-                  surveydatajson=jsonl,
-              )
-              if not ok:
-                  print(f"[{label}] CREATE FAILED: {err}")
-                  return False
-              vid = extract_vid(created)
-              if not vid:
-                  ok2, listing, _ = call("1000002", page_index=1, page_size=20, status=0)
-                  if ok2:
-                      for row in values(listing):
-                          if isinstance(row, dict) and row.get("title") == title:
-                              vid = extract_vid(row)
-                              if vid:
-                                  break
-              print(f"[{label}] CREATE OK (vid_found={bool(vid)})")
-              if not vid:
-                  return True
-              ok3, detail, err3 = call(
-                  "1000001",
-                  vid=vid,
-                  get_questions=True,
-                  get_items=True,
-                  get_exts=True,
-              )
-              if not ok3:
-                  print(f"[{label}] READBACK FAILED: {err3}")
-                  return False
-              print(f"[{label}] READBACK status={detail.get('status')} question_count={len(detail.get('questions') or [])}")
-              for q in detail.get("questions") or []:
-                  if not isinstance(q, dict):
-                      continue
-                  qt = str(q.get("q_title") or "")
-                  parser = ImgFinder()
-                  parser.feed(qt)
-                  safe_label = qt.split("<br>")[0][:40]
-                  img_match = (parser.srcs == [img_url]) if "图" in safe_label else (len(parser.srcs) == 0)
-                  items = q.get("items") or []
-                  item_summary = [
-                      {k: it.get(k) for k in ("item_title", "item_value", "item_index", "item_score") if k in it}
-                      for it in items
-                      if isinstance(it, dict)
-                  ]
-                  item_keys = sorted(items[0].keys()) if items and isinstance(items[0], dict) else []
-                  q_keys = sorted(k for k in q.keys() if k not in ("items", "q_title"))
-                  print(
-                      f"  Q{q.get('q_index')} [{safe_label}] | q_type={q.get('q_type')} q_subtype={q.get('q_subtype')} "
-                      f"is_requir={q.get('is_requir')} min={q.get('min_value_text')!r} max={q.get('max_value_text')!r} "
-                      f"img_ok={img_match} items_n={len(items)}"
-                  )
-                  print(f"    q_keys={q_keys}")
-                  print(f"    item_keys={item_keys}")
-                  print(f"    items={json.dumps(item_summary, ensure_ascii=False)}")
-              return True
+          ts = time.strftime("%H%M%S", time.gmtime())
+          t_101 = f"EasyVote 1000101伪装量表复刻_{ts}"
+          ok101, created101, err101 = call(
+              "1000101",
+              title=t_101,
+              desc="测试1000101小数分值量表复刻",
+              questions=json.dumps([q1_wire, q2_wire], ensure_ascii=False),
+              publish=False,
+          )
+          if ok101:
+              vid101 = extract_vid(created101)
+              print(f"[1000101] CREATE OK (vid_found={bool(vid101)})")
+              if vid101:
+                  ok_rb, det101, _ = call("1000001", vid=vid101, nocache=1, get_questions=True, get_items=True, get_exts=True)
+                  if ok_rb and isinstance(det101, dict):
+                      for q in det101.get("questions") or []:
+                          if isinstance(q, dict):
+                              dump_q("[1000101-RB]", q)
+                              qt_html = str(q.get("q_title") or "")
+                              print("  img_retained=", (img_url in qt_html) if img_url else False)
+          else:
+              print(f"[1000101] FAILED: {err101}")
 
-          # First try all 4 cases together in one draft
-          if not try_create_and_readback("ALL4", [row for _, row in cases]):
-              print("Combined draft rejected; isolating each case individually...")
-              for name, row in cases:
-                  try_create_and_readback(name, [row])
+          # === PART 2B: Test Action 1000106 (JSONL candidate score formats) ===
+          print("\n=== PART 2B: Test Action 1000106 (JSONL decimal score syntax probes) ===")
+          t_106 = f"EasyVote 1000106小数分值语法探测_{ts}"
+          rows_106 = [
+              {"qtype": "问卷基础信息", "title": t_106, "atype": 1},
+              {
+                  "qtype": "量表题",
+                  "title": "J1 量表 select带竖线分值" + img_tag,
+                  "select": [f"{t}〖{sc}〗" for t, sc in zip(titles_11, scores)],
+                  "requir": False,
+              },
+              {
+                  "qtype": "量表题",
+                  "title": "J2 量表 select+scores字段",
+                  "select": titles_11,
+                  "scores": scores,
+                  "requir": False,
+              },
+              {
+                  "qtype": "量表题",
+                  "title": "J3 量表 select+score字段",
+                  "select": titles_11,
+                  "score": [str(sc) for sc in scores],
+                  "requir": False,
+              },
+              {
+                  "qtype": "评分单选",
+                  "title": "J4 评分单选 select带竖线",
+                  "select": [f"{t}|{sc}" for t, sc in zip(titles_11, scores)],
+                  "requir": False,
+              },
+          ]
+          ok106, created106, err106 = call(
+              "1000106",
+              title=t_106,
+              atype=1,
+              desc="探测1000106自定义分值语法",
+              publish=False,
+              surveydatajson="\n".join(json.dumps(r, ensure_ascii=False) for r in rows_106),
+          )
+          if ok106:
+              vid106 = extract_vid(created106)
+              print(f"[1000106] CREATE OK (vid_found={bool(vid106)})")
+              if vid106:
+                  ok_rb2, det106, _ = call("1000001", vid=vid106, nocache=1, get_questions=True, get_items=True, get_exts=True)
+                  if ok_rb2 and isinstance(det106, dict):
+                      for q in det106.get("questions") or []:
+                          if isinstance(q, dict):
+                              dump_q("[1000106-RB]", q)
+          else:
+              print(f"[1000106] FAILED: {err106}")
           PY
