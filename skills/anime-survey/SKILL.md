@@ -1000,14 +1000,14 @@ SD 的上箭头在源码中优先判断，因此为避免上下界重合时歧�
 
 这次讨论产生了现有的按作品归属的视觉方案库、各榜独立保存、切换恢复，以及带实际裁切缩略图的一键复用入口。JSON 不嵌入图片二进制，因为主要需求是同一台电脑继续编辑。本地路径和当前操作见上文，未来执行调查直接利用这些功能即可，不需要重新设计它们。
 
-### 10.5 季节海报包装、选材与标准素材包流程
+### 10.5 季节海报包装与选材辅助流程
 
-透明榜单 PNG 导出后，外层季节背景、左上品牌 Logo、对角前景手绘装饰与顶栏配色通过配套脚本 [`scripts/poster_assets.py`](scripts/poster_assets.py)（纯标准库 + Pillow）与工作台后处理页 `postprocess.html` 两段式协作完成。不要把外部图源检索塞进 EasyVote 服务端；按以下固定四步执行选材与验收：
+透明榜单 PNG 导出后，外层季节背景与手绘前景装饰的前期选材、套版对比、拆件与五榜避让核对可通过配套脚本 [`scripts/poster_assets.py`](scripts/poster_assets.py)（纯标准库 + Pillow，需系统可用 CJK 字体或通过 `--font` 指定）完成；不要把外部图源检索塞进 EasyVote 服务端。选定并验货通过后，导出成品时可导入 EasyVote 后处理工作台 `postprocess.html`（位于 `feat/poster-postprocess` 分支 / v1.3 发布）或直接放入 Photoshop PSD 模板。按以下固定四步执行选材与核对：
 
-1. **硬过滤选材与接触表初筛（`search-bg`）：** 明确避坑游戏素材站（如 OKUMONO、AniBG、AIPICT 等游戏背景素材站）与游戏截图，强制排除 `ai-generated`、`ai-assisted` 标签，优先在 Pixiv / Safebooru 检索高收藏、长边 `≥2500px` 的手绘插画。支持春 / 夏 / 秋 / 冬四季标签预设（`--season spring|summer|autumn|winter`，组合天空、云霞、树冠、黄昏等自然意象标签，也可与 `--tags` 组合），自动拼出带 Pixiv ID、UTF-8 中日文画师名与原图尺寸标注的缩略接触表（`contact_sheet.jpg`）供快速初筛。
-2. **强制“实机缝隙套版对比预览”（`preview-bg`）：** 初筛出 4–6 张候选图后，批量将左侧主体人物推出画布、裁取干净的“风景一角”（支持自动裁切与手工 `--crop`），逐张套到真实 `1200×1800` 透明榜单 PNG 后面生成单张预览及多图对比预览总表（查看 10px 卡片缝隙与 150px 透明底栏露出的真实色彩与杂乱度，可选 `--header-color` 联测顶栏色），避免仅看原图误判撞色或背景过花。
-3. **手绘装饰连通域拆件与五榜双角防撞字核对（`split-props` + `check-clearance`）：** 装饰件固定走真实手绘透明底 PNG 或白底手绘 PNG/JPG（拒绝 AI 塑料感贴纸），由脚本按连通域自动拆成四周透明的独立单件 PNG（支持透明底与白底边缘泛洪去白底 `--white-bg`）。随后把右上角小件（`--top-right-prop`）与左下角大件（`--bottom-left-prop`）同时叠放到全部 5 张榜单（五榜）PNG 上，生成 1:1 避让/防撞字核对图（支持轻量投影 `--shadow` 无坐标漂移与探出画布负坐标），重点确保不压最长副标题（如 BGM 评分偏差）及列头文字（如喜爱度 `VS SCORE RANK`）。
-4. **输出标准素材包喂回 `postprocess.html`（`build-pack`）：** 选定并验货通过后，输出干净的标准素材包目录（`1200×1800` 裁切背景图、左上 `344×146` 品牌块 Logo PNG、分角前景装饰 PNG 及含推荐顶栏 `#RRGGBB` 色值与脚注描边色的 `pack-manifest.json`），直接拖入 `postprocess.html` 一次性出齐整套成品 PNG 与分层 PSD。可离线核验的秋季季节模板范例见 [`examples/autumn-season-pack/pack-manifest.json`](examples/autumn-season-pack/pack-manifest.json)。
+1. **硬过滤选材与接触表初筛（`search-bg`）：** 明确避坑游戏素材站（如 OKUMONO、AniBG、AIPICT 等游戏背景素材站）与游戏截图，强制排除 `ai-generated`、`ai-assisted` 标签，优先在 Pixiv / Safebooru 检索高收藏、长边 `≥2500px` 的手绘插画。支持春 / 夏 / 秋 / 冬四季标签预设（`--season spring|summer|autumn|winter`，组合天空、云霞、树冠、黄昏等自然意象标签，也可与 `--tags` 组合），自动拼出带 Pixiv ID、UTF-8 中日文画师名与原图尺寸标注的缩略接触表（`contact_sheet.jpg`）供快速初筛；找不到可用 CJK 字体时直接报错，绝不静默输出缺字方框。
+2. **强制“实机缝隙套版对比预览”（`preview-bg`）：** 初筛并下载 4–6 张候选原图到本地后，批量将左侧主体人物推出画布、裁取干净的“风景一角”（支持自动裁切、手工 `--crop` 与含本地路径的 JSON 清单），逐张套到真实 `1200×1800` 透明榜单 PNG 后面生成带序号唯一命名的单张预览及多图对比预览总表（查看 10px 卡片缝隙与 150px 透明底栏露出的真实色彩与杂乱度，可选 `--header-color` 联测顶栏色），避免仅看原图误判撞色或背景过花。
+3. **手绘装饰连通域拆件（`split-props`）：** 装饰件固定走真实手绘透明底 PNG 或白底手绘 PNG/JPG（拒绝 AI 塑料感贴纸），由脚本按连通域自动拆成四周透明的独立单件 PNG（支持透明底与白底边缘泛洪去白底 `--white-bg`，保留物件内部白色高光）。
+4. **五榜双角 1:1 防撞字避让核对（`check-clearance`）：** 把右上角小件（`--top-right-prop`）与左下角大件（`--bottom-left-prop`）同时叠放到全部 5 张榜单（五榜）PNG 上，生成 1:1 避让/防撞字核对图（支持轻量投影 `--shadow` 零坐标漂移、探出画布负坐标与非 `1200×1800` 背景自动裁放），重点确保不压最长副标题（如 BGM 评分偏差）及列头文字（如喜爱度 `VS SCORE RANK`）。核对无误后，导出成品时可导入 EasyVote 后处理工作台 `postprocess.html`（位于 `feat/poster-postprocess` 分支 / v1.3 发布）或直接放入 Photoshop PSD 模板完成终稿排版。
 
 ## 11. 主观评论分析、归类和按作品整理
 
