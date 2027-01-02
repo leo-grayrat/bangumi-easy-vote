@@ -98,32 +98,59 @@ function centerText(ctx, text, x1, y1, x2, y2, {font, fill = COLORS.white, yOffs
   ctx.fillText(text, (x1 + x2) / 2, baseline);
 }
 
-function drawHeader(ctx, project, resources = {}) {
+export function measureHeaderTextLayout(ctx, project) {
   const {style} = project;
+  const titleFont = fontString(900, style.fontSizes.headerTitle, style.fontFamilies.headerTitle);
+  const subtitleFont = fontString(900, style.fontSizes.headerSubtitle, style.fontFamilies.headerSubtitle);
+  ctx.font = titleFont;
+  const tm = ctx.measureText(project.title || '');
+  const titleHeight = textHeight(tm, style.fontSizes.headerTitle * 0.9);
+  const titleWidth = Math.ceil(tm.width || 0);
+  ctx.font = subtitleFont;
+  const sm = ctx.measureText(project.subtitle || '');
+  const subtitleHeight = textHeight(sm, style.fontSizes.headerSubtitle * 0.9);
+  const subtitleWidth = Math.ceil(sm.width || 0);
+  const total = titleHeight + style.headerLineGap + subtitleHeight;
+  const top = (POSTER_LAYOUT.headerHeight - total) / 2;
+  const subtitleTop = top + titleHeight + style.headerLineGap;
+  return {
+    titleFont,
+    subtitleFont,
+    x: 365,
+    title: {
+      left: 365,
+      top,
+      right: 365 + titleWidth,
+      bottom: top + titleHeight,
+      width: titleWidth,
+      height: titleHeight,
+    },
+    subtitle: {
+      left: 365,
+      top: subtitleTop,
+      right: 365 + subtitleWidth,
+      bottom: subtitleTop + subtitleHeight,
+      width: subtitleWidth,
+      height: subtitleHeight,
+    },
+  };
+}
+
+function drawHeader(ctx, project, resources = {}) {
   const headerBackground = normalizeHexColor(resources.headerBackgroundColor, COLORS.header);
   ctx.fillStyle = COLORS.brand;
   ctx.fillRect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
   ctx.fillStyle = headerBackground;
   ctx.fillRect(HEADER_TITLE_BAR.x, HEADER_TITLE_BAR.y, HEADER_TITLE_BAR.width, HEADER_TITLE_BAR.height);
 
-  const titleFont = fontString(900, style.fontSizes.headerTitle, style.fontFamilies.headerTitle);
-  const subtitleFont = fontString(900, style.fontSizes.headerSubtitle, style.fontFamilies.headerSubtitle);
-  ctx.font = titleFont;
-  const tm = ctx.measureText(project.title);
-  const titleHeight = textHeight(tm, style.fontSizes.headerTitle * 0.9);
-  ctx.font = subtitleFont;
-  const sm = ctx.measureText(project.subtitle);
-  const subtitleHeight = textHeight(sm, style.fontSizes.headerSubtitle * 0.9);
-  const total = titleHeight + style.headerLineGap + subtitleHeight;
-  const top = (POSTER_LAYOUT.headerHeight - total) / 2;
-
+  const layout = measureHeaderTextLayout(ctx, project);
   ctx.textAlign = 'left';
   ctx.fillStyle = COLORS.white;
   ctx.textBaseline = 'top';
-  ctx.font = titleFont;
-  ctx.fillText(project.title, 365, top);
-  ctx.font = subtitleFont;
-  ctx.fillText(project.subtitle, 365, top + titleHeight + style.headerLineGap);
+  ctx.font = layout.titleFont;
+  ctx.fillText(project.title, layout.x, layout.title.top);
+  ctx.font = layout.subtitleFont;
+  ctx.fillText(project.subtitle, layout.x, layout.subtitle.top);
 }
 
 function placeholder(ctx, x, y, width, height, seed) {

@@ -1,6 +1,6 @@
 import {initializeCanvas, writePsdUint8Array} from '../vendor/ag-psd/ag-psd.mjs';
 import {normalizePosterProject} from './model.js';
-import {POSTER_LAYOUT, normalizeHexColor, renderPoster} from './renderer.js';
+import {POSTER_LAYOUT, measureHeaderTextLayout, normalizeHexColor, renderPoster} from './renderer.js';
 import {normalizePosterPostprocess, resolveFootnoteText} from './postprocess-model.js';
 
 export const PSD_LAYER_NAMES = Object.freeze({
@@ -8,8 +8,16 @@ export const PSD_LAYER_NAMES = Object.freeze({
   ranking: '榜单',
   logo: 'Logo',
   decoration: '前景装饰',
+  decorationTopRight: '右上前景装饰',
   footnote: '右下描述文案',
 });
+
+export const SAFE_ZONE_RECTS = Object.freeze([
+  Object.freeze({id: 'subtitle', label: '最长副标题区', x: 360, y: 94, width: 814, height: 42}),
+  Object.freeze({id: 'right-header', label: '右列头区（VS SCORE RANK）', x: 989, y: 146, width: 187, height: 22}),
+  Object.freeze({id: 'row1-stats', label: '首行数据区', x: 1054, y: 170, width: 122, height: 134}),
+  Object.freeze({id: 'footnote', label: '右下脚注区', x: 340, y: 1664, width: 836, height: 100}),
+]);
 
 export function hexToRgb(hexColor) {
   const normalized = normalizeHexColor(hexColor, '#000000');
@@ -56,7 +64,7 @@ export function computeBackgroundDrawRect(config, imageWidth, imageHeight, canva
 export function computeLogoPlacement(config, imageWidth, imageHeight) {
   const iw = Math.max(1, imageWidth);
   const ih = Math.max(1, imageHeight);
-  const width = Math.max(1, Math.round(Number(config?.width) || 220));
+  const width = Math.max(1, Math.round(Number(config?.width) || POSTER_LAYOUT.brandWidth));
   const height = Math.max(1, Math.round(ih * (width / iw)));
   const left = Math.round(Number(config?.x) || 0);
   const top = Math.round(Number(config?.y) || 0);
@@ -67,6 +75,22 @@ export function computeLogoPlacement(config, imageWidth, imageHeight) {
     height,
     right: left + width,
     bottom: top + height,
+  };
+}
+
+export function computeClippedLogoBounds(rect) {
+  const left = Math.max(0, rect.left);
+  const top = Math.max(0, rect.top);
+  const right = Math.min(POSTER_LAYOUT.brandWidth, rect.right);
+  const bottom = Math.min(POSTER_LAYOUT.headerHeight, rect.bottom);
+  if (right <= left || bottom <= top) return null;
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
   };
 }
 
@@ -86,6 +110,61 @@ export function computeDecorationPlacement(config, imageWidth, imageHeight) {
     right: left + width,
     bottom: top + height,
   };
+}
+
+function rectsOverlap(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+export function computeActiveDecorationBoxes(postprocess, media = {}, getOpaqueBounds = null) {
+  const boxes = [];
+  for (const [slot, image] of [
+    ['decoration', media.decorationImage],
+    ['decorationTopRight', media.decorationTopRightImage],
+  ]) {
+    const cfg = postprocess?.[slot];
+    if (!cfg?.enabled || !cfg?.asset || !(Number(cfg.opacity) > 0) || !image) continue;
+    const {width: iw, height: ih} = imageDimensions(image);
+    if (!iw || !ih) continue;
+    const rect = computeDecorationPlacement(cfg, iw, ih);
+    const opaque = (typeof getOpaqueBounds === 'function' ? getOpaqueBounds(image) : null)
+      || {x0: 0, y0: 0, x1: 1, y1: 1};
+    boxes.push({
+      slot,
+      left: rect.left + rect.width * opaque.x0,
+      top: rect.top + rect.height * opaque.y0,
+      right: rect.left + rect.width * opaque.x1,
+      bottom: rect.top + rect.height * opaque.y1,
+    });
+  }
+  return boxes;
+}
+
+export function detectRankingCollisions(rawProject, decorationBoxes, measureCtx) {
+  if (!Array.isArray(decorationBoxes) || !decorationBoxes.length) return [];
+  const project = normalizePosterProject(rawProject);
+  const headerLayout = measureHeaderTextLayout(measureCtx, project);
+  const zones = [];
+  if (project.subtitle && headerLayout.subtitle.width > 0 && headerLayout.subtitle.height > 0) {
+    zones.push({
+      name: '副标题',
+      left: headerLayout.subtitle.left,
+      top: headerLayout.subtitle.top,
+      right: Math.min(POSTER_LAYOUT.width, headerLayout.subtitle.right),
+      bottom: headerLayout.subtitle.bottom,
+    });
+  }
+  zones.push(
+    {name: `右列头(${project.comparisonLabel || 'VS BANGUMI'})`, left: 989, top: 146, right: 1176, bottom: 168},
+    {name: '首行数据', left: 1054, top: 170, right: 1176, bottom: 304},
+  );
+  const hits = [];
+  for (const zone of zones) {
+    if (decorationBoxes.some((box) => rectsOverlap(box, zone))) {
+      hits.push(zone.name);
+    }
+  }
+  return hits;
 }
 
 function defaultCreateCanvas(width, height) {
@@ -288,6 +367,89 @@ function drawBackgroundOnCanvas(ctx, config, image) {
   return true;
 }
 
+function drawDecorationOnCanvas(ctx, config, image, createCanvas = defaultCreateCanvas) {
+  const {width: iw, height: ih} = imageDimensions(image);
+  if (!config?.enabled || !config?.asset || !iw || !ih) return false;
+  const rect = computeDecorationPlacement(config, iw, ih);
+  ctx.save();
+  ctx.globalAlpha = config.opacity;
+  if (config.shadow) {
+    // Render shadow-only passes by shifting the source outside the scratch canvas, then composite
+    // the original artwork exactly once so semi-transparent alpha stays consistent with PSD.
+    const pad = 10;
+    const tempW = rect.width + pad * 2;
+    const tempH = rect.height + pad * 2;
+    if (tempW <= 4096 && tempH <= 4096) {
+      const scratch = createCanvas(tempW, tempH);
+      const sctx = scratch.getContext('2d');
+      if (sctx) {
+        const shiftX = tempW + pad * 2;
+        sctx.shadowColor = 'rgba(20, 12, 8, 0.45)';
+        sctx.shadowOffsetX = -shiftX;
+        sctx.shadowOffsetY = 0;
+        sctx.shadowBlur = 3;
+        sctx.drawImage(image, pad + shiftX, pad, rect.width, rect.height);
+        sctx.shadowBlur = 2;
+        sctx.drawImage(image, pad + shiftX, pad, rect.width, rect.height);
+        sctx.shadowColor = 'rgba(0, 0, 0, 0)';
+        sctx.shadowBlur = 0;
+        sctx.shadowOffsetX = 0;
+        sctx.shadowOffsetY = 0;
+        sctx.drawImage(image, pad, pad, rect.width, rect.height);
+        ctx.drawImage(scratch, rect.left - pad, rect.top - pad, tempW, tempH);
+        ctx.restore();
+        return true;
+      }
+    }
+    ctx.shadowColor = 'rgba(20, 12, 8, 0.45)';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.shadowBlur = 3;
+    ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+  } else {
+    ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+  }
+  ctx.restore();
+  return true;
+}
+
+function drawSafeZonesOverlay(ctx) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 224, 102, 0.94)';
+  ctx.fillStyle = 'rgba(255, 224, 102, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.font = '600 15px "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+
+  for (const zone of SAFE_ZONE_RECTS) {
+    ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
+    ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+    ctx.save();
+    ctx.setLineDash([]);
+    const textW = Math.ceil(ctx.measureText(zone.label).width) + 12;
+    const pillH = 22;
+    let labelX = zone.x;
+    let labelY = zone.y - pillH - 2;
+    if (zone.id === 'right-header') {
+      labelX = Math.max(8, zone.x - textW - 6);
+      labelY = zone.y;
+    } else if (zone.id === 'row1-stats') {
+      labelX = Math.min(POSTER_LAYOUT.width - textW - 8, zone.x);
+      labelY = zone.y + zone.height + 3;
+    } else if (labelY < 4) {
+      labelY = zone.y + zone.height + 3;
+    }
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.84)';
+    ctx.fillRect(labelX, labelY, textW, pillH);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillText(zone.label, labelX + 6, labelY + 4);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function activePostprocessLayers(rawProject, rawPostprocess, media = {}) {
   const project = normalizePosterProject(rawProject);
   const postprocess = normalizePosterPostprocess(rawPostprocess);
@@ -302,11 +464,26 @@ export function activePostprocessLayers(rawProject, rawPostprocess, media = {}) 
   if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
     names.push(PSD_LAYER_NAMES.decoration);
   }
+  const decTrDim = imageDimensions(media.decorationTopRightImage);
+  if (
+    postprocess.decorationTopRight.enabled
+    && postprocess.decorationTopRight.asset
+    && decTrDim.width > 0
+    && decTrDim.height > 0
+  ) {
+    names.push(PSD_LAYER_NAMES.decorationTopRight);
+  }
   if (footnoteText.trim()) names.push(PSD_LAYER_NAMES.footnote);
   return names;
 }
 
-export function renderPostprocessPreview(canvas, rawProject, rawPostprocess, media = {}, {createCanvas = defaultCreateCanvas} = {}) {
+export function renderPostprocessPreview(
+  canvas,
+  rawProject,
+  rawPostprocess,
+  media = {},
+  {createCanvas = defaultCreateCanvas, showSafeZones = false} = {},
+) {
   const project = normalizePosterProject(rawProject);
   const postprocess = normalizePosterPostprocess(rawPostprocess);
   const ctx = canvas.getContext('2d');
@@ -331,24 +508,27 @@ export function renderPostprocessPreview(canvas, rawProject, rawPostprocess, med
   if (postprocess.logo.asset && logoDim.width > 0 && logoDim.height > 0) {
     const rect = computeLogoPlacement(postprocess.logo, logoDim.width, logoDim.height);
     ctx.save();
+    if (postprocess.logo.clipToBrand) {
+      ctx.beginPath();
+      ctx.rect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      ctx.clip();
+    }
     ctx.globalAlpha = postprocess.logo.opacity;
     ctx.drawImage(media.logoImage, rect.left, rect.top, rect.width, rect.height);
     ctx.restore();
   }
 
-  const decDim = imageDimensions(media.decorationImage);
-  if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
-    const rect = computeDecorationPlacement(postprocess.decoration, decDim.width, decDim.height);
-    ctx.save();
-    ctx.globalAlpha = postprocess.decoration.opacity;
-    ctx.drawImage(media.decorationImage, rect.left, rect.top, rect.width, rect.height);
-    ctx.restore();
-  }
+  drawDecorationOnCanvas(ctx, postprocess.decoration, media.decorationImage, createCanvas);
+  drawDecorationOnCanvas(ctx, postprocess.decorationTopRight, media.decorationTopRightImage, createCanvas);
 
   const footnoteText = resolveFootnoteText(postprocess, project);
   const footnoteLayout = layoutFootnoteText(ctx, footnoteText, postprocess.footnoteStyle);
   if (footnoteLayout) {
     drawFootnoteOnContext(ctx, footnoteLayout, postprocess.footnoteStyle.color, 0, 0);
+  }
+
+  if (showSafeZones) {
+    drawSafeZonesOverlay(ctx);
   }
 
   return {rankingCanvas, footnoteLayout};
@@ -364,6 +544,47 @@ function createExportLayerCanvas(createCanvas, width, height) {
 function extractImageData(canvas) {
   const ctx = canvas.getContext('2d');
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function psdDropShadowEffect() {
+  return {
+    dropShadow: [{
+      enabled: true,
+      present: true,
+      showInDialog: true,
+      blendMode: 'normal',
+      color: {r: 20, g: 12, b: 8},
+      opacity: 0.45,
+      useGlobalLight: false,
+      angle: 30,
+      distance: {units: 'Pixels', value: 0},
+      choke: {units: 'Pixels', value: 2},
+      size: {units: 'Pixels', value: 3},
+      antialiased: true,
+    }],
+  };
+}
+
+function appendDecorationPsdLayer(children, layerName, config, image, createCanvas) {
+  const dim = imageDimensions(image);
+  if (!config?.enabled || !config?.asset || !dim.width || !dim.height) return;
+  const rect = computeDecorationPlacement(config, dim.width, dim.height);
+  const decCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
+  const decCtx = decCanvas.getContext('2d');
+  decCtx.drawImage(image, 0, 0, rect.width, rect.height);
+  const layer = {
+    name: layerName,
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    opacity: config.opacity,
+    blendMode: 'normal',
+    hidden: false,
+    imageData: extractImageData(decCanvas),
+  };
+  if (config.shadow) layer.effects = psdDropShadowEffect();
+  children.push(layer);
 }
 
 export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createCanvas = defaultCreateCanvas} = {}) {
@@ -416,14 +637,14 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
     imageData: extractImageData(rankingCanvas),
   });
 
-  // 3. Club Logo layer (tight positioned RGBA bounds preserving transparent edges).
+  // 3. Club Logo layer with non-destructive 344x146 brand-block layer mask when clipToBrand is enabled.
   const logoDim = imageDimensions(media.logoImage);
   if (postprocess.logo.asset && logoDim.width > 0 && logoDim.height > 0) {
     const rect = computeLogoPlacement(postprocess.logo, logoDim.width, logoDim.height);
     const logoCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
     const logoCtx = logoCanvas.getContext('2d');
     logoCtx.drawImage(media.logoImage, 0, 0, rect.width, rect.height);
-    children.push({
+    const logoLayer = {
       name: PSD_LAYER_NAMES.logo,
       left: rect.left,
       top: rect.top,
@@ -433,32 +654,38 @@ export function buildLayeredPsd(rawProject, rawPostprocess, media = {}, {createC
       blendMode: 'normal',
       hidden: false,
       imageData: extractImageData(logoCanvas),
-    });
+    };
+    if (postprocess.logo.clipToBrand) {
+      const maskCanvas = createCanvas(POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      const maskCtx = maskCanvas.getContext('2d');
+      maskCtx.fillStyle = '#ffffff';
+      maskCtx.fillRect(0, 0, POSTER_LAYOUT.brandWidth, POSTER_LAYOUT.headerHeight);
+      logoLayer.mask = {
+        top: 0,
+        left: 0,
+        bottom: POSTER_LAYOUT.headerHeight,
+        right: POSTER_LAYOUT.brandWidth,
+        defaultColor: 0,
+        positionRelativeToLayer: false,
+        imageData: extractImageData(maskCanvas),
+      };
+    }
+    children.push(logoLayer);
   }
 
-  // 4. Optional foreground decoration layer (included only when uploaded and enabled).
-  const decDim = imageDimensions(media.decorationImage);
-  if (postprocess.decoration.enabled && postprocess.decoration.asset && decDim.width > 0 && decDim.height > 0) {
-    const rect = computeDecorationPlacement(postprocess.decoration, decDim.width, decDim.height);
-    const decCanvas = createExportLayerCanvas(createCanvas, rect.width, rect.height);
-    const decCtx = decCanvas.getContext('2d');
-    decCtx.drawImage(media.decorationImage, 0, 0, rect.width, rect.height);
-    children.push({
-      name: PSD_LAYER_NAMES.decoration,
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      opacity: postprocess.decoration.opacity,
-      blendMode: 'normal',
-      hidden: false,
-      imageData: extractImageData(decCanvas),
-    });
-  }
+  // 4. Optional dual foreground decoration layers (bottom-left main + top-right accent) with tight drop shadow.
+  appendDecorationPsdLayer(children, PSD_LAYER_NAMES.decoration, postprocess.decoration, media.decorationImage, createCanvas);
+  appendDecorationPsdLayer(
+    children,
+    PSD_LAYER_NAMES.decorationTopRight,
+    postprocess.decorationTopRight,
+    media.decorationTopRightImage,
+    createCanvas,
+  );
 
   // 5. Editable Photoshop TySh text layer for bottom-right footnote + aligned raster preview & outside stroke.
   const compositeCanvas = createCanvas(POSTER_LAYOUT.width, POSTER_LAYOUT.height);
-  const {footnoteLayout} = renderPostprocessPreview(compositeCanvas, project, postprocess, media, {createCanvas});
+  const {footnoteLayout} = renderPostprocessPreview(compositeCanvas, project, postprocess, media, {createCanvas, showSafeZones: false});
   if (footnoteLayout) {
     const {bounds} = footnoteLayout;
     const textCanvas = createCanvas(bounds.width, bounds.height);

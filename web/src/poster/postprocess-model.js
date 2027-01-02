@@ -42,18 +42,29 @@ export const POSTPROCESS_DEFAULTS = Object.freeze({
   }),
   logo: Object.freeze({
     asset: null,
-    x: 28,
-    y: 24,
-    width: 220,
+    x: 0,
+    y: 0,
+    width: POSTER_LAYOUT.brandWidth,
     opacity: 1,
+    clipToBrand: true,
   }),
   decoration: Object.freeze({
     asset: null,
     enabled: true,
     scale: 1,
-    x: 0,
-    y: 0,
+    x: 18,
+    y: 1600,
     opacity: 1,
+    shadow: true,
+  }),
+  decorationTopRight: Object.freeze({
+    asset: null,
+    enabled: true,
+    scale: 1,
+    x: 1110,
+    y: 8,
+    opacity: 1,
+    shadow: true,
   }),
   footnoteStyle: DEFAULT_FOOTNOTE_STYLE,
 });
@@ -91,24 +102,32 @@ function normalizeBackgroundLayer(input = {}) {
   };
 }
 
-function normalizeLogoLayer(input = {}) {
+function normalizeLogoLayer(input) {
+  const hasExisting = Boolean(input && typeof input === 'object' && Object.keys(input).length > 0);
   return {
     asset: normalizeImageAsset(input?.asset),
     x: Math.round(clamp(finite(input?.x, POSTPROCESS_DEFAULTS.logo.x), -1200, 2400)),
     y: Math.round(clamp(finite(input?.y, POSTPROCESS_DEFAULTS.logo.y), -1200, 2400)),
     width: Math.round(clamp(finite(input?.width, POSTPROCESS_DEFAULTS.logo.width), 16, 1200)),
     opacity: clamp(finite(input?.opacity, POSTPROCESS_DEFAULTS.logo.opacity), 0, 1),
+    clipToBrand: input?.clipToBrand !== undefined
+      ? Boolean(input.clipToBrand)
+      : (hasExisting ? false : POSTPROCESS_DEFAULTS.logo.clipToBrand),
   };
 }
 
-function normalizeDecorationLayer(input = {}) {
+function normalizeDecorationLayer(input, defaults = POSTPROCESS_DEFAULTS.decoration, {legacyShadowFallback = false} = {}) {
+  const hasExisting = Boolean(input && typeof input === 'object' && Object.keys(input).length > 0);
   return {
     asset: normalizeImageAsset(input?.asset),
     enabled: input?.enabled !== false,
-    scale: clamp(finite(input?.scale, POSTPROCESS_DEFAULTS.decoration.scale), 0.05, 6),
-    x: Math.round(clamp(finite(input?.x, POSTPROCESS_DEFAULTS.decoration.x), -2400, 2400)),
-    y: Math.round(clamp(finite(input?.y, POSTPROCESS_DEFAULTS.decoration.y), -2400, 2400)),
-    opacity: clamp(finite(input?.opacity, POSTPROCESS_DEFAULTS.decoration.opacity), 0, 1),
+    scale: clamp(finite(input?.scale, defaults.scale), 0.05, 6),
+    x: Math.round(clamp(finite(input?.x, defaults.x), -2400, 2400)),
+    y: Math.round(clamp(finite(input?.y, defaults.y), -2400, 2400)),
+    opacity: clamp(finite(input?.opacity, defaults.opacity), 0, 1),
+    shadow: input?.shadow !== undefined
+      ? Boolean(input.shadow)
+      : (legacyShadowFallback && hasExisting ? false : defaults.shadow),
   };
 }
 
@@ -173,6 +192,7 @@ export function createDefaultPostprocess() {
     background: {...POSTPROCESS_DEFAULTS.background},
     logo: {...POSTPROCESS_DEFAULTS.logo},
     decoration: {...POSTPROCESS_DEFAULTS.decoration},
+    decorationTopRight: {...POSTPROCESS_DEFAULTS.decorationTopRight},
     footnoteStyle: {...DEFAULT_FOOTNOTE_STYLE},
     footnotes: {},
   });
@@ -187,7 +207,11 @@ export function normalizePosterPostprocess(input = {}) {
     ),
     background: normalizeBackgroundLayer(input?.background),
     logo: normalizeLogoLayer(input?.logo),
-    decoration: normalizeDecorationLayer(input?.decoration),
+    decoration: normalizeDecorationLayer(input?.decoration, POSTPROCESS_DEFAULTS.decoration, {legacyShadowFallback: true}),
+    decorationTopRight: normalizeDecorationLayer(
+      input?.decorationTopRight ?? input?.decoration_top_right,
+      POSTPROCESS_DEFAULTS.decorationTopRight,
+    ),
     footnoteStyle: normalizeFootnoteStyle(input?.footnoteStyle ?? input?.footnote_style),
     footnotes: normalizeFootnotesMap(input?.footnotes),
   };

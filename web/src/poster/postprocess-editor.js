@@ -6,7 +6,7 @@ import {
   normalizePosterWorkspace,
 } from './model.js';
 import {loadTrendIcons} from './assets.js';
-import {normalizeHexColor} from './renderer.js';
+import {POSTER_LAYOUT, normalizeHexColor} from './renderer.js';
 import {
   cachePosterImage,
   loadPosterPostprocess,
@@ -29,10 +29,13 @@ import {
 import {
   activePostprocessLayers,
   buildLayeredPsd,
+  computeActiveDecorationBoxes,
+  detectRankingCollisions,
   renderPostprocessPreview,
 } from './psd-export.js';
 
 const LAST_MODE_KEY = 'bangumi-easy-vote:poster-mode';
+const MAIN_RANKING_MODES = Object.freeze(['red', 'black', 'controversy', 'favorite', 'bgm-deviation']);
 const SAMPLE_PATHS = Object.freeze({
   red: 'samples/sample.json',
   black: 'samples/sample-black.json',
@@ -64,13 +67,27 @@ const elements = {
   canvas: document.querySelector('#postprocess-canvas'),
   clearBg: document.querySelector('#clear-bg'),
   clearDecoration: document.querySelector('#clear-decoration'),
+  clearDecorationTr: document.querySelector('#clear-decoration-tr'),
   clearLogo: document.querySelector('#clear-logo'),
+  collisionBadge: document.querySelector('#five-ranking-collision-badge'),
+  collisionGrid: document.querySelector('#five-ranking-collision-grid'),
+  collisionPanel: document.querySelector('#five-ranking-collision-panel'),
   decorationEnabled: document.querySelector('#decoration-enabled'),
   decorationFileInput: document.querySelector('#decoration-file-input'),
   decorationOpacity: document.querySelector('#decoration-opacity'),
   decorationOpacityValue: document.querySelector('#decoration-opacity-value'),
   decorationScale: document.querySelector('#decoration-scale'),
+  decorationShadow: document.querySelector('#decoration-shadow'),
   decorationStatus: document.querySelector('#decoration-status'),
+  decorationTrEnabled: document.querySelector('#decoration-tr-enabled'),
+  decorationTrFileInput: document.querySelector('#decoration-tr-file-input'),
+  decorationTrOpacity: document.querySelector('#decoration-tr-opacity'),
+  decorationTrOpacityValue: document.querySelector('#decoration-tr-opacity-value'),
+  decorationTrScale: document.querySelector('#decoration-tr-scale'),
+  decorationTrShadow: document.querySelector('#decoration-tr-shadow'),
+  decorationTrStatus: document.querySelector('#decoration-tr-status'),
+  decorationTrX: document.querySelector('#decoration-tr-x'),
+  decorationTrY: document.querySelector('#decoration-tr-y'),
   decorationX: document.querySelector('#decoration-x'),
   decorationY: document.querySelector('#decoration-y'),
   downloadPng: document.querySelector('#download-postprocess-png'),
@@ -100,6 +117,7 @@ const elements = {
   headerBgHex: document.querySelector('#header-bg-hex'),
   layerStack: document.querySelector('#psd-layer-stack'),
   loadError: document.querySelector('#load-error'),
+  logoClipBrand: document.querySelector('#logo-clip-brand'),
   logoFileInput: document.querySelector('#logo-file-input'),
   logoOpacity: document.querySelector('#logo-opacity'),
   logoOpacityValue: document.querySelector('#logo-opacity-value'),
@@ -114,10 +132,12 @@ const elements = {
   rankingMessage: document.querySelector('#postprocess-ranking-message'),
   rankingSource: document.querySelector('#postprocess-ranking-source'),
   rankingSummary: document.querySelector('#postprocess-ranking-summary'),
+  refreshCollisionPreviews: document.querySelector('#refresh-collision-previews'),
   reloadRanking: document.querySelector('#reload-ranking-data'),
   resetFootnotePreset: document.querySelector('#reset-footnote-preset'),
   resetHeaderBg: document.querySelector('#reset-header-bg'),
   saveStatus: document.querySelector('#save-status'),
+  toggleSafeZones: document.querySelector('#toggle-safe-zones'),
   workspace: document.querySelector('#postprocess-workspace'),
 };
 
@@ -127,8 +147,12 @@ const media = {
   backgroundImage: null,
   logoImage: null,
   decorationImage: null,
+  decorationTopRightImage: null,
 };
 
+const opaqueBoundsCache = new WeakMap();
+let collisionProjectsCache = null;
+let collisionTimer = null;
 let currentMode = 'red';
 let currentRankingFromDisk = false;
 let project = normalizePosterWorkspace({mode: 'red'});
@@ -141,6 +165,7 @@ let savingPromise = null;
 let statusTimer = null;
 let switchingMode = false;
 let uploadingAsset = false;
+let showSafeZones = false;
 
 function modeLabel(mode) {
   if (mode === 'black') return '黑榜';
@@ -217,21 +242,26 @@ function thresholdSummaryText(targetProject) {
   return `中期变化阈值：↓ ${formatThresholdNumber(t.midseasonDown)} ／ ↑ ${formatThresholdNumber(t.midseasonUp)}`;
 }
 
-async function loadRankingForMode(mode) {
-  const targetMode = validMode(mode);
-  const saved = await loadPosterWorkspace(targetMode);
-  visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
+async function loadMaterializedMode(targetMode, visuals) {
+  const mode = validMode(targetMode);
+  const saved = await loadPosterWorkspace(mode);
   let rawProject = saved;
-  currentRankingFromDisk = Boolean(saved);
-
+  const fromDisk = Boolean(saved);
   if (!rawProject) {
-    const response = await fetch(SAMPLE_PATHS[targetMode], {cache: 'no-store'});
+    const response = await fetch(SAMPLE_PATHS[mode], {cache: 'no-store'});
     if (!response.ok) throw new Error(`内置榜单读取失败（HTTP ${response.status}）`);
     rawProject = await response.json();
   }
+  const workspace = normalizePosterWorkspace({...rawProject, mode});
+  const materialized = materializePosterProject(workspace, visuals);
+  return {project: materialized, fromDisk};
+}
 
-  const workspace = normalizePosterWorkspace({...rawProject, mode: targetMode});
-  const materialized = materializePosterProject(workspace, visualPlans);
+async function loadRankingForMode(mode) {
+  const targetMode = validMode(mode);
+  visualPlans = (await loadPosterVisuals()).map(normalizePosterVisual);
+  const {project: materialized, fromDisk} = await loadMaterializedMode(targetMode, visualPlans);
+  currentRankingFromDisk = fromDisk;
   media.rankingImages.clear();
   const missing = [];
   for (const item of materialized.items) {
@@ -245,6 +275,9 @@ async function loadRankingForMode(mode) {
   project = materialized;
   currentMode = targetMode;
   rememberMode(targetMode);
+  if (collisionProjectsCache) {
+    collisionProjectsCache.set(targetMode, {project: materialized, fromDisk});
+  }
   return missing;
 }
 
@@ -254,6 +287,7 @@ async function restorePostprocessImages() {
     ['background', 'backgroundImage'],
     ['logo', 'logoImage'],
     ['decoration', 'decorationImage'],
+    ['decorationTopRight', 'decorationTopRightImage'],
   ]) {
     const asset = postprocess[slot]?.asset;
     if (!asset) {
@@ -277,10 +311,147 @@ function assetStatusText(slot, emptyText) {
   const name = asset.fileName || asset.assetId;
   if (!media[imageKey]) return `本地缓存图片缺失：${name}（请重新选择图片）`;
   const dim = `${media[imageKey].naturalWidth || media[imageKey].width}×${media[imageKey].naturalHeight || media[imageKey].height}`;
-  if (slot === 'decoration' && !postprocess.decoration.enabled) {
+  if ((slot === 'decoration' || slot === 'decorationTopRight') && !postprocess[slot].enabled) {
     return `已暂停显示：${name}（${dim}）`;
   }
   return `已载入：${name}（${dim}）`;
+}
+
+function getOpaqueImageBounds(image) {
+  if (!image) return null;
+  if (opaqueBoundsCache.has(image)) return opaqueBoundsCache.get(image);
+  const iw = image.naturalWidth || image.width || 0;
+  const ih = image.naturalHeight || image.height || 0;
+  if (!iw || !ih) return null;
+  const maxDim = 256;
+  const scale = Math.min(1, maxDim / Math.max(iw, ih));
+  const sw = Math.max(1, Math.round(iw * scale));
+  const sh = Math.max(1, Math.round(ih * scale));
+  const c = document.createElement('canvas');
+  c.width = sw;
+  c.height = sh;
+  const ctx = c.getContext('2d');
+  if (!ctx) return {x0: 0, y0: 0, x1: 1, y1: 1};
+  ctx.drawImage(image, 0, 0, sw, sh);
+  const {data} = ctx.getImageData(0, 0, sw, sh);
+  let minX = sw;
+  let minY = sh;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < sh; y += 1) {
+    for (let x = 0; x < sw; x += 1) {
+      if (data[(y * sw + x) * 4 + 3] > 24) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const result = maxX >= minX && maxY >= minY
+    ? {x0: minX / sw, y0: minY / sh, x1: (maxX + 1) / sw, y1: (maxY + 1) / sh}
+    : null;
+  opaqueBoundsCache.set(image, result);
+  return result;
+}
+
+async function ensureCollisionProjects(forceReload = false) {
+  if (collisionProjectsCache && !forceReload) return collisionProjectsCache;
+  const latestVisuals = visualPlans.length ? visualPlans : (await loadPosterVisuals()).map(normalizePosterVisual);
+  const map = new Map();
+  for (const mode of MAIN_RANKING_MODES) {
+    if (mode === currentMode && !forceReload) {
+      map.set(mode, {project, fromDisk: currentRankingFromDisk});
+    } else {
+      map.set(mode, await loadMaterializedMode(mode, latestVisuals));
+    }
+  }
+  collisionProjectsCache = map;
+  return map;
+}
+
+async function renderCollisionPreviews({forceReload = false} = {}) {
+  if (!elements.collisionPanel?.open) return;
+  const map = await ensureCollisionProjects(forceReload);
+  const cropX = 760;
+  const cropY = 0;
+  const cropW = 440;
+  const cropH = 264;
+  const fullCanvas = document.createElement('canvas');
+  fullCanvas.width = POSTER_LAYOUT.width;
+  fullCanvas.height = POSTER_LAYOUT.height;
+  const fullCtx = fullCanvas.getContext('2d');
+  if (!fullCtx) return;
+
+  const decBoxes = computeActiveDecorationBoxes(postprocess, media, getOpaqueImageBounds);
+  elements.collisionGrid.replaceChildren();
+  let conflictCount = 0;
+
+  for (const mode of MAIN_RANKING_MODES) {
+    const entry = map.get(mode);
+    if (!entry) continue;
+    const targetProject = entry.project;
+    renderPostprocessPreview(
+      fullCanvas,
+      targetProject,
+      postprocess,
+      {
+        ...media,
+        rankingImages: mode === currentMode ? media.rankingImages : new Map(),
+      },
+      {showSafeZones: false},
+    );
+    const hits = detectRankingCollisions(targetProject, decBoxes, fullCtx);
+    if (hits.length) conflictCount += 1;
+
+    const card = document.createElement('figure');
+    card.className = 'postprocess-collision-card';
+    card.dataset.mode = mode;
+    if (mode === currentMode) card.classList.add('postprocess-collision-card--active');
+
+    const head = document.createElement('figcaption');
+    head.className = 'postprocess-collision-card__head';
+    const title = document.createElement('span');
+    const detailSuffix = mode === 'bgm-deviation'
+      ? ' · MOST ABOVE BANGUMI'
+      : mode === 'favorite'
+        ? ' · VS SCORE RANK'
+        : '';
+    title.textContent = `${modeLabel(mode)}${detailSuffix}`;
+    const status = document.createElement('span');
+    status.className = `postprocess-badge ${hits.length ? 'postprocess-badge--warn' : 'postprocess-badge--ok'}`;
+    status.textContent = hits.length ? `撞${hits[0]}` : '未撞字';
+    if (hits.length) status.title = `检测到遮挡：${hits.join('、')}`;
+    head.append(title, status);
+
+    const thumb = document.createElement('canvas');
+    thumb.width = 360;
+    thumb.height = 216;
+    thumb.dataset.collisionMode = mode;
+    const tctx = thumb.getContext('2d');
+    if (tctx) {
+      tctx.drawImage(fullCanvas, cropX, cropY, cropW, cropH, 0, 0, thumb.width, thumb.height);
+    }
+
+    card.append(head, thumb);
+    card.addEventListener('click', () => {
+      switchMode(mode).catch(() => {});
+    });
+    elements.collisionGrid.append(card);
+  }
+
+  elements.collisionBadge.textContent = conflictCount > 0 ? `${conflictCount} 榜可能撞字` : '五榜安全';
+  elements.collisionBadge.classList.toggle('postprocess-badge--warn', conflictCount > 0);
+  elements.collisionBadge.classList.toggle('postprocess-badge--ok', conflictCount === 0);
+}
+
+function scheduleCollisionPreviews(delay = 160) {
+  if (!elements.collisionPanel?.open) return;
+  if (collisionTimer !== null) window.clearTimeout(collisionTimer);
+  collisionTimer = window.setTimeout(() => {
+    collisionTimer = null;
+    void renderCollisionPreviews().catch(() => {});
+  }, delay);
 }
 
 function syncControls() {
@@ -310,6 +481,7 @@ function syncControls() {
   elements.clearBg.disabled = !postprocess.background.asset;
 
   elements.logoStatus.textContent = assetStatusText('logo', '未上传社团 Logo');
+  elements.logoClipBrand.checked = postprocess.logo.clipToBrand;
   elements.logoWidth.value = String(postprocess.logo.width);
   elements.logoX.value = String(postprocess.logo.x);
   elements.logoY.value = String(postprocess.logo.y);
@@ -319,12 +491,23 @@ function syncControls() {
 
   elements.decorationStatus.textContent = assetStatusText('decoration', '未上传前景装饰（导出 PSD 时不生成该图层）');
   elements.decorationEnabled.checked = postprocess.decoration.enabled;
+  elements.decorationShadow.checked = postprocess.decoration.shadow;
   elements.decorationScale.value = String(postprocess.decoration.scale);
   elements.decorationX.value = String(postprocess.decoration.x);
   elements.decorationY.value = String(postprocess.decoration.y);
   elements.decorationOpacity.value = String(postprocess.decoration.opacity);
   elements.decorationOpacityValue.textContent = `${Math.round(postprocess.decoration.opacity * 100)}%`;
   elements.clearDecoration.disabled = !postprocess.decoration.asset;
+
+  elements.decorationTrStatus.textContent = assetStatusText('decorationTopRight', '未上传右上角点缀（导出 PSD 时不生成该图层）');
+  elements.decorationTrEnabled.checked = postprocess.decorationTopRight.enabled;
+  elements.decorationTrShadow.checked = postprocess.decorationTopRight.shadow;
+  elements.decorationTrScale.value = String(postprocess.decorationTopRight.scale);
+  elements.decorationTrX.value = String(postprocess.decorationTopRight.x);
+  elements.decorationTrY.value = String(postprocess.decorationTopRight.y);
+  elements.decorationTrOpacity.value = String(postprocess.decorationTopRight.opacity);
+  elements.decorationTrOpacityValue.textContent = `${Math.round(postprocess.decorationTopRight.opacity * 100)}%`;
+  elements.clearDecorationTr.disabled = !postprocess.decorationTopRight.asset;
 
   const footnoteEntry = postprocess.footnotes[currentMode] ?? {usePreset: true, customText: ''};
   const resolvedFootnote = resolveFootnoteText(postprocess, project);
@@ -351,6 +534,7 @@ function syncControls() {
   elements.footnoteBottomY.value = String(postprocess.footnoteStyle.bottomY);
   elements.footnotePsFont.value = postprocess.footnoteStyle.psFontName;
   elements.footnotePsFontLabel.textContent = postprocess.footnoteStyle.psFontName;
+  elements.toggleSafeZones.checked = showSafeZones;
 
   const layers = activePostprocessLayers(project, postprocess, media);
   elements.layerStack.textContent = `PSD 图层（底 → 顶）：${layers.join(' → ')}`;
@@ -398,10 +582,11 @@ async function flushPending(allowUpload = false) {
 }
 
 function renderNow(save = true) {
-  renderPostprocessPreview(elements.canvas, project, postprocess, media);
+  renderPostprocessPreview(elements.canvas, project, postprocess, media, {showSafeZones});
   const layers = activePostprocessLayers(project, postprocess, media);
   elements.layerStack.textContent = `PSD 图层（底 → 顶）：${layers.join(' → ')}`;
   if (save) scheduleSave();
+  scheduleCollisionPreviews();
 }
 
 async function uploadSlotImage(slot, file) {
@@ -415,7 +600,7 @@ async function uploadSlotImage(slot, file) {
     const asset = await cachePosterImage(file, 'local');
     const image = await decodeAsset(asset);
     postprocess[slot].asset = asset;
-    if (slot === 'decoration') postprocess.decoration.enabled = true;
+    if (slot === 'decoration' || slot === 'decorationTopRight') postprocess[slot].enabled = true;
     media[`${slot}Image`] = image;
     await persistPostprocess({silent: true});
     syncControls();
@@ -506,8 +691,11 @@ function exportLayeredPsd() {
 }
 
 function exportCompositePng() {
-  renderNow(false);
-  elements.canvas.toBlob((blob) => {
+  const exportCanvas = document.createElement('canvas');
+  exportCanvas.width = POSTER_LAYOUT.width;
+  exportCanvas.height = POSTER_LAYOUT.height;
+  renderPostprocessPreview(exportCanvas, project, postprocess, media, {showSafeZones: false});
+  exportCanvas.toBlob((blob) => {
     if (!blob) {
       setMessage(elements.outputMessage, '浏览器未能生成合成 PNG。', true);
       return;
@@ -533,6 +721,7 @@ function bindControls() {
     });
   }
   elements.reloadRanking.addEventListener('click', () => {
+    collisionProjectsCache = null;
     switchMode(currentMode, {forceReload: true}).catch(() => {});
   });
 
@@ -621,13 +810,21 @@ function bindControls() {
   elements.logoPosFooterLeft.addEventListener('click', () => {
     postprocess.logo.x = 28;
     postprocess.logo.y = 1666;
+    postprocess.logo.width = 220;
+    postprocess.logo.clipToBrand = false;
     syncControls();
     renderNow();
   });
   elements.logoPosBrandTop.addEventListener('click', () => {
-    postprocess.logo.x = 28;
-    postprocess.logo.y = 24;
+    postprocess.logo.x = 0;
+    postprocess.logo.y = 0;
+    postprocess.logo.width = POSTER_LAYOUT.brandWidth;
+    postprocess.logo.clipToBrand = true;
     syncControls();
+    renderNow();
+  });
+  elements.logoClipBrand.addEventListener('change', () => {
+    postprocess.logo.clipToBrand = elements.logoClipBrand.checked;
     renderNow();
   });
   elements.logoWidth.addEventListener('input', () => {
@@ -676,6 +873,10 @@ function bindControls() {
     syncControls();
     renderNow();
   });
+  elements.decorationShadow.addEventListener('change', () => {
+    postprocess.decoration.shadow = elements.decorationShadow.checked;
+    renderNow();
+  });
   elements.decorationScale.addEventListener('input', () => {
     const num = Number(elements.decorationScale.value);
     if (Number.isFinite(num) && num >= 0.05) {
@@ -700,6 +901,56 @@ function bindControls() {
   elements.decorationOpacity.addEventListener('input', () => {
     postprocess.decoration.opacity = Number(elements.decorationOpacity.value);
     elements.decorationOpacityValue.textContent = `${Math.round(postprocess.decoration.opacity * 100)}%`;
+    renderNow();
+  });
+
+  // Top-right accent foreground decoration layer controls
+  elements.decorationTrFileInput.addEventListener('change', async () => {
+    const file = elements.decorationTrFileInput.files?.[0];
+    if (!file) return;
+    try {
+      await uploadSlotImage('decorationTopRight', file);
+    } catch (error) {
+      setMessage(elements.outputMessage, `右上角点缀导入失败：${error.message}`, true);
+      setStatus('导入失败', true);
+    } finally {
+      elements.decorationTrFileInput.value = '';
+    }
+  });
+  elements.clearDecorationTr.addEventListener('click', () => clearSlotImage('decorationTopRight'));
+  elements.decorationTrEnabled.addEventListener('change', () => {
+    postprocess.decorationTopRight.enabled = elements.decorationTrEnabled.checked;
+    syncControls();
+    renderNow();
+  });
+  elements.decorationTrShadow.addEventListener('change', () => {
+    postprocess.decorationTopRight.shadow = elements.decorationTrShadow.checked;
+    renderNow();
+  });
+  elements.decorationTrScale.addEventListener('input', () => {
+    const num = Number(elements.decorationTrScale.value);
+    if (Number.isFinite(num) && num >= 0.05) {
+      postprocess.decorationTopRight.scale = Math.min(6, num);
+      renderNow();
+    }
+  });
+  elements.decorationTrX.addEventListener('input', () => {
+    const num = Number(elements.decorationTrX.value);
+    if (Number.isFinite(num)) {
+      postprocess.decorationTopRight.x = Math.round(num);
+      renderNow();
+    }
+  });
+  elements.decorationTrY.addEventListener('input', () => {
+    const num = Number(elements.decorationTrY.value);
+    if (Number.isFinite(num)) {
+      postprocess.decorationTopRight.y = Math.round(num);
+      renderNow();
+    }
+  });
+  elements.decorationTrOpacity.addEventListener('input', () => {
+    postprocess.decorationTopRight.opacity = Number(elements.decorationTrOpacity.value);
+    elements.decorationTrOpacityValue.textContent = `${Math.round(postprocess.decorationTopRight.opacity * 100)}%`;
     renderNow();
   });
 
@@ -824,6 +1075,20 @@ function bindControls() {
       : DEFAULT_FOOTNOTE_STYLE.fontFamily;
     elements.footnotePsFontLabel.textContent = postprocess.footnoteStyle.psFontName;
     renderNow();
+  });
+
+  elements.toggleSafeZones.addEventListener('change', () => {
+    showSafeZones = elements.toggleSafeZones.checked;
+    renderNow(false);
+  });
+
+  elements.collisionPanel.addEventListener('toggle', () => {
+    if (elements.collisionPanel.open) {
+      void renderCollisionPreviews().catch(() => {});
+    }
+  });
+  elements.refreshCollisionPreviews.addEventListener('click', () => {
+    void renderCollisionPreviews({forceReload: true}).catch(() => {});
   });
 
   elements.downloadPsd.addEventListener('click', exportLayeredPsd);
